@@ -1,0 +1,758 @@
+"""
+Screen Analysis Tool — Fast Hybrid Vision (Gemini Vision + Local Ollama + OCR)
+==============================================================================
+Captures the screen silently (before any optional UI opens) using DPI-accurate
+`mss` with active-window context, smart resizing, and fast hybrid inference:
+
+1. Primary fast path (when GOOGLE_API_KEY is available and provider is auto/gemini):
+   Gemini 2.5 Flash Vision (~0.8-1.5s, multilingual, high code/UI accuracy).
+2. Local / Offline fallback (or when SCREEN_VISION_PROVIDER=ollama):
+   Local Ollama vision model (auto-detects installed vision models if needed).
+3. OCR fallback:
+   Tesseract OCR if neither cloud nor local vision is available.
+"""
+
+import asyncio
+import base64
+import io
+import logging
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+import aiohttp
+import ollama
+import pyautogui
+from PIL import Image
+
+try:
+    import mss
+    _MSS_OK = True
+except ImportError:
+    _MSS_OK = False
+
+try:
+    import pygetwindow as gw
+    _GW_OK = True
+except ImportError:
+    _GW_OK = False
+
+try:
+    from google import genai
+    from google.genai import types as genai_types
+    _GENAI_OK = True
+except ImportError:
+    _GENAI_OK = False
+
+from livekit.agents import function_tool
+
+logger = logging.getLogger(__name__)
+
+
+# ─────────────────────────────────────────────
+# CONFIG
+# ─────────────────────────────────────────────
+
+@dataclass
+class VisionConfig:
+    provider: str = field(
+        default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower()
+    )
+    gemini_model: str = field(
+        default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash")
+    )
+    ollama_host: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    )
+    ollama_model: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b")
+    )
+    temperature: float = 0.2
+    max_tokens: int = 1024
+    show_ui: bool = field(
+        default_factory=lambda: os.getenv("NOVA_SCREEN_UI", "0").strip().lower()
+        in ("1", "true", "yes", "on")
+    )
+
+
+@dataclass
+class ScreenConfig:
+    region: Optional[Tuple[int, int, int, int]] = None  # (x, y, width, height)
+    monitor_index: int = 1  # 1 = primary monitor, 0 = virtual all-monitors
+    max_dimension: int = 1600
+    jpeg_quality: int = 85
+
+
+# ─────────────────────────────────────────────
+# OPTIONAL DARK STATUS UI (off by default for instant focus-free response)
+# ─────────────────────────────────────────────
+
+C = {
+    "bg": "#12070C",
+    "bg2": "#1D0B14",
+    "border": "#3A1426",
+    "text": "#FFE7EE",
+    "muted": "#C58EA0",
+    "accent": "#FF2E6E",
+    "green": "#37E29A",
+    "red": "#FF6B7A",
+}
+
+STEPS = [
+    "Capture screen",
+    "Select vision engine",
+    "Analyze content",
+    "Complete",
+]
+
+
+class ScreenAnalysisUI:
+    """Optional non-intrusive dark status window shown only when NOVA_SCREEN_UI=1."""
+
+    def __init__(self, query: str, model: str, screenshot_info: str = ""):
+        self.query = query
+        self.model = model
+        self.screenshot_info = screenshot_info
+        self.cancelled = False
+        self._root = None
+        self._ready = threading.Event()
+        self._labels: List[Any] = []
+        self._status_lbl = None
+
+        t = threading.Thread(target=self._build, daemon=True)
+        t.start()
+        self._ready.wait(timeout=2.5)
+
+    def _build(self):
+        import tkinter as tk
+
+        root = tk.Tk()
+        self._root = root
+        root.title("Nova Screen Analysis")
+        w, h = 440, 260
+        root.geometry(f"{w}x{h}")
+        root.resizable(False, False)
+        root.configure(bg=C["bg"])
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+
+        root.update_idletasks()
+        x = max(20, root.winfo_screenwidth() - w - 28)
+        y = 32
+        root.geometry(f"{w}x{h}+{x}+{y}")
+
+        tk.Label(
+            root,
+            text=f"SCREEN VISION  •  {self.model}",
+            font=("Segoe UI", 10, "bold"),
+            bg=C["bg"],
+            fg=C["accent"],
+        ).pack(anchor="w", padx=18, pady=(14, 4))
+
+        if self.screenshot_info:
+            tk.Label(
+                root,
+                text=self.screenshot_info,
+                font=("Consolas", 9),
+                bg=C["bg"],
+                fg=C["muted"],
+            ).pack(anchor="w", padx=18, pady=(0, 8))
+
+        for name in STEPS:
+            lbl = tk.Label(
+                root,
+                text=f"○  {name}",
+                font=("Segoe UI", 10),
+                bg=C["bg2"],
+                fg=C["muted"],
+                anchor="w",
+                padx=12,
+                pady=4,
+            )
+            lbl.pack(fill="x", padx=18, pady=2)
+            self._labels.append(lbl)
+
+        self._status_lbl = tk.Label(
+            root,
+            text=(self.query[:58] + "…") if len(self.query) > 58 else self.query,
+            font=("Segoe UI", 9),
+            bg=C["bg"],
+            fg=C["text"],
+        )
+        self._status_lbl.pack(anchor="w", padx=18, pady=(8, 4))
+
+        self._ready.set()
+        root.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        root.mainloop()
+
+    def _on_cancel(self):
+        self.cancelled = True
+        if self._root:
+            try:
+                self._root.destroy()
+            except Exception:
+                pass
+
+    def set_step(self, idx: int, state: str = "active", detail: str = ""):
+        if not self._root or self.cancelled:
+            return
+
+        def _do():
+            for i, lbl in enumerate(self._labels):
+                if i < idx:
+                    lbl.config(text=f"✓  {STEPS[i]}", fg=C["green"])
+                elif i == idx:
+                    sym = "●" if state == "active" else ("✓" if state == "done" else "✕")
+                    col = C["accent"] if state == "active" else (C["green"] if state == "done" else C["red"])
+                    suffix = f"  ({detail})" if detail else ""
+                    lbl.config(text=f"{sym}  {STEPS[i]}{suffix}", fg=col)
+                else:
+                    lbl.config(text=f"○  {STEPS[i]}", fg=C["muted"])
+
+        try:
+            self._root.after(0, _do)
+        except Exception:
+            pass
+
+    def log(self, msg: str, tag: str = "dim"):
+        if not self._root or not self._status_lbl:
+            return
+
+        def _do():
+            if self._status_lbl:
+                self._status_lbl.config(text=msg[:66])
+
+        try:
+            self._root.after(0, _do)
+        except Exception:
+            pass
+
+    def finish(self, result_preview: str = ""):
+        if not self._root:
+            return
+
+        def _do():
+            self.set_step(len(STEPS) - 1, "done", "ready")
+            if self._root:
+                self._root.after(900, self._root.destroy)
+
+        try:
+            self._root.after(0, _do)
+        except Exception:
+            pass
+
+    def error(self, msg: str):
+        self.log(f"Error: {msg}", "err")
+        if self._root:
+            try:
+                self._root.after(1600, self._root.destroy)
+            except Exception:
+                pass
+
+
+# ─────────────────────────────────────────────
+# TRANSLATION HELPER (for local Ollama models)
+# ─────────────────────────────────────────────
+
+def is_english(text: str) -> bool:
+    try:
+        return all(ord(c) < 128 or c.isspace() or c in ".,!?;:'\"()" for c in text)
+    except Exception:
+        return True
+
+
+async def translate_to_english(text: str) -> str:
+    if not text.strip() or is_english(text):
+        return text
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as s:
+            url = "https://translate.googleapis.com/translate_a/single"
+            params = {"client": "gtx", "sl": "auto", "tl": "en", "dt": "t", "q": text}
+            async with s.get(url, params=params) as r:
+                if r.status == 200:
+                    data = await r.json()
+                    t = "".join(p[0] for p in data[0] if p[0])
+                    if t:
+                        return t
+    except Exception:
+        pass
+    return text
+
+
+# ─────────────────────────────────────────────
+# DPI-ACCURATE SCREEN CAPTURE
+# ─────────────────────────────────────────────
+
+def _get_active_window_title() -> str:
+    if not _GW_OK:
+        return ""
+    try:
+        win = gw.getActiveWindow()
+        return (win.title or "").strip() if win else ""
+    except Exception:
+        return ""
+
+
+class ScreenCapture:
+    def __init__(self, config: Optional[ScreenConfig] = None):
+        self.config = config or ScreenConfig()
+
+    async def capture(self) -> Tuple[Optional[bytes], Dict[str, Any]]:
+        return await asyncio.to_thread(self._sync_capture)
+
+    def _sync_capture(self) -> Tuple[Optional[bytes], Dict[str, Any]]:
+        meta: Dict[str, Any] = {
+            "active_window": _get_active_window_title(),
+            "width": 0,
+            "height": 0,
+            "kb": 0,
+        }
+        try:
+            img: Optional[Image.Image] = None
+
+            if _MSS_OK:
+                with mss.mss() as sct:
+                    if self.config.region:
+                        x, y, w, h = self.config.region
+                        mon = {"left": int(x), "top": int(y), "width": int(w), "height": int(h)}
+                    else:
+                        idx = self.config.monitor_index
+                        if idx < 0 or idx >= len(sct.monitors):
+                            idx = 1 if len(sct.monitors) > 1 else 0
+                        mon = sct.monitors[idx]
+                    raw = sct.grab(mon)
+                    img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+            else:
+                region = self.config.region
+                img = pyautogui.screenshot(region=region)
+                if img.mode != "RGB":
+                    img = img.convert("RGB")
+
+            orig_w, orig_h = img.size
+            meta["orig_width"] = orig_w
+            meta["orig_height"] = orig_h
+
+            # Downscale ultra-high-res screens for fast vision inference while keeping text legible
+            max_dim = self.config.max_dimension
+            if max_dim and max(orig_w, orig_h) > max_dim:
+                scale = max_dim / float(max(orig_w, orig_h))
+                nw = max(1, int(round(orig_w * scale)))
+                nh = max(1, int(round(orig_h * scale)))
+                img = img.resize((nw, nh), Image.Resampling.LANCZOS)
+
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=self.config.jpeg_quality, optimize=True)
+            data = buf.getvalue()
+
+            meta["width"], meta["height"] = img.size
+            meta["kb"] = max(1, len(data) // 1024)
+            return data, meta
+        except Exception as e:
+            logger.error(f"Screen capture failed: {e}")
+            meta["error"] = str(e)
+            return None, meta
+
+    @staticmethod
+    def format_info(meta: Dict[str, Any]) -> str:
+        w = meta.get("orig_width") or meta.get("width") or 0
+        h = meta.get("orig_height") or meta.get("height") or 0
+        kb = meta.get("kb", 0)
+        win = meta.get("active_window", "")
+        base = f"{w}×{h} • {kb} KB"
+        if win:
+            short_win = win[:32] + "…" if len(win) > 32 else win
+            return f"{base} • {short_win}"
+        return base
+
+
+# ─────────────────────────────────────────────
+# HYBRID ANALYZER (Gemini Vision + Ollama + OCR)
+# ─────────────────────────────────────────────
+
+_PREFERRED_OLLAMA_VISION = (
+    "qwen3.5:2b",
+    "qwen2.5vl",
+    "llama3.2-vision",
+    "llava",
+    "moondream",
+    "minicpm-v",
+    "bakllava",
+)
+
+
+class HybridScreenAnalyzer:
+    def __init__(
+        self,
+        vision_config: Optional[VisionConfig] = None,
+        screen_config: Optional[ScreenConfig] = None,
+    ):
+        self.cfg = vision_config or VisionConfig()
+        self.capture = ScreenCapture(screen_config)
+        self._ollama_client: Optional[ollama.Client] = None
+        self._gemini_client: Optional[Any] = None
+        self._gemini_key: str = ""
+
+    def _get_gemini_client(self):
+        api_key = os.getenv("GOOGLE_API_KEY", "").strip()
+        if not _GENAI_OK or not api_key:
+            raise RuntimeError("Gemini Vision unavailable (missing google-genai or GOOGLE_API_KEY)")
+        if self._gemini_client is None or api_key != self._gemini_key:
+            self._gemini_key = api_key
+            self._gemini_client = genai.Client(api_key=api_key)
+        return self._gemini_client
+
+    def _get_ollama_client(self) -> ollama.Client:
+        host = os.getenv("OLLAMA_HOST", self.cfg.ollama_host)
+        if self._ollama_client is None or host != self.cfg.ollama_host:
+            self.cfg.ollama_host = host
+            self._ollama_client = ollama.Client(host=host)
+        return self._ollama_client
+
+    def is_ollama_running(self) -> bool:
+        try:
+            self._get_ollama_client().list()
+            return True
+        except Exception:
+            return False
+
+    def list_ollama_models(self) -> List[str]:
+        try:
+            return [m.model for m in self._get_ollama_client().list().models]
+        except Exception:
+            return []
+
+    def _pick_ollama_model(self) -> Optional[str]:
+        models = self.list_ollama_models()
+        if not models:
+            return None
+        if self.cfg.ollama_model in models:
+            return self.cfg.ollama_model
+        for pref in _PREFERRED_OLLAMA_VISION:
+            for m in models:
+                if pref in m.lower():
+                    return m
+        return models[0]
+
+    def _build_prompt(self, query: str, meta: Dict[str, Any]) -> str:
+        active_win = meta.get("active_window") or "Unknown"
+        res = f"{meta.get('orig_width', meta.get('width', 0))}x{meta.get('orig_height', meta.get('height', 0))}"
+        return (
+            "You are Nova's real-time screen vision module. Analyze this desktop screenshot accurately and concisely.\n"
+            f"Active window title: {active_win}\n"
+            f"Screen resolution: {res}\n"
+            f"User request: {query}\n\n"
+            "Instructions:\n"
+            "- Answer the user's question directly based ONLY on what is clearly visible on screen.\n"
+            "- Read exact error messages, code, numbers, URLs, or UI labels when relevant.\n"
+            "- Keep the response natural, crisp, and ready to be spoken aloud (avoid bloated markdown)."
+        )
+
+    def _infer_gemini(self, prompt: str, image_bytes: bytes) -> str:
+        client = self._get_gemini_client()
+        model_name = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model)
+
+        cfg_kwargs: Dict[str, Any] = {
+            "temperature": self.cfg.temperature,
+            "max_output_tokens": self.cfg.max_tokens,
+        }
+        try:
+            cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
+        except Exception:
+            pass
+
+        response = client.models.generate_content(
+            model=model_name,
+            contents=[
+                genai_types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+                prompt,
+            ],
+            config=genai_types.GenerateContentConfig(**cfg_kwargs),
+        )
+        text = (getattr(response, "text", None) or "").strip()
+        if not text:
+            raise RuntimeError("Gemini Vision returned empty response")
+        return text
+
+    def _infer_ollama(self, prompt: str, image_bytes: bytes, model_name: str) -> str:
+        r = self._get_ollama_client().chat(
+            model=model_name,
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt,
+                    "images": [image_bytes],
+                }
+            ],
+            options={
+                "temperature": self.cfg.temperature,
+                "num_predict": self.cfg.max_tokens,
+            },
+        )
+        return (r.message.content or "").strip()
+
+    def _infer_ocr_fallback(self, image_bytes: bytes) -> str:
+        import pytesseract
+
+        tess_default = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+        if os.name == "nt" and os.path.exists(tess_default):
+            pytesseract.pytesseract.tesseract_cmd = tess_default
+        img = Image.open(io.BytesIO(image_bytes))
+        text = pytesseract.image_to_string(img).strip()
+        if not text:
+            return "Screen captured, but no readable text was detected via OCR."
+        return f"Extracted screen text (OCR fallback):\n{text[:3000]}"
+
+    async def analyze_detailed(
+        self,
+        query: str = "What's visible on my screen right now?",
+        provider_override: Optional[str] = None,
+        show_ui: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        t0 = time.perf_counter()
+
+        # 1. Capture silently BEFORE any status window opens
+        image_bytes, meta = await self.capture.capture()
+        if not image_bytes:
+            return {
+                "ok": False,
+                "error": f"Screenshot capture failed: {meta.get('error', 'unknown error')}",
+                "analysis": "Screenshot capture failed. Check display permissions.",
+            }
+
+        info_str = self.capture.format_info(meta)
+        use_ui = self.cfg.show_ui if show_ui is None else show_ui
+        provider_pref = (provider_override or os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider)).strip().lower()
+        has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
+
+        ui = None
+        if use_ui:
+            model_badge = self.cfg.gemini_model if (provider_pref in ("auto", "gemini") and has_gemini) else self.cfg.ollama_model
+            ui = ScreenAnalysisUI(query=query, model=model_badge, screenshot_info=info_str)
+            ui.set_step(0, "done", f"{meta['kb']} KB")
+
+        try:
+            prompt = self._build_prompt(query, meta)
+            used_provider = ""
+            used_model = ""
+            result_text = ""
+            errors: List[str] = []
+
+            # Path A: Gemini Vision (fast, accurate, zero local GPU dependency)
+            if provider_pref in ("auto", "gemini") and has_gemini:
+                if ui:
+                    ui.set_step(1, "done", "Gemini Vision")
+                    ui.set_step(2, "active", self.cfg.gemini_model)
+                try:
+                    result_text = await asyncio.to_thread(self._infer_gemini, prompt, image_bytes)
+                    used_provider = "gemini"
+                    used_model = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model)
+                except Exception as ge:
+                    logger.warning(f"Gemini Vision failed, trying local fallback: {ge}")
+                    errors.append(f"Gemini: {ge}")
+
+            # Path B: Local Ollama Vision
+            if not result_text and provider_pref in ("auto", "ollama"):
+                if ui:
+                    ui.set_step(1, "active", "Ollama")
+                ollama_model = await asyncio.to_thread(self._pick_ollama_model)
+                if ollama_model:
+                    if ui:
+                        ui.set_step(1, "done", ollama_model)
+                        ui.set_step(2, "active", ollama_model)
+                    en_query = query if is_english(query) else (await translate_to_english(query) or query)
+                    en_prompt = self._build_prompt(en_query, meta)
+                    try:
+                        result_text = await asyncio.to_thread(
+                            self._infer_ollama, en_prompt, image_bytes, ollama_model
+                        )
+                        used_provider = "ollama"
+                        used_model = ollama_model
+                    except Exception as oe:
+                        logger.warning(f"Ollama Vision failed: {oe}")
+                        errors.append(f"Ollama: {oe}")
+                else:
+                    errors.append("Ollama not running or no vision model installed")
+
+            # Path C: OCR Fallback
+            if not result_text:
+                try:
+                    result_text = await asyncio.to_thread(self._infer_ocr_fallback, image_bytes)
+                    used_provider = "ocr"
+                    used_model = "tesseract"
+                except Exception as te:
+                    errors.append(f"OCR: {te}")
+
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
+            if not result_text:
+                err_summary = " | ".join(errors) or "No vision engine available."
+                if ui:
+                    ui.error(err_summary)
+                return {
+                    "ok": False,
+                    "error": err_summary,
+                    "analysis": (
+                        "Screen analysis couldn't run. Configure GOOGLE_API_KEY in settings "
+                        "or start Ollama with a vision model (e.g. `ollama pull qwen3.5:2b`)."
+                    ),
+                    "elapsed_ms": elapsed_ms,
+                    "active_window": meta.get("active_window", ""),
+                }
+
+            if ui:
+                ui.set_step(2, "done", f"{elapsed_ms} ms")
+                ui.finish(result_preview=result_text)
+
+            # Compact thumbnail for UI preview (360px wide)
+            thumb_b64 = ""
+            try:
+                thumb = Image.open(io.BytesIO(image_bytes))
+                thumb.thumbnail((420, 260), Image.Resampling.LANCZOS)
+                tbuf = io.BytesIO()
+                thumb.save(tbuf, format="JPEG", quality=70)
+                thumb_b64 = base64.b64encode(tbuf.getvalue()).decode("ascii")
+            except Exception:
+                pass
+
+            return {
+                "ok": True,
+                "analysis": result_text,
+                "provider": used_provider,
+                "model": used_model,
+                "elapsed_ms": elapsed_ms,
+                "active_window": meta.get("active_window", ""),
+                "resolution": f"{meta.get('orig_width', meta.get('width', 0))}x{meta.get('orig_height', meta.get('height', 0))}",
+                "kb": meta.get("kb", 0),
+                "thumbnail_b64": thumb_b64,
+            }
+
+        except Exception as e:
+            if ui:
+                ui.error(str(e))
+            return {
+                "ok": False,
+                "error": str(e),
+                "analysis": f"Unexpected screen analysis error: {e}",
+            }
+
+    async def run(self, query: str) -> str:
+        res = await self.analyze_detailed(query=query)
+        return res.get("analysis", "Screen analysis failed.")
+
+
+# ─────────────────────────────────────────────
+# SINGLETON + LIVEKIT TOOLS
+# ─────────────────────────────────────────────
+
+_analyzer = HybridScreenAnalyzer()
+
+
+@function_tool()
+async def analyze_screen(query: str = "What's visible on my screen?") -> str:
+    """
+    Captures the user's current screen and analyzes it in real time using fast
+    Gemini Vision (with automatic local Ollama & OCR fallback).
+
+    Args:
+        query: What to look for, read, debug, or explain on the screen (any language).
+
+    Returns:
+        Clear analysis of the visible screen content.
+    """
+    return await _analyzer.run(query)
+
+
+@function_tool()
+async def read_screen_text(query: str = "Read all text visible on screen") -> str:
+    """
+    Reads and extracts visible text from the current screen using vision/OCR.
+    """
+    return await _analyzer.run(
+        f"{query}. Extract all clearly visible text, preserving key headings, errors, and window context."
+    )
+
+
+@function_tool()
+async def describe_screen() -> str:
+    """
+    Gives a detailed overview of what is currently open and happening on the screen.
+    """
+    return await _analyzer.run(
+        "Describe everything currently visible on this screen, including open apps, active window content, and key details."
+    )
+
+
+@function_tool()
+async def check_for_errors() -> str:
+    """
+    Checks the current screen for error messages, tracebacks, warnings, or alerts and explains how to fix them.
+    """
+    return await _analyzer.run(
+        "Inspect this screen carefully for any error messages, stack traces, warnings, dialogs, or alerts. "
+        "Quote the exact error if present and briefly explain the fix. If none, say the screen looks clean."
+    )
+
+
+@function_tool()
+async def list_available_models() -> str:
+    """List available screen vision engines (Gemini Vision + local Ollama models)."""
+    lines = []
+    has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
+    lines.append(f"Gemini Vision ({_analyzer.cfg.gemini_model}): {'ready' if has_gemini else 'needs GOOGLE_API_KEY'}")
+    models = _analyzer.list_ollama_models()
+    if models:
+        lines.append("Local Ollama models: " + ", ".join(models))
+    else:
+        lines.append("Local Ollama: not running or no models installed")
+    return "\n".join(lines)
+
+
+@function_tool()
+async def switch_vision_model(model_name: str) -> str:
+    """
+    Switch active screen vision provider or model at runtime.
+
+    Args:
+        model_name: 'gemini', 'auto', or a local Ollama model name (e.g. 'qwen3.5:2b', 'llava').
+    """
+    name = model_name.strip()
+    low = name.lower()
+    if low in ("auto", "gemini"):
+        _analyzer.cfg.provider = low
+        os.environ["SCREEN_VISION_PROVIDER"] = low
+        return f"Screen vision provider switched to: {low}"
+
+    available = _analyzer.list_ollama_models()
+    if name not in available:
+        return (
+            f"'{name}' not found in local Ollama.\n"
+            f"Pull with: ollama pull {name}\n"
+            f"Available: {', '.join(available) or 'none'}"
+        )
+    _analyzer.cfg.ollama_model = name
+    _analyzer.cfg.provider = "ollama"
+    os.environ["SCREEN_VISION_PROVIDER"] = "ollama"
+    return f"Switched screen vision to local Ollama model: {name}"
+
+
+@function_tool()
+async def set_capture_region(x: int, y: int, width: int, height: int) -> str:
+    """
+    Set a specific screen region (x, y, width, height) for screen capture.
+    """
+    sw, sh = pyautogui.size()
+    if x < 0 or y < 0 or width <= 0 or height <= 0 or x + width > sw or y + height > sh:
+        return f"Invalid region. Screen size is {sw}x{sh}."
+    _analyzer.capture.config.region = (x, y, width, height)
+    return f"Capture region set to ({x}, {y}, {width}x{height})."
+
+
+@function_tool()
+async def clear_capture_region() -> str:
+    """Clear the capture region so the full primary screen is captured."""
+    _analyzer.capture.config.region = None
+    return "Capture region cleared — full screen will be captured."

@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+# =============================================================================
+#  Nova · VADRYK  —  Production One-Click Desktop Launcher
+# -----------------------------------------------------------------------------
+#  1. Loads .env (User AppData -> EXE dir -> bundled livekit.env -> project .env)
+#  2. Starts the local desktop bridge server (token_server.py) on a free port
+#  3. Starts & supervises the Nova LiveKit agent worker (when keys are present)
+#  4. Launches Chrome or Microsoft Edge in native app mode (zero mic/autoplay popups)
+#  5. Cleans up server + agent worker automatically when the window closes
+# =============================================================================
+
+import multiprocessing
+import os
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import quote
+from urllib.request import urlopen
+
+multiprocessing.freeze_support()
+
+APP_NAME = "NovaAssistant"
+IS_FROZEN = getattr(sys, "frozen", False)
+
+if IS_FROZEN:
+    BUNDLE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    EXE_DIR = os.path.dirname(sys.executable)
+else:
+    BUNDLE_DIR = os.path.dirname(os.path.abspath(__file__))
+    EXE_DIR = BUNDLE_DIR
+
+PROJECT_DIR = BUNDLE_DIR if IS_FROZEN else os.path.dirname(BUNDLE_DIR)
+DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), APP_NAME)
+LOG_DIR = os.path.join(DATA_DIR, "logs")
+
+_PLACEHOLDER_MARKERS = (
+    "your-project",
+    "your-livekit-api-secret",
+    "xxxxxxxx",
+    "changeme",
+    "placeholder",
+)
+
+
+def log(msg: str) -> None:
+    print(f"  [nova] {msg}", flush=True)
+
+
+def _is_placeholder(val: str) -> bool:
+    v = (val or "").strip().lower()
+    if not v:
+        return True
+    return any(marker in v for marker in _PLACEHOLDER_MARKERS)
+
+
+def load_env_files() -> None:
+    candidates = [
+        os.path.join(EXE_DIR, ".env"),
+        os.path.join(DATA_DIR, ".env"),
+        os.path.join(EXE_DIR, "livekit.env"),
+        os.path.join(BUNDLE_DIR, "livekit.env"),
+        os.path.join(BUNDLE_DIR, ".env"),
+        os.path.join(PROJECT_DIR, ".env"),
+    ]
+    seen = set()
+    for path in candidates:
+        if not path or path in seen or not os.path.isfile(path):
+            continue
+        seen.add(path)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, _, val = line.partition("=")
+                    key = key.strip()
+                    val = val.strip().strip('"').strip("'")
+                    if key and key not in os.environ and not _is_placeholder(val):
+                        os.environ[key] = val
+        except OSError:
+            pass
+
+
+def _pick_port(host: str, preferred: int) -> int:
+    for port in [preferred] + list(range(preferred + 1, preferred + 20)):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((host, port))
+                return port
+            except OSError:
+                continue
+    return preferred
+
+
+def _has_agent_credentials() -> bool:
+    needed = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "GOOGLE_API_KEY")
+    return all(not _is_placeholder(os.environ.get(k, "")) for k in needed)
+
+
+class AgentSupervisor:
+    """Starts, monitors, and cleanly restarts the Nova agent worker."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen | None = None
+        self._logf = None
+        self._stopping = False
+        self._last_error: str | None = None
+        self._status = "idle"
+        self._restarts = 0
+        self._watcher_started = False
+
+    def start_or_restart(self) -> None:
+        with self._lock:
+            self._stop_locked()
+            self._restarts = 0
+            self._last_error = None
+            if not _has_agent_credentials():
+                self._status = "needs_setup"
+                log("Waiting for API setup in UI (GOOGLE_API_KEY / LiveKit keys).")
+                return
+            self._spawn_locked()
+            if not self._watcher_started:
+                self._watcher_started = True
+                threading.Thread(target=self._watch_loop, daemon=True).start()
+
+    def _spawn_locked(self) -> None:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        log_path = os.path.join(LOG_DIR, "agent.log")
+        self._logf = open(log_path, "a", encoding="utf-8", errors="replace")
+        self._logf.write(f"\n===== agent start {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
+        self._logf.flush()
+
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        if IS_FROZEN:
+            cmd = [sys.executable, "--role", "agent"]
+            cwd = BUNDLE_DIR
+        else:
+            cmd = [sys.executable, os.path.join(PROJECT_DIR, "agent.py"), "start"]
+            cwd = PROJECT_DIR
+
+        log(f"starting Nova agent worker (logs -> {log_path})")
+        self._proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=os.environ.copy(),
+            stdout=self._logf,
+            stderr=subprocess.STDOUT,
+            creationflags=creationflags,
+        )
+        self._status = "running"
+
+    def _watch_loop(self) -> None:
+        while not self._stopping:
+            time.sleep(2.0)
+            with self._lock:
+                if self._stopping:
+                    break
+                if self._proc is None:
+                    continue
+                code = self._proc.poll()
+                if code is not None:
+                    self._last_error = f"Agent exited with code {code}"
+                    if _has_agent_credentials() and self._restarts < 5:
+                        self._restarts += 1
+                        log(f"Agent exited ({code}); restarting attempt {self._restarts}/5...")
+                        self._status = "restarting"
+                        time.sleep(min(2 * self._restarts, 6))
+                        if not self._stopping:
+                            self._spawn_locked()
+                    else:
+                        self._status = "error"
+
+    def status(self) -> dict:
+        with self._lock:
+            running = self._proc is not None and self._proc.poll() is None
+            if not _has_agent_credentials():
+                st = "needs_setup"
+            elif running:
+                st = "running"
+            else:
+                st = self._status
+            return {
+                "running": running,
+                "status": st,
+                "error": self._last_error,
+            }
+
+    def _stop_locked(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            _kill_tree(self._proc)
+        self._proc = None
+        if self._logf is not None:
+            try:
+                self._logf.close()
+            except Exception:
+                pass
+            self._logf = None
+
+    def shutdown(self) -> None:
+        self._stopping = True
+        with self._lock:
+            self._stop_locked()
+            self._status = "stopped"
+
+
+def start_server(host: str, port: int, supervisor: AgentSupervisor):
+    if BUNDLE_DIR not in sys.path:
+        sys.path.insert(0, BUNDLE_DIR)
+    os.environ["HOST"] = host
+    os.environ["PORT"] = str(port)
+    os.environ["NO_BROWSER"] = "1"
+    import token_server as ts
+    from http.server import ThreadingHTTPServer
+
+    ts.HOST = host
+    ts.PORT = port
+    ts.set_agent_hooks(status_fn=supervisor.status, restart_fn=supervisor.start_or_restart)
+
+    httpd = ThreadingHTTPServer((host, port), ts.Handler)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    return httpd
+
+
+def wait_for_server(host: str, port: int, timeout: float = 8.0) -> bool:
+    url = f"http://{host}:{port}/health"
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urlopen(url, timeout=1.0) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.15)
+    return False
+
+
+def run_agent_role() -> None:
+    """Entered when frozen exe is launched as `NovaAssistant.exe --role agent`."""
+    sys.argv = ["agent.py", "start"]
+    if BUNDLE_DIR not in sys.path:
+        sys.path.insert(0, BUNDLE_DIR)
+    import runpy
+
+    agent_path = os.path.join(BUNDLE_DIR, "agent.py")
+    try:
+        runpy.run_path(agent_path, run_name="__main__")
+    except FileNotFoundError:
+        runpy.run_module("agent", run_name="__main__")
+
+
+def find_app_browser() -> tuple[str | None, str]:
+    """Locate Chrome first, then Microsoft Edge (pre-installed on Windows 10/11)."""
+    cands: list[tuple[str, str]] = []
+    for var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        base = os.environ.get(var)
+        if base:
+            cands.append((os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"), "Chrome"))
+            cands.append((os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"), "Edge"))
+
+    if os.name == "nt":
+        try:
+            import winreg
+
+            for exe_name, label in (("chrome.exe", "Chrome"), ("msedge.exe", "Edge")):
+                for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                    try:
+                        with winreg.OpenKey(
+                            hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"
+                        ) as k:
+                            val, _ = winreg.QueryValueEx(k, None)
+                            if val:
+                                cands.append((val, label))
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+
+    for path, label in cands:
+        if path and os.path.isfile(path):
+            return path, label
+    return None, ""
+
+
+def launch_desktop_window(host: str, port: int, room: str, identity: str):
+    url = (
+        f"http://{host}:{port}/?autoconnect=1"
+        f"&room={quote(room, safe='')}&identity={quote(identity, safe='')}"
+    )
+    browser_exe, browser_name = find_app_browser()
+    profile = os.path.join(DATA_DIR, f"{browser_name.lower() or 'browser'}-profile")
+    os.makedirs(profile, exist_ok=True)
+
+    if not browser_exe:
+        log("Chrome/Edge not found — opening default browser (mic prompt may appear).")
+        import webbrowser
+
+        webbrowser.open(url)
+        return None
+
+    args = [
+        browser_exe,
+        f"--app={url}",
+        f"--user-data-dir={profile}",
+        "--autoplay-policy=no-user-gesture-required",
+        "--use-fake-ui-for-media-stream",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--new-window",
+        "--start-maximized",
+        "--disable-features=Translate,MediaRouter",
+    ]
+    log(f"opening {browser_name} (desktop app mode) -> {url}")
+    return subprocess.Popen(args)
+
+
+def orchestrate() -> None:
+    host = os.environ.get("HOST", "127.0.0.1")
+    preferred_port = int(os.environ.get("PORT", "8787"))
+    port = _pick_port(host, preferred_port)
+    room = os.environ.get("NOVA_ROOM", "nova-room")
+    identity = os.environ.get("NOVA_IDENTITY", os.environ.get("USER_NAME", "operator") or "operator")
+
+    print("=" * 62)
+    print("  NOVA · VADRYK  —  desktop launcher")
+    print("=" * 62)
+
+    supervisor = AgentSupervisor()
+    browser_proc = None
+    httpd = None
+
+    def shutdown(*_):
+        log("shutting down…")
+        if browser_proc and browser_proc.poll() is None:
+            try:
+                browser_proc.terminate()
+            except Exception:
+                pass
+        supervisor.shutdown()
+        if httpd:
+            try:
+                httpd.shutdown()
+            except Exception:
+                pass
+
+    signal.signal(signal.SIGINT, lambda *_: (shutdown(), sys.exit(0)))
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: (shutdown(), sys.exit(0)))
+    except Exception:
+        pass
+
+    try:
+        httpd = start_server(host, port, supervisor)
+        wait_for_server(host, port)
+        supervisor.start_or_restart()
+        browser_proc = launch_desktop_window(host, port, room, identity)
+
+        if browser_proc is not None:
+            log("running. Close the Nova window to quit.")
+            browser_proc.wait()
+        else:
+            log("running. Press Ctrl+C to quit.")
+            while True:
+                time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        shutdown()
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return
+        except Exception:
+            pass
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def main() -> None:
+    load_env_files()
+    if "--role" in sys.argv:
+        i = sys.argv.index("--role")
+        role = sys.argv[i + 1] if i + 1 < len(sys.argv) else ""
+        if role == "agent":
+            run_agent_role()
+            return
+    orchestrate()
+
+
+if __name__ == "__main__":
+    main()

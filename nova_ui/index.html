@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="en" data-state="idle">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Nova 5.0 · VADRYK Edition</title>
+<meta name="description" content="Nova voice assistant — live crimson command dashboard" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+<style>
+  /* ============================================================
+     NOVA · VADRYK — crimson command dashboard
+     Single file, no build step. The gyroscopic orbital core is
+     the one loud thing; every panel around it stays disciplined.
+     ============================================================ */
+  :root { color-scheme: dark; }
+
+  @property --accent   { syntax: '<color>'; inherits: true; initial-value: #FF2E6E; }
+  @property --accent-2 { syntax: '<color>'; inherits: true; initial-value: #FF8FCB; }
+
+  :root {
+    --void:    #0A0306;
+    --void-2:  #12070C;
+    --ink:     #FFE7EE;
+    --muted:   #C58EA0;
+    --muted-2: #8E5E6E;
+    --panel:   rgba(22,7,13,0.55);
+    --panel-2: rgba(32,10,19,0.62);
+    --glass:      rgba(255,255,255,0.04);
+    --glass-2:    rgba(255,255,255,0.07);
+    --hairline:   rgba(255,64,112,0.16);
+    --hairline-2: rgba(255,64,112,0.30);
+    --accent:   #FF2E6E;
+    --accent-2: #FF8FCB;
+    --ok:   #37E29A;
+    --warn: #FFB020;
+    --shadow: 0 24px 70px -24px rgba(0,0,0,0.85);
+    --font-display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+    --font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'Space Mono', ui-monospace, 'Cascadia Mono', monospace;
+    transition: --accent .9s ease, --accent-2 .9s ease;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--void);
+    color: var(--ink);
+    font-family: var(--font-body);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    position: relative;
+  }
+
+  /* ---- ambient crimson backdrop ---- */
+  #bg {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(120% 90% at 50% 6%, color-mix(in oklab, var(--accent) 20%, transparent) 0%, transparent 46%),
+      radial-gradient(90% 75% at 84% 92%, color-mix(in oklab, var(--accent) 16%, transparent) 0%, transparent 52%),
+      radial-gradient(80% 70% at 10% 86%, rgba(196,43,224,0.12) 0%, transparent 55%),
+      radial-gradient(150% 130% at 50% 50%, transparent 52%, rgba(0,0,0,0.72) 100%),
+      var(--void);
+    transition: background .9s ease;
+  }
+  #bg::after {
+    content: ""; position: absolute; inset: 0; opacity: .05; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  }
+
+  button, input, select { font-family: inherit; color: inherit; }
+  button { cursor: pointer; border: none; background: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible, .mode-seg:focus-visible {
+    outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 12px;
+  }
+
+  /* ============================ APP GRID ============================ */
+  .app {
+    position: fixed; inset: 0; z-index: 2;
+    display: grid; grid-template-rows: auto minmax(0,1fr) auto;
+    gap: 12px; padding: 12px clamp(12px, 1.8vw, 20px) 14px;
+  }
+
+  /* ------------------------------ top bar ------------------------------ */
+  .topbar { display: flex; align-items: center; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 11px; flex: none; }
+  .brand .mark { width: 34px; height: 34px; position: relative; flex: none; }
+  .brand .mark span {
+    position: absolute; inset: 0; border-radius: 50%;
+    border: 1.5px solid color-mix(in oklab, var(--accent) 82%, white 6%);
+    box-shadow: 0 0 16px color-mix(in oklab, var(--accent) 62%, transparent);
+  }
+  .brand .mark span:nth-child(2){ transform: scale(.62) rotate(32deg); border-style: dashed; opacity:.7; }
+  .brand .mark span:nth-child(3){ transform: scale(.26); background: var(--accent); border:none; box-shadow: 0 0 20px var(--accent); }
+  .brand .name { font-family: var(--font-display); font-weight: 700; letter-spacing: .16em; font-size: 16px; text-transform: uppercase; line-height: 1; }
+  .brand .name i { font-style: normal; color: var(--muted); font-weight: 500; }
+  .brand .edition { font-family: var(--font-mono); font-size: 9px; letter-spacing: .32em; color: var(--accent-2); text-transform: uppercase; margin-top: 4px; opacity:.85; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 9px; padding: 9px 15px; border-radius: 999px;
+    background: color-mix(in oklab, var(--accent) 18%, transparent);
+    border: 1px solid color-mix(in oklab, var(--accent) 42%, transparent);
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink);
+    box-shadow: 0 0 22px -6px var(--accent); white-space: nowrap;
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: pulseDot 2s ease-in-out infinite; }
+
+  .topbar .spacer { flex: 1; }
+  .clock { font-family: var(--font-mono); font-size: 15px; letter-spacing: .12em; color: var(--ink); font-weight: 700; }
+  .clock .d { font-size: 9.5px; letter-spacing: .22em; color: var(--muted-2); text-transform: uppercase; display:block; margin-top:2px; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 12px;
+    background: var(--glass); border: 1px solid var(--hairline);
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; white-space: nowrap;
+    backdrop-filter: blur(14px);
+  }
+  .badge .k { color: var(--muted-2); }
+  .badge .v { color: var(--ink); }
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-2); transition: all .4s ease; flex:none; }
+  .badge.link.live .dot { background: var(--accent); box-shadow: 0 0 10px var(--accent), 0 0 18px var(--accent); animation: pulseDot 2s ease-in-out infinite; }
+  .badge.tier .v { color: var(--ok); font-weight: 700; letter-spacing:.14em; }
+
+  .top-btn { width: 42px; height: 42px; border-radius: 12px; display: inline-grid; place-items: center; background: var(--glass); border: 1px solid var(--hairline); transition: transform .16s, background .25s, border-color .25s; }
+  .top-btn:hover { transform: translateY(-2px); background: var(--glass-2); border-color: var(--hairline-2); }
+  .top-btn .ic { width: 19px; height: 19px; color: var(--ink); opacity: .9; }
+  .top-btn.close:hover { background: rgba(255,60,90,.2); border-color: rgba(255,60,90,.5); }
+
+  @keyframes pulseDot { 0%,100%{opacity:1} 50%{opacity:.32} }
+
+  /* ------------------------------ main columns ------------------------------ */
+  .main { display: grid; grid-template-columns: minmax(248px,288px) minmax(0,1fr) minmax(280px,340px); gap: 12px; min-height: 0; }
+  .col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .col.side { overflow-y: auto; overflow-x: hidden; padding-right: 2px; scrollbar-width: thin; }
+  .col.side::-webkit-scrollbar { width: 6px; }
+  .col.side::-webkit-scrollbar-thumb { background: var(--hairline-2); border-radius: 3px; }
+
+  .panel {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--hairline); border-radius: 16px; padding: 14px 15px;
+    backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,0.045);
+  }
+  .panel h3 {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: .26em; text-transform: uppercase;
+    color: var(--muted); margin: 0 0 13px; display: flex; align-items: center; gap: 8px;
+  }
+  .panel h3::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 9px var(--accent); flex:none; }
+  .panel h3 .aux { margin-left: auto; letter-spacing: .12em; color: var(--muted-2); font-size: 9.5px; }
+
+  /* stat tiles */
+  .stat-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-bottom: 4px; }
+  .stat { text-align: center; padding: 11px 5px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid var(--hairline); }
+  .stat .n { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--ink); line-height: 1; }
+  .stat .n small { font-size: 10px; color: var(--muted); font-weight: 500; }
+  .stat .l { font-family: var(--font-mono); font-size: 8px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted-2); margin-top: 5px; }
+
+  /* meters */
+  .metric { margin-top: 12px; }
+  .metric-row { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+  .metric-row .v { color: var(--ink); font-weight: 700; }
+  .metric-row .v.na { color: var(--muted-2); font-weight: 400; }
+  .bar { height: 8px; border-radius: 6px; background: rgba(255,255,255,.06); overflow: hidden; }
+  .bar > span { display: block; height: 100%; width: 0%; border-radius: 6px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 10px color-mix(in oklab, var(--accent) 55%, transparent);
+    transition: width .55s cubic-bezier(.2,.8,.2,1); }
+  .bar.idle > span { background: linear-gradient(90deg, var(--muted-2), var(--muted)); box-shadow: none; }
+
+  /* voice engine */
+  .voice-top { display: flex; gap: 13px; align-items: center; }
+  #voiceCanvas { width: 92px; height: 92px; flex: none; }
+  .voice-meta { flex: 1; min-width: 0; }
+  .voice-fig { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); margin-bottom: 8px; }
+  .voice-fig .v { color: var(--ink); font-weight: 700; }
+  #waveCanvas { width: 100%; height: 36px; display: block; margin-top: 10px; }
+  .ctl { margin-top: 13px; }
+  .ctl label { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 7px; }
+  .ctl label .v { color: var(--accent-2); }
+  input[type=range] { width: 100%; height: 4px; -webkit-appearance: none; appearance: none; background: rgba(255,255,255,.12); border-radius: 4px; outline: none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); cursor: pointer; }
+  input[type=range]::-moz-range-thumb { width: 15px; height: 15px; border: none; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); cursor: pointer; }
+  select { width: 100%; padding: 9px 11px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid var(--hairline); color: var(--ink); font-family: var(--font-mono); font-size: 11.5px; }
+  select:focus { outline: none; border-color: color-mix(in oklab, var(--accent) 55%, transparent); }
+  .hint { margin-top: 7px; font-family: var(--font-body); font-size: 10.5px; color: var(--muted-2); line-height: 1.45; }
+
+  /* status list */
+  .kv { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-family: var(--font-mono); font-size: 11px; }
+  .kv:last-child { border-bottom: 0; }
+  .kv .k { color: var(--muted-2); letter-spacing: .08em; }
+  .kv .v { color: var(--ink); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+  .kv .v.ok  { color: var(--ok); }
+  .kv .v.off { color: var(--muted-2); }
+  .kv .v.warn{ color: var(--warn); }
+
+  /* ------------------------------ centre hero ------------------------------ */
+  .center { position: relative; display: flex; flex-direction: column; min-height: 0; text-align: center; }
+  .wordmark {
+    font-family: var(--font-display); font-weight: 700; font-size: clamp(34px, 5.4vw, 66px);
+    letter-spacing: .16em; margin: 4px 0 0; line-height: 1; color: var(--ink);
+    text-shadow: 0 0 26px var(--accent), 0 0 70px color-mix(in oklab, var(--accent) 45%, transparent);
+    transition: text-shadow .6s ease;
+  }
+  .wordmark i { font-style: normal; color: var(--muted); font-weight: 500; font-size: .34em; letter-spacing: .3em; vertical-align: middle; margin-left: .5em; }
+  .status-strip {
+    display: inline-flex; align-items: center; gap: 11px; margin: 12px auto 0; padding: 9px 18px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--hairline);
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink);
+    backdrop-filter: blur(14px);
+  }
+  .status-strip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 11px var(--accent); flex:none; transition: background .5s; }
+  .status-strip .sub { color: var(--muted); letter-spacing: .1em; }
+
+  .core-wrap { position: relative; flex: 1; min-height: 240px; margin-top: 8px; }
+  #stage { position: absolute; inset: 0; z-index: 0; }
+  #stage canvas { display: block; }
+
+  .hero-controls { display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 10px; }
+  .primary {
+    display: inline-flex; align-items: center; gap: 10px; padding: 14px 26px; border-radius: 14px; font-weight: 600; font-size: 14.5px;
+    color: #1a0208; letter-spacing: .01em;
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    box-shadow: 0 10px 28px -8px color-mix(in oklab, var(--accent) 72%, transparent), inset 0 1px 0 rgba(255,255,255,.4);
+    transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .3s, filter .3s;
+  }
+  .primary:hover { transform: translateY(-2px); filter: brightness(1.06); }
+  .primary:active { transform: translateY(0); }
+  .primary .ic { width: 18px; height: 18px; }
+  .primary.on { color: var(--ink); background: linear-gradient(180deg, rgba(255,120,150,.24), rgba(255,70,110,.16)); box-shadow: inset 0 0 0 1px rgba(255,120,150,.42); }
+
+  .icon-btn { position: relative; width: 50px; height: 50px; border-radius: 14px; display: inline-grid; place-items: center; background: var(--glass); border: 1px solid var(--hairline); transition: transform .16s, background .25s, border-color .25s, box-shadow .3s; }
+  .icon-btn:hover { transform: translateY(-2px); background: var(--glass-2); border-color: var(--hairline-2); }
+  .icon-btn .ic { width: 21px; height: 21px; color: var(--ink); opacity: .9; }
+  .icon-btn.active { background: color-mix(in oklab, var(--accent) 22%, transparent); border-color: color-mix(in oklab, var(--accent) 55%, transparent); box-shadow: 0 0 18px -2px color-mix(in oklab, var(--accent) 55%, transparent); }
+  .icon-btn.danger.active { background: rgba(255,90,110,.2); border-color: rgba(255,90,110,.5); box-shadow: 0 0 18px -2px rgba(255,90,110,.5); }
+  .icon-btn .ic.off { display: none; }
+  .icon-btn.danger.active .ic.on { display: none; }
+  .icon-btn.danger.active .ic.off { display: block; }
+
+  [data-tip]::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 9px); left: 50%; transform: translateX(-50%) translateY(4px);
+    white-space: nowrap; font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; color: var(--ink);
+    background: rgba(14,5,9,.94); border: 1px solid var(--hairline); padding: 6px 10px; border-radius: 8px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; backdrop-filter: blur(8px); z-index: 5;
+  }
+  [data-tip]:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ------------------------------ chat / live session ------------------------------ */
+  .chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .chat-body { flex: 1; overflow-y: auto; min-height: 120px; padding-right: 4px; scrollbar-width: thin; }
+  .chat-body::-webkit-scrollbar { width: 6px; }
+  .chat-body::-webkit-scrollbar-thumb { background: var(--hairline-2); border-radius: 3px; }
+  .cap-empty { color: var(--muted-2); font-size: 12.5px; line-height: 1.55; padding: 8px 2px; }
+  .cap-line { margin: 10px 0 0; max-width: 92%; }
+  .cap-line .who { display: block; font-family: var(--font-mono); font-size: 9px; letter-spacing: .18em; text-transform: uppercase; margin-bottom: 4px; }
+  .cap-line .txt { display: inline-block; padding: 9px 13px; border-radius: 13px; font-size: 13.5px; line-height: 1.5; }
+  .cap-line.nova .who { color: var(--accent-2); }
+  .cap-line.nova .txt { background: color-mix(in oklab, var(--accent) 16%, transparent); border: 1px solid var(--hairline); color: var(--ink); border-bottom-left-radius: 4px; }
+  .cap-line.you { margin-left: auto; text-align: right; }
+  .cap-line.you .who { color: var(--muted); }
+  .cap-line.you .txt { background: rgba(255,255,255,.06); border: 1px solid var(--hairline); color: var(--ink); text-align: left; border-bottom-right-radius: 4px; }
+  .cap-line.interim .txt { opacity: .55; font-style: italic; }
+  .chat-input { display: flex; gap: 8px; margin-top: 11px; }
+  .chat-input input { flex: 1; padding: 11px 13px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--hairline); color: var(--ink); font-size: 13px; }
+  .chat-input input:focus { outline: none; border-color: color-mix(in oklab, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 15%, transparent); }
+  .chat-send { width: 46px; border-radius: 12px; background: linear-gradient(180deg, var(--accent-2), var(--accent)); display: grid; place-items: center; }
+  .chat-send .ic { width: 18px; height: 18px; color: #1a0208; }
+
+  /* ------------------------------ mode bar ------------------------------ */
+  .modebar { display: flex; gap: 8px; padding: 8px; border-radius: 15px; background: var(--panel); border: 1px solid var(--hairline); backdrop-filter: blur(14px); }
+  .mode-seg { flex: 1; padding: 11px 6px; border-radius: 11px; text-align: center; font-family: var(--font-mono); font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); border: 1px solid transparent; transition: all .25s; }
+  .mode-seg small { display: block; font-size: 8px; letter-spacing: .1em; color: var(--muted-2); margin-top: 4px; }
+  .mode-seg:hover { color: var(--ink); background: rgba(255,255,255,.03); }
+  .mode-seg.active { color: var(--ink); background: color-mix(in oklab, var(--accent) 22%, transparent); border-color: color-mix(in oklab, var(--accent) 45%, transparent); box-shadow: 0 0 20px -5px var(--accent); }
+  .mode-seg.active small { color: var(--accent-2); }
+
+  /* ------------------------------ settings sheet ------------------------------ */
+  .scrim { position: fixed; inset: 0; z-index: 20; background: rgba(4,1,3,.6); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .3s; }
+  .scrim.show { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%,-46%) scale(.97); width: min(470px, 94vw); max-height: 88vh;
+    background: linear-gradient(180deg, var(--void-2), #0a0308); border: 1px solid var(--hairline-2); border-radius: 22px; box-shadow: var(--shadow);
+    opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s cubic-bezier(.2,.8,.2,1); overflow-y: auto;
+  }
+  .sheet.show { opacity: 1; pointer-events: auto; transform: translate(-50%,-50%) scale(1); }
+  .sheet h2 { font-family: var(--font-display); font-weight: 600; font-size: 17px; margin: 0; }
+  .sheet .sheet-head { padding: 20px 22px 6px; display: flex; align-items: center; justify-content: space-between; }
+  .sheet .sheet-head p { margin: 4px 0 0; font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
+  .sheet .body { padding: 12px 22px 22px; }
+  .sheet-tabs { display: flex; gap: 6px; padding: 6px 22px 0; }
+  .sheet-tab { flex: 1; padding: 9px 10px; border-radius: 10px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); background: rgba(255,255,255,.03); border: 1px solid var(--hairline); }
+  .sheet-tab.active { color: var(--ink); background: color-mix(in oklab, var(--accent) 20%, transparent); border-color: color-mix(in oklab, var(--accent) 50%, transparent); }
+  .sheet-pane { display: none; }
+  .sheet-pane.active { display: block; }
+  .field { margin-top: 13px; }
+  .field label { display: block; font-family: var(--font-mono); font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .field input, .field select { width: 100%; padding: 10px 13px; border-radius: 11px; font-family: var(--font-mono); font-size: 12.5px; background: rgba(255,255,255,.04); border: 1px solid var(--hairline); color: var(--ink); }
+  .field select option { background: #14080e; color: var(--ink); }
+  .field input:focus, .field select:focus { outline: none; border-color: color-mix(in oklab, var(--accent) 58%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent); }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .cap-screen { margin-top: 10px; padding: 10px 12px; border-radius: 13px; background: rgba(255,255,255,.04); border: 1px solid var(--hairline-2); }
+  .cap-screen .meta { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .1em; color: var(--accent-2); text-transform: uppercase; margin-bottom: 7px; display: flex; justify-content: space-between; }
+  .cap-screen img { width: 100%; border-radius: 9px; border: 1px solid var(--hairline); margin-bottom: 8px; display: block; }
+  .cap-screen .body-txt { font-size: 13px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; }
+  .field .hint code { font-family: var(--font-mono); font-size: 11px; background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 5px; }
+  .actions { display: flex; gap: 10px; margin-top: 22px; }
+  .btn-ghost { flex: 1; padding: 13px; border-radius: 12px; background: var(--glass); border: 1px solid var(--hairline); font-weight: 600; font-size: 13px; }
+  .btn-ghost:hover { background: var(--glass-2); }
+  .btn-solid { flex: 1; padding: 13px; border-radius: 12px; font-weight: 600; font-size: 13px; color: #1a0208; background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
+  .x-btn { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--glass); border: 1px solid var(--hairline); }
+  .x-btn:hover { background: var(--glass-2); }
+
+  /* ------------------------------ toast ------------------------------ */
+  #toast {
+    position: fixed; left: 50%; top: 20px; transform: translateX(-50%) translateY(-16px); z-index: 40; max-width: min(560px, 92vw);
+    background: rgba(14,5,9,.95); border: 1px solid var(--hairline-2); border-radius: 14px; padding: 13px 16px; box-shadow: var(--shadow);
+    backdrop-filter: blur(12px); display: flex; gap: 11px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: var(--ink);
+    opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s cubic-bezier(.2,.8,.2,1);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+  #toast .ic { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-2); }
+  #toast.err .ic { color: #FF7A8A; }
+  #toast code { font-family: var(--font-mono); font-size: 12px; background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 5px; }
+
+  /* ------------------------------ boot veil ------------------------------ */
+  #veil { position: fixed; inset: 0; z-index: 30; background: var(--void); display: grid; place-items: center; transition: opacity .8s ease; }
+  #veil.gone { opacity: 0; pointer-events: none; }
+  #veil .boot { text-align: center; }
+  #veil .boot .ring { width: 54px; height: 54px; margin: 0 auto 20px; border-radius: 50%; border: 2px solid rgba(255,255,255,.08); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+  #veil .boot p { font-family: var(--font-mono); font-size: 11px; letter-spacing: .28em; text-transform: uppercase; color: var(--muted); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+  /* ------------------------------ responsive ------------------------------ */
+  @media (max-width: 1120px) {
+    .main { grid-template-columns: 1fr; overflow-y: auto; }
+    .center { order: -1; }
+    .col.side { overflow: visible; }
+    .core-wrap { min-height: 300px; }
+    .app { grid-template-rows: auto auto auto; }
+  }
+  @media (max-width: 720px) {
+    .clock .d, .badge.room, .pill { display: none; }
+    .stat .n { font-size: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pill .dot, .badge.link.live .dot, .status-strip .dot { animation: none; }
+    #veil .boot .ring { animation-duration: 2.4s; }
+    :root { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <div id="bg"></div>
+
+  <div class="app">
+    <!-- ============================ TOP BAR ============================ -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div>
+          <div class="name">NOVA <i>· VADRYK</i></div>
+          <div class="edition">5.0 Command Core</div>
+        </div>
+      </div>
+
+      <div class="pill" id="modePill"><span class="dot"></span>BALANCED · STABLE</div>
+
+      <div class="spacer"></div>
+
+      <div class="clock"><span id="clockTime">--:--:--</span><span class="d" id="clockDate">—</span></div>
+      <div class="badge room"><span class="k">ROOM</span> <span class="v" id="tRoom">nova-room</span></div>
+      <div class="badge"><span class="k">USER</span> <span class="v" id="tUser">OPERATOR</span></div>
+      <div class="badge tier"><span class="v">ELITE</span></div>
+      <div class="badge link" id="tLink"><span class="dot"></span><span class="v" id="tState">Offline</span></div>
+
+      <button class="top-btn" id="btnSettings" data-tip="Settings" aria-label="Open settings">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.6 14a1.65 1.65 0 0 0-1.51-1H2a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 3.6 8a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 8 3.6a1.65 1.65 0 0 0 1-1.51V2a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 14 3.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.4 8v0c.2.63.79 1.05 1.45 1H22a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button class="top-btn close" id="btnClose" data-tip="Close" aria-label="Close window">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+
+    <!-- ============================ MAIN ============================ -->
+    <div class="main">
+      <!-- ---------------- LEFT COLUMN ---------------- -->
+      <section class="col side">
+        <div class="panel">
+          <h3>System Monitor <span class="aux" id="mHost">host</span></h3>
+          <div class="stat-grid">
+            <div class="stat"><div class="n" id="mCpuClock">—</div><div class="l">CPU Clock</div></div>
+            <div class="stat"><div class="n" id="mCpuTemp">—</div><div class="l">Temp</div></div>
+            <div class="stat"><div class="n" id="mCpuLoad">—</div><div class="l">Load</div></div>
+          </div>
+          <div class="metric">
+            <div class="metric-row"><span>CPU Usage</span><span class="v" id="mCpu">—</span></div>
+            <div class="bar" id="barCpuWrap"><span id="barCpu"></span></div>
+          </div>
+          <div class="metric">
+            <div class="metric-row"><span>GPU Usage</span><span class="v" id="mGpu">—</span></div>
+            <div class="bar" id="barGpuWrap"><span id="barGpu"></span></div>
+          </div>
+          <div class="metric">
+            <div class="metric-row"><span>Memory</span><span class="v" id="mRam">—</span></div>
+            <div class="bar" id="barRamWrap"><span id="barRam"></span></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Voice Engine</h3>
+          <div class="voice-top">
+            <canvas id="voiceCanvas" aria-hidden="true"></canvas>
+            <div class="voice-meta">
+              <div class="voice-fig"><span>Input level</span><span class="v" id="vfRms">0.00</span></div>
+              <div class="voice-fig"><span>Noise floor</span><span class="v" id="vfFloor">0.00</span></div>
+              <div class="voice-fig"><span>Analyser</span><span class="v" id="vfState">idle</span></div>
+            </div>
+          </div>
+          <canvas id="waveCanvas" aria-hidden="true"></canvas>
+          <div class="ctl">
+            <label>Mic boost <span class="v" id="mbVal">6×</span></label>
+            <input type="range" id="micBoost" min="1" max="20" step="1" value="6" />
+            <div class="hint">Input visualization sensitivity — scales the meters and core reactivity. It does not change what Nova hears.</div>
+          </div>
+          <div class="ctl">
+            <label>Audio input source</label>
+            <select id="audioIn"><option value="">System default</option></select>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>System Status</h3>
+          <div class="kv"><span class="k">LINK</span><span class="v off" id="stLink">Offline</span></div>
+          <div class="kv"><span class="k">AGENT</span><span class="v off" id="stAgent">—</span></div>
+          <div class="kv"><span class="k">MIC</span><span class="v off" id="stMic">—</span></div>
+          <div class="kv"><span class="k">VISION</span><span class="v" id="stVision">Checking…</span></div>
+          <div class="kv"><span class="k">LIVEKIT</span><span class="v" id="stHost">—</span></div>
+          <div class="kv"><span class="k">ROOM</span><span class="v" id="stRoom">nova-room</span></div>
+          <div class="kv"><span class="k">UPTIME</span><span class="v" id="stUptime">—</span></div>
+          <div class="kv"><span class="k">PROCS</span><span class="v" id="stProcs">—</span></div>
+        </div>
+      </section>
+
+      <!-- ---------------- CENTRE ---------------- -->
+      <section class="center">
+        <h1 class="wordmark">NOVA <i>VADRYK</i></h1>
+        <div class="status-strip">
+          <span class="dot"></span>
+          <span id="stateLabel">Standby</span>
+          <span class="sub" id="stateSub">Click connect to wake Nova</span>
+        </div>
+        <div class="core-wrap">
+          <div id="stage" aria-hidden="true"></div>
+        </div>
+        <div class="hero-controls" role="toolbar" aria-label="Assistant controls">
+          <button class="primary" id="btnConnect" data-tip="Connect to Nova" aria-label="Connect to Nova">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+            <span id="connectLabel">Connect</span>
+          </button>
+          <button class="icon-btn danger" id="btnMic" data-tip="Mute microphone" aria-label="Mute microphone" aria-pressed="false" disabled style="opacity:.5">
+            <svg class="ic on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/></svg>
+            <svg class="ic off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9v-4a3 3 0 0 1 5.5-1.7"/><path d="M15 9.3V10"/><path d="M5 10a7 7 0 0 0 10.7 6"/><path d="M12 17v5"/><path d="M3 3l18 18"/></svg>
+          </button>
+          <button class="icon-btn" id="btnScreen" data-tip="Analyze screen now" aria-label="Analyze screen">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><circle cx="12" cy="10" r="2.5"/></svg>
+          </button>
+          <button class="icon-btn" id="btnDemo" data-tip="Preview states (demo)" aria-label="Toggle demo preview" aria-pressed="false">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 3v9l6 3"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- ---------------- RIGHT COLUMN ---------------- -->
+      <section class="col">
+        <div class="panel chat">
+          <h3>Live Session <span class="aux" id="capMeta"></span></h3>
+          <div class="chat-body" id="capBody" aria-live="polite">
+            <div class="cap-empty">Speak naturally or type below — transcripts and screen analyses appear here in real time.</div>
+          </div>
+          <div class="chat-input">
+            <input id="chatText" type="text" placeholder="Message Nova…" autocomplete="off" spellcheck="false" aria-label="Message Nova" />
+            <button class="chat-send" id="btnSend" aria-label="Send message">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================ MODE BAR ============================ -->
+    <footer class="modebar" role="tablist" aria-label="Performance mode">
+      <button class="mode-seg" data-mode="silent"      role="tab">Silent<small>Minimal</small></button>
+      <button class="mode-seg active" data-mode="balanced" role="tab">Balanced<small>Stable</small></button>
+      <button class="mode-seg" data-mode="performance" role="tab">Performance<small>Boosted</small></button>
+      <button class="mode-seg" data-mode="turbo"       role="tab">Turbo<small>Max Overdrive</small></button>
+    </footer>
+  </div>
+
+  <!-- ============================ settings ============================ -->
+  <div class="scrim" id="scrim"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Settings and Assistant Setup">
+    <div class="sheet-head">
+      <div><h2>Nova Control &amp; Setup</h2><p>Configure voice, keys, vision &amp; room connection</p></div>
+      <button class="x-btn" id="btnCloseSheet" aria-label="Close settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="sheet-tabs">
+      <button class="sheet-tab active" data-tab="assistant">Assistant &amp; API</button>
+      <button class="sheet-tab" data-tab="connection">Room &amp; LiveKit</button>
+    </div>
+    <div class="body">
+      <div class="sheet-pane active" id="pane-assistant">
+        <div class="field"><label for="fGoogleKey">Google Gemini API Key (Required for Voice &amp; Vision)</label><input id="fGoogleKey" type="password" spellcheck="false" autocomplete="off" placeholder="AIza..." /><div class="hint" id="hGoogleKey">Stored locally in your user profile — never shared.</div></div>
+        <div class="field-row">
+          <div class="field"><label for="fUserName">Your Name</label><input id="fUserName" spellcheck="false" autocomplete="off" placeholder="e.g. Sachin" /></div>
+          <div class="field"><label for="fVoice">Nova Voice</label><select id="fVoice"><option value="Charon">Charon (Deep &amp; Warm)</option><option value="Puck">Puck (Energetic)</option><option value="Aoede">Aoede (Expressive)</option><option value="Kore">Kore (Clear)</option><option value="Fenrir">Fenrir (Crisp)</option><option value="Zephyr">Zephyr (Bright)</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="fLang">Primary Language</label><input id="fLang" spellcheck="false" value="English and Hindi" /></div>
+          <div class="field"><label for="fVision">Screen Vision Engine</label><select id="fVision"><option value="auto">Auto (Gemini + Ollama)</option><option value="gemini">Gemini Vision (Fast)</option><option value="ollama">Local Ollama (Offline)</option></select></div>
+        </div>
+        <div class="field"><label for="fGroqKey">Groq API Key (Optional — Code/PDF Tools)</label><input id="fGroqKey" type="password" spellcheck="false" autocomplete="off" placeholder="gsk_..." /></div>
+        <div class="actions"><button class="btn-ghost" id="btnRestartAgent">Restart Agent</button><button class="btn-solid" id="btnSaveAssistant">Save &amp; Apply</button></div>
+      </div>
+      <div class="sheet-pane" id="pane-connection">
+        <div class="field"><label for="fRoom">Room</label><input id="fRoom" spellcheck="false" autocomplete="off" value="nova-room" /><div class="hint">Any name. Your Nova worker auto-joins the room you connect to.</div></div>
+        <div class="field"><label for="fIdentity">Your identity</label><input id="fIdentity" spellcheck="false" autocomplete="off" value="operator" /></div>
+        <div class="field"><label for="fToken">Token server</label><input id="fToken" spellcheck="false" autocomplete="off" placeholder="(same origin)" /><div class="hint">Leave blank when opened from the desktop app.</div></div>
+        <div class="field"><label for="fLkUrl">LiveKit URL (Optional override)</label><input id="fLkUrl" spellcheck="false" autocomplete="off" placeholder="wss://your-project.livekit.cloud" /></div>
+        <div class="field-row">
+          <div class="field"><label for="fLkKey">LiveKit API Key</label><input id="fLkKey" type="password" spellcheck="false" autocomplete="off" placeholder="API..." /></div>
+          <div class="field"><label for="fLkSecret">LiveKit Secret</label><input id="fLkSecret" type="password" spellcheck="false" autocomplete="off" placeholder="Secret" /></div>
+        </div>
+        <div class="actions"><button class="btn-ghost" id="btnResetSettings">Reset</button><button class="btn-solid" id="btnSaveSettings">Save Connection</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ toast ============================ -->
+  <div id="toast" role="status" aria-live="polite">
+    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>
+    <div id="toastMsg"></div>
+  </div>
+
+  <audio id="agentAudio" autoplay></audio>
+
+  <!-- ============================ boot veil ============================ -->
+  <div id="veil"><div class="boot"><div class="ring"></div><p>Initialising VADRYK core</p></div></div>
+
+  <script>
+  (function () {
+    function fail(reason) {
+      var v = document.getElementById('veil'); if (!v) return;
+      var ring = v.querySelector('.ring'); if (ring) ring.style.display = 'none';
+      var p = v.querySelector('p'); if (p) { p.textContent = reason; p.style.color = '#FF7A8A'; p.style.letterSpacing = '.12em'; }
+      v.style.cursor = 'pointer'; v.addEventListener('click', function () { v.classList.add('gone'); });
+    }
+    window.__novaFail = fail;
+    window.addEventListener('error', function () { if (typeof window.THREE === 'undefined') fail('Couldn’t load the 3D engine — check your connection, then reload.'); });
+    setTimeout(function () {
+      var v = document.getElementById('veil');
+      if (v && !v.classList.contains('gone')) {
+        if (typeof window.THREE === 'undefined') fail('Couldn’t load the 3D engine — check your connection, then reload.');
+        else { v.style.cursor = 'pointer'; v.addEventListener('click', function () { v.classList.add('gone'); }); }
+      }
+    }, 8000);
+  })();
+  </script>
+
+  <script src="/vendor/three.min.js"></script>
+  <script src="/vendor/livekit-client.umd.min.js"></script>
+
+  <script>
+  "use strict";
+  /* =====================================================================
+     NOVA · VADRYK — front-end controller (crimson dashboard)
+     Preserves the proven LiveKit connect / auto-connect / audio-reactive
+     visualizer core; adds real host telemetry, a voice-engine panel,
+     device switching, live chat and performance modes.
+     No backend files are touched; this only *joins* Nova's LiveKit room.
+     ===================================================================== */
+
+  /* ---------- 1. STATE MODEL (crimson → magenta → warm) ---------- */
+  const STATES = {
+    idle:      { label: 'Standby',   sub: 'Click connect to wake Nova',   accent: '#E11D48', rim: '#FF7A9C' },
+    connecting:{ label: 'Linking',   sub: 'Establishing secure channel',  accent: '#E0308A', rim: '#FF8FCB' },
+    listening: { label: 'Listening', sub: 'Speak — Nova is all ears',     accent: '#FF2E6E', rim: '#FFB0CC' },
+    thinking:  { label: 'Thinking',  sub: 'Working through it',           accent: '#C42BE0', rim: '#F09CFF' },
+    speaking:  { label: 'Speaking',  sub: 'Nova is responding',           accent: '#FF5A3C', rim: '#FFB27A' }
+  };
+
+  const MODES = {
+    silent:      { label: 'SILENT · MINIMAL',          intensity: 0.45 },
+    balanced:    { label: 'BALANCED · STABLE',         intensity: 0.95 },
+    performance: { label: 'PERFORMANCE · BOOSTED',     intensity: 1.4  },
+    turbo:       { label: 'TURBO · MAXIMUM OVERDRIVE', intensity: 1.9  }
+  };
+
+  const App = {
+    state: 'idle', connected: false, demo: false,
+    autoConnect: false, manualDisconnect: false, autoTries: 0,
+    connecting: false, reconnectTimer: null,
+    reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    audioCtx: null, micAnalyser: null, agentAnalyser: null, micSource: null, agentSource: null, freqBuf: null,
+    room: null,
+    energy: 0, targetEnergy: 0,
+    spectrum: new Float32Array(64),
+    liveRms: 0, liveSpectrum: new Float32Array(64), noiseFloor: 0,
+    cssAccent: '#E11D48', cssRim: '#FF7A9C',
+    mode: 'balanced', intensity: 0.95, micBoost: 6,
+    textHintShown: false,
+    settings: { room: 'nova-room', identity: 'operator', tokenBase: '', mode: 'balanced', audioIn: '', micBoost: 6 }
+  };
+
+  /* ---------- 2. UTILITIES ---------- */
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const lerp  = (a, b, t) => a + (b - a) * t;
+  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+  let toastTimer = null;
+  function toast(msg, isErr) {
+    const t = $('toast'); $('toastMsg').innerHTML = msg;
+    t.classList.toggle('err', !!isErr); t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), isErr ? 7000 : 3800);
+  }
+
+  function persist() { try { localStorage.setItem('nova.settings', JSON.stringify(App.settings)); } catch (e) {} }
+
+  function loadSettings() {
+    try { Object.assign(App.settings, JSON.parse(localStorage.getItem('nova.settings') || '{}')); } catch (e) {}
+    $('fRoom').value     = App.settings.room || 'nova-room';
+    $('fIdentity').value = App.settings.identity || 'operator';
+    $('fToken').value    = App.settings.tokenBase || '';
+    $('tRoom').textContent = App.settings.room || 'nova-room';
+    $('stRoom').textContent = App.settings.room || 'nova-room';
+    $('tUser').textContent = (App.settings.identity || 'operator').toUpperCase();
+    App.mode = App.settings.mode || 'balanced';
+    App.micBoost = App.settings.micBoost || 6;
+  }
+  function saveSettings() {
+    App.settings.room      = ($('fRoom').value || 'nova-room').trim();
+    App.settings.identity  = ($('fIdentity').value || 'operator').trim();
+    App.settings.tokenBase = ($('fToken').value || '').trim().replace(/\/$/, '');
+    persist();
+    $('tRoom').textContent = App.settings.room;
+    $('stRoom').textContent = App.settings.room;
+    $('tUser').textContent = App.settings.identity.toUpperCase();
+  }
+
+  /* ---------- 3. STATE APPLICATION ---------- */
+  function setState(name) {
+    if (!STATES[name]) return;
+    App.state = name;
+    const s = STATES[name];
+    document.documentElement.setAttribute('data-state', name);
+    document.documentElement.style.setProperty('--accent', s.accent);
+    document.documentElement.style.setProperty('--accent-2', s.rim);
+    App.cssAccent = s.accent; App.cssRim = s.rim;
+    $('stateLabel').textContent = s.label;
+    $('stateSub').textContent = s.sub;
+    Scene.targetAccent.set(s.accent);
+    Scene.targetRim.set(s.rim);
+    const agentEl = $('stAgent');
+    if (name === 'idle' && !App.connected) { $('tState').textContent = 'Offline'; agentEl.textContent = '—'; agentEl.className = 'v off'; }
+    else { $('tState').textContent = s.label; agentEl.textContent = s.label; agentEl.className = 'v ok'; }
+  }
+
+  /* ---------- 4. THREE.JS SCENE — signature orbital core ---------- */
+  const Scene = {
+    targetAccent: new THREE.Color('#E11D48'),
+    targetRim:    new THREE.Color('#FF7A9C'),
+    accent: new THREE.Color('#E11D48'),
+    rim:    new THREE.Color('#FF7A9C'),
+  };
+
+  (function initScene() {
+    const host = $('stage');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const w0 = host.clientWidth || window.innerWidth, h0 = host.clientHeight || window.innerHeight;
+    renderer.setSize(w0, h0);
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(50, w0 / h0, 0.1, 100);
+    camera.position.set(0, 0, 8.0);
+
+    const root = new THREE.Group();
+    scene.add(root);
+    const isSmall = window.innerWidth < 760;
+
+    const coreMat = new THREE.ShaderMaterial({
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      uniforms: { uInner: { value: new THREE.Color('#1a0510') }, uRim: { value: Scene.rim.clone() }, uOpacity: { value: 1.0 }, uPower: { value: 2.4 } },
+      vertexShader: `
+        varying float vF; uniform float uPower;
+        void main(){ vec3 n = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position,1.0);
+          vec3 vd = normalize(-mv.xyz); vF = pow(1.0 - max(dot(n, vd), 0.0), uPower); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `
+        precision highp float; varying float vF; uniform vec3 uInner; uniform vec3 uRim; uniform float uOpacity;
+        void main(){ vec3 col = mix(uInner, uRim, clamp(vF,0.0,1.0)); gl_FragColor = vec4(col, uOpacity * (0.30 + 0.70*vF)); }`
+    });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.92, 64, 64), coreMat);
+    root.add(core);
+
+    const nucleusMat = new THREE.MeshBasicMaterial({ color: Scene.accent.clone(), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+    const nucleus = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 32), nucleusMat);
+    root.add(nucleus);
+
+    const haloTex = makeGlowTexture();
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: Scene.accent.clone(), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    halo.scale.set(9, 9, 1); halo.position.z = -1.2; root.add(halo);
+
+    const rings = [];
+    const ringDefs = [
+      { r: 1.75, tube: 0.014, ax: new THREE.Vector3(1, 0.35, 0.1),  spd: 0.55 },
+      { r: 2.15, tube: 0.012, ax: new THREE.Vector3(0.2, 1, 0.35),  spd: -0.4 },
+      { r: 2.55, tube: 0.010, ax: new THREE.Vector3(0.5, 0.2, 1),   spd: 0.32 }
+    ];
+    ringDefs.forEach((d) => {
+      const mat = new THREE.MeshBasicMaterial({ color: Scene.accent.clone(), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+      const m = new THREE.Mesh(new THREE.TorusGeometry(d.r, d.tube, 16, 220), mat);
+      m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      d.ax.normalize(); rings.push({ mesh: m, def: d, mat }); root.add(m);
+    });
+
+    const BARS = 64, R0 = 1.15;
+    const barGroup = new THREE.Group(); const bars = [];
+    const barGeo = new THREE.BoxGeometry(0.045, 1, 0.045); barGeo.translate(0, 0.5, 0);
+    for (let i = 0; i < BARS; i++) {
+      const th = (i / BARS) * Math.PI * 2;
+      const mat = new THREE.MeshBasicMaterial({ color: Scene.accent.clone(), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+      const bar = new THREE.Mesh(barGeo, mat);
+      bar.position.set(Math.cos(th) * R0, Math.sin(th) * R0, 0); bar.rotation.z = th - Math.PI / 2; bar.scale.y = 0.05;
+      barGroup.add(bar); bars.push({ mesh: bar, mat, th });
+    }
+    root.add(barGroup);
+
+    const PCOUNT = isSmall ? 340 : 900;
+    const pPos = new Float32Array(PCOUNT * 3);
+    for (let i = 0; i < PCOUNT; i++) {
+      const u = Math.random(), v = Math.random();
+      const th = 2 * Math.PI * u, ph = Math.acos(2 * v - 1); const rad = 2.9 + Math.random() * 0.9;
+      pPos[i*3] = rad * Math.sin(ph) * Math.cos(th); pPos[i*3+1] = rad * Math.sin(ph) * Math.sin(th); pPos[i*3+2] = rad * Math.cos(ph);
+    }
+    const pGeo = new THREE.BufferGeometry(); pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    const pMat = new THREE.PointsMaterial({ size: 0.035, map: haloTex, color: Scene.rim.clone(), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+    const particles = new THREE.Points(pGeo, pMat); root.add(particles);
+
+    const SCOUNT = isSmall ? 500 : 1100;
+    const sPos = new Float32Array(SCOUNT * 3);
+    for (let i = 0; i < SCOUNT; i++) {
+      const rad = 14 + Math.random() * 22; const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
+      sPos[i*3] = rad * Math.sin(ph) * Math.cos(th); sPos[i*3+1] = rad * Math.sin(ph) * Math.sin(th); sPos[i*3+2] = rad * Math.cos(ph);
+    }
+    const sGeo = new THREE.BufferGeometry(); sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+    const stars = new THREE.Points(sGeo, new THREE.PointsMaterial({ size: 0.06, color: 0xd89fb4, transparent: true, opacity: 0.45, depthWrite: false }));
+    scene.add(stars);
+
+    const waveGeo = new THREE.RingGeometry(1, 1.05, 96); const waves = [];
+    for (let i = 0; i < 5; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: Scene.accent.clone(), transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+      const m = new THREE.Mesh(waveGeo, mat); m.visible = false; waves.push({ mesh: m, mat, life: 0 }); root.add(m);
+    }
+    let waveClock = 0, waveIdx = 0;
+    function spawnWave(strength) {
+      const w = waves[waveIdx % waves.length]; waveIdx++;
+      w.life = 1; w.mesh.visible = true; w.mesh.scale.setScalar(1.0); w.mat.opacity = 0.5 * strength; w.mat.color.copy(Scene.accent);
+    }
+
+    function onResize() {
+      const w = host.clientWidth || window.innerWidth, h = host.clientHeight || window.innerHeight;
+      renderer.setSize(w, h); camera.aspect = (w || 1) / (h || 1); camera.updateProjectionMatrix(); root.position.y = 0;
+    }
+    window.addEventListener('resize', onResize);
+    if (typeof ResizeObserver !== 'undefined') { try { new ResizeObserver(onResize).observe(host); } catch (e) {} }
+    onResize();
+
+    const clock = new THREE.Clock(); let hidden = false;
+    document.addEventListener('visibilitychange', () => { hidden = document.hidden; if (!hidden) clock.getDelta(); });
+
+    function frame() {
+      requestAnimationFrame(frame);
+      if (hidden) return;
+      const dt = Math.min(clock.getDelta(), 0.05); const t = clock.elapsedTime;
+
+      const m = Audio.metrics();
+      App.targetEnergy = m.rms;
+      App.energy = lerp(App.energy, App.targetEnergy, 1 - Math.pow(0.001, dt));
+      for (let i = 0; i < 64; i++) App.spectrum[i] = lerp(App.spectrum[i], m.spectrum[i], 0.35);
+      if (Audio.pump) Audio.pump();
+      if (window.VoiceViz && VoiceViz.ready) VoiceViz.draw();
+
+      const e = clamp(App.energy * (App.intensity || 1), 0, 1.7);
+      const st = App.state;
+      const breathing = 0.5 + 0.5 * Math.sin(t * 1.1);
+
+      Scene.accent.lerp(Scene.targetAccent, 1 - Math.pow(0.02, dt));
+      Scene.rim.lerp(Scene.targetRim, 1 - Math.pow(0.02, dt));
+
+      const coreScale = 1 + e * 0.35 + (st === 'idle' ? breathing * 0.05 : 0.02 * Math.sin(t * 3));
+      core.scale.setScalar(coreScale);
+      nucleus.scale.setScalar(1 + e * 0.5);
+      coreMat.uniforms.uRim.value.copy(Scene.rim);
+      coreMat.uniforms.uInner.value.copy(Scene.accent).multiplyScalar(0.14);
+      nucleusMat.color.copy(Scene.rim); nucleusMat.opacity = 0.6 + e * 0.4;
+      halo.material.color.copy(Scene.accent);
+      halo.material.opacity = clamp(0.35 + e * 0.4 + (st === 'idle' ? breathing * 0.08 : 0), 0, 1);
+      halo.scale.setScalar(8.5 + e * 3.5);
+
+      const spin = (st === 'thinking') ? 1.9 : (st === 'speaking' ? 1.3 : (st === 'listening' ? 0.9 : 0.55));
+      rings.forEach((rg) => {
+        rg.mesh.rotateOnAxis(rg.def.ax, dt * rg.def.spd * spin * (1 + e * 1.4));
+        rg.mat.color.copy(Scene.accent); rg.mat.opacity = clamp(0.32 + e * 0.5 + (st === 'idle' ? 0 : 0.12), 0, 1);
+        rg.mesh.scale.setScalar(1 + e * 0.12);
+      });
+
+      const barMax = (st === 'speaking') ? 2.0 : (st === 'listening') ? 1.5 : (st === 'thinking') ? 0.9 : 0.4;
+      for (let i = 0; i < bars.length; i++) {
+        const b = bars[i]; let amp;
+        if (st === 'thinking') amp = 0.12 + 0.10 * (0.5 + 0.5 * Math.sin(t * 4 + i * 0.5));
+        else if (st === 'idle') amp = 0.05 + 0.03 * (0.5 + 0.5 * Math.sin(t * 1.5 + i * 0.4));
+        else amp = 0.05 + App.spectrum[i] * barMax * (App.intensity || 1);
+        b.mesh.scale.y = lerp(b.mesh.scale.y, amp, 0.4);
+        b.mat.color.copy(Scene.rim).lerp(Scene.accent, 0.4);
+        b.mat.opacity = 0.5 + Math.min(App.spectrum[i], 1) * 0.5;
+      }
+      barGroup.rotation.z += dt * (0.05 + e * 0.15) * (st === 'thinking' ? 3 : 1);
+
+      particles.rotation.y += dt * (0.05 + e * 0.25); particles.rotation.x += dt * 0.02;
+      particles.scale.setScalar(1 + e * 0.22 + (st === 'idle' ? breathing * 0.03 : 0));
+      pMat.color.copy(Scene.rim); pMat.opacity = clamp(0.5 + e * 0.45, 0, 1); pMat.size = 0.03 + e * 0.03;
+
+      waveClock += dt;
+      const gate = (st === 'listening') ? 0.9 : (st === 'speaking') ? 0.5 : 999;
+      if (waveClock > gate && (st === 'listening' || st === 'speaking')) {
+        if (st === 'listening' || e > 0.28) { spawnWave(clamp(0.5 + e, 0.4, 1.2)); waveClock = 0; }
+      }
+      waves.forEach(w => {
+        if (!w.mesh.visible) return;
+        w.life -= dt * 0.9;
+        if (w.life <= 0) { w.mesh.visible = false; w.mat.opacity = 0; return; }
+        w.mesh.scale.setScalar(1 + (1 - w.life) * 3.2); w.mat.opacity = Math.max(0, w.life) * 0.5; w.mat.color.copy(Scene.accent);
+      });
+
+      root.rotation.y = Math.sin(t * 0.15) * 0.12; root.rotation.x = Math.cos(t * 0.12) * 0.06; stars.rotation.y += dt * 0.006;
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(frame);
+  })();
+
+  function makeGlowTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.25, 'rgba(255,255,255,0.65)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c); tex.needsUpdate = true; return tex;
+  }
+
+  /* ---------- 5. AUDIO ---------- */
+  const _spectrumScratch = new Float32Array(64);
+  const Audio = {
+    liveScratch: new Float32Array(64),
+    ensureCtx() {
+      if (!App.audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; App.audioCtx = new AC(); App.freqBuf = new Uint8Array(1024); }
+      if (App.audioCtx.state === 'suspended') App.audioCtx.resume();
+      return App.audioCtx;
+    },
+    attachMic(track) {
+      try {
+        const ctx = this.ensureCtx(); if (App.micSource) { try { App.micSource.disconnect(); } catch (e) {} }
+        const src = ctx.createMediaStreamSource(new MediaStream([track]));
+        const an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.75; src.connect(an);
+        App.micAnalyser = an; App.micSource = src;
+      } catch (e) { console.warn('mic analyser failed', e); }
+    },
+    attachAgent(track) {
+      try {
+        const ctx = this.ensureCtx(); if (App.agentSource) { try { App.agentSource.disconnect(); } catch (e) {} }
+        const src = ctx.createMediaStreamSource(new MediaStream([track]));
+        const an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.7; src.connect(an);
+        App.agentAnalyser = an; App.agentSource = src;
+      } catch (e) { console.warn('agent analyser failed', e); }
+    },
+    _read(analyser, out) {
+      const bins = analyser.frequencyBinCount; analyser.getByteFrequencyData(App.freqBuf);
+      let sum = 0, useful = Math.min(bins, 220);
+      for (let i = 0; i < 64; i++) {
+        const lo = Math.floor((i / 64) * useful), hi = Math.floor(((i + 1) / 64) * useful);
+        let mx = 0; for (let j = lo; j <= hi && j < bins; j++) mx = Math.max(mx, App.freqBuf[j]);
+        out[i] = mx / 255; sum += out[i];
+      }
+      return clamp(sum / 64 * 2.2, 0, 1);
+    },
+    // continuous mic read for the Voice Engine panel + noise floor, any state
+    pump() {
+      if (App.micAnalyser) {
+        const rms = this._read(App.micAnalyser, this.liveScratch); const boost = App.micBoost || 1;
+        App.liveRms = clamp(rms * boost * 0.5, 0, 1);
+        for (let i = 0; i < 64; i++) App.liveSpectrum[i] = clamp(this.liveScratch[i] * boost * 0.5, 0, 1);
+      } else {
+        App.liveRms = lerp(App.liveRms, 0, 0.12);
+        for (let i = 0; i < 64; i++) App.liveSpectrum[i] *= 0.9;
+      }
+      const r = App.liveRms;
+      App.noiseFloor = (r < App.noiseFloor) ? lerp(App.noiseFloor, r, 0.25) : lerp(App.noiseFloor, r, 0.004);
+    },
+    metrics() {
+      const st = App.state; const out = _spectrumScratch;
+      if (!App.demo) {
+        if (st === 'listening' && App.micAnalyser)  return { rms: this._read(App.micAnalyser, out),  spectrum: out };
+        if (st === 'speaking'  && App.agentAnalyser) return { rms: this._read(App.agentAnalyser, out), spectrum: out };
+      }
+      const t = performance.now() / 1000; let base = 0;
+      if (st === 'speaking')       base = 0.55 + 0.35 * Math.abs(Math.sin(t * 3.1));
+      else if (st === 'listening') base = 0.30 + 0.28 * Math.abs(Math.sin(t * 2.2 + 1));
+      else if (st === 'thinking')  base = 0.34 + 0.06 * Math.sin(t * 5);
+      else                         base = 0.08 + 0.04 * Math.sin(t * 1.2);
+      for (let i = 0; i < 64; i++) { const env = Math.sin((i / 64) * Math.PI); out[i] = clamp(base * env * (0.6 + 0.4 * Math.sin(t * 6 + i * 0.7)), 0, 1); }
+      return { rms: base, spectrum: out };
+    }
+  };
+
+  /* ---------- 6. LIVEKIT ---------- */
+  const LK = window.LivekitClient || window.LiveKitClient || null;
+
+  function isAgent(p) {
+    try { if (LK && LK.ParticipantKind && p.kind === LK.ParticipantKind.AGENT) return true; } catch (e) {}
+    if (p && p.isAgent) return true;
+    const id = (p && p.identity || '').toLowerCase();
+    return id.includes('agent') || id.includes('nova');
+  }
+  function applyAgentState(raw) {
+    if (!raw) return;
+    if (raw === 'initializing') { setState('connecting'); return; }
+    if (STATES[raw]) setState(raw);
+  }
+  function clientLog(level, msg) {
+    // Best-effort: mirror UI/LiveKit lifecycle into the token-server console so
+    // the connection can be debugged without opening Chrome DevTools.
+    try {
+      const base = App.settings.tokenBase || '';
+      fetch(`${base}/clientlog?level=${encodeURIComponent(level)}&msg=${encodeURIComponent(String(msg).slice(0, 500))}`, { keepalive: true }).catch(() => {});
+    } catch (e) {}
+  }
+  // A stable-but-unique LiveKit identity per page load. Two browser loads — or a
+  // ghost participant left over from a previous run — must never share one
+  // identity, or LiveKit kicks the older peer the instant the newer one joins.
+  // That shows up as "connects, then drops into a reconnect loop". Generated
+  // ONCE and reused for reconnects, so we never spawn a swarm of ghost peers.
+  // The friendly name shown in the UI (App.settings.identity) stays untouched.
+  function sessionIdentity() {
+    if (!App._identity) {
+      const base = (App.settings.identity || 'operator').trim() || 'operator';
+      App._identity = base + '-' + Math.random().toString(36).slice(2, 8);
+    }
+    return App._identity;
+  }
+  async function fetchToken() {
+    const base = App.settings.tokenBase || '';
+    const url = `${base}/token?room=${encodeURIComponent(App.settings.room)}&identity=${encodeURIComponent(sessionIdentity())}`;
+    const res = await fetch(url, { headers: { 'accept': 'application/json' } });
+    if (!res.ok) throw new Error('token ' + res.status);
+    return res.json();
+  }
+
+  async function connect(opts) {
+    opts = opts || {};
+    if (App.connected || App.demo || App.connecting) return;
+    if (!LK) { if (!opts.silent) toast('The LiveKit library did not load from the CDN. Check your connection and reload.', true); return; }
+    App.connecting = true;
+    try {
+      Audio.ensureCtx();
+      setState('connecting');
+      $('tLink').classList.add('live');
+      let data;
+      try { data = await fetchToken(); }
+      catch (e) {
+        setState('idle'); $('tLink').classList.remove('live');
+        if (!opts.silent) toast('Couldn’t reach the token server. Start it with <code>python token_server.py</code>, then reload.', true);
+        return;
+      }
+      try {
+        const room = new LK.Room({ adaptiveStream: true, dynacast: true });
+        App.room = room; wireRoom(room);
+        clientLog('info', 'connecting: url=' + data.url + ' room=' + App.settings.room + ' id=' + data.identity);
+        await room.connect(data.url, data.token);
+        App.connected = true; App.autoTries = 0; App.manualDisconnect = false;
+        clientLog('ok', 'LiveKit connected — waiting for Nova to join the room');
+        setConnectedUI(true);
+        try { $('stHost').textContent = new URL(data.url).host; } catch (e) { $('stHost').textContent = data.url || '—'; }
+        try {
+          const devId = App.settings.audioIn || undefined;
+          await room.localParticipant.setMicrophoneEnabled(true, devId ? { deviceId: devId } : undefined);
+          hookMicPublication(room);
+          $('stMic').textContent = 'Live'; $('stMic').className = 'v ok';
+          toast('Connected to <code>' + escapeHtml(App.settings.room) + '</code> — say hello to Nova.');
+        } catch (micErr) {
+          console.warn('microphone', micErr);
+          const mic = $('btnMic'); mic.classList.add('active'); mic.setAttribute('aria-pressed', 'true'); mic.setAttribute('data-tip', 'Unmute microphone');
+          $('stMic').textContent = 'Blocked'; $('stMic').className = 'v warn';
+          toast('Connected, but the microphone is blocked. Allow mic access, then tap the mic button.', true);
+        }
+        try {
+          room.remoteParticipants.forEach(p => {
+            if (isAgent(p)) {
+              applyAgentState(p.attributes && p.attributes['lk.agent.state']);
+              p.audioTrackPublications.forEach(pub => { if (pub.track) Audio.attachAgent(pub.track.mediaStreamTrack); });
+            }
+          });
+        } catch (reflectErr) { console.warn('reflect participants', reflectErr); }
+        if (App.state === 'connecting') setState('listening');
+        Devices.populate();
+      } catch (e) {
+        console.error(e);
+        clientLog('error', 'connect failed: ' + (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)));
+        if (App.room) { try { await App.room.disconnect(); } catch (_) {} }
+        App.room = null; App.connected = false; setState('idle'); setConnectedUI(false); $('tLink').classList.remove('live');
+        if (!opts.silent) toast('Connection failed: ' + escapeHtml(e && e.message ? e.message : String(e)) + '. Is your Nova worker running?', true);
+      }
+    } finally {
+      App.connecting = false;
+    }
+  }
+
+  // Single-owner reconnect scheduler: guarantees at most ONE pending retry, so a
+  // failed attempt can never fan out into overlapping loops (the old bug).
+  function scheduleReconnect(delay) {
+    if (!App.autoConnect || App.manualDisconnect || App.connected) return;
+    if (App.reconnectTimer) return;                 // a retry is already queued
+    App.reconnectTimer = setTimeout(() => {
+      App.reconnectTimer = null;
+      autoConnectLoop();
+    }, delay);
+  }
+
+  async function autoConnectLoop() {
+    if (!App.autoConnect || App.connected || App.demo || App.connecting) return;
+    App.autoTries = (App.autoTries || 0) + 1;
+    await connect({ silent: true });
+    if (App.connected) { App.autoTries = 0; return; }
+    if (App.autoTries === 2) toast('Waiting for Nova to come online — retrying automatically…');
+    // Backoff: 2s, 2.5s, 3s … capped at 8s. One pending timer only.
+    scheduleReconnect(Math.min(2000 + App.autoTries * 500, 8000));
+  }
+
+  function wireRoom(room) {
+    const E = LK.RoomEvent;
+    room.on(E.TrackSubscribed, (track, pub, participant) => {
+      if (track.kind === 'audio' && isAgent(participant)) { try { track.attach($('agentAudio')); } catch (e) {} Audio.attachAgent(track.mediaStreamTrack); }
+    });
+    room.on(E.ParticipantAttributesChanged, (changed, participant) => {
+      if (isAgent(participant) && changed && ('lk.agent.state' in changed)) applyAgentState(changed['lk.agent.state']);
+    });
+    room.on(E.ParticipantConnected, (p) => { if (isAgent(p)) { clientLog('ok', 'Nova joined the room'); toast('Nova joined the room.'); } });
+    room.on(E.ActiveSpeakersChanged, () => {});
+    room.on(E.Disconnected, (reason) => { clientLog('warn', 'disconnected reason=' + (reason !== undefined ? reason : 'n/a')); teardown('Disconnected.'); });
+    room.on(E.Reconnecting, () => { clientLog('warn', 'reconnecting…'); $('tState').textContent = 'Reconnecting'; });
+    room.on(E.Reconnected, () => { $('tState').textContent = STATES[App.state].label; });
+
+    App.textStreamCaptions = false;
+    try {
+      room.on(E.TranscriptionReceived, (segments, participant) => {
+        if (App.textStreamCaptions) return;
+        const who = participant && isAgent(participant) ? 'nova' : 'you';
+        segments.forEach(s => pushCaption(who, s.text, !s.final, s.id));
+      });
+    } catch (e) {}
+    try {
+      if (typeof room.registerTextStreamHandler === 'function') {
+        room.registerTextStreamHandler('lk.transcription', async (reader, info) => {
+          App.textStreamCaptions = true;
+          const sender = (info && (info.senderIdentity || info.identity)) || '';
+          const who = (sender && sender === sessionIdentity()) ? 'you' : 'nova';
+          const id = (info && (info.id || (info.attributes && info.attributes['lk.segment_id']))) || ('ts-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+          let buf = '';
+          try { for await (const chunk of reader) { buf += chunk; pushCaption(who, buf, true, id); } } catch (streamErr) { console.warn('caption stream', streamErr); }
+          pushCaption(who, buf, false, id);
+        });
+      }
+    } catch (e) {}
+  }
+
+  function hookMicPublication(room, attempt) {
+    attempt = attempt || 0;
+    try {
+      const pub = room.localParticipant.getTrackPublication(LK.Track.Source.Microphone);
+      if (pub && pub.track) Audio.attachMic(pub.track.mediaStreamTrack);
+      else if (attempt < 12) setTimeout(() => hookMicPublication(room, attempt + 1), 400);
+    } catch (e) { console.warn(e); }
+  }
+
+  async function disconnect() {
+    App.autoConnect = false; App.manualDisconnect = true;
+    if (App.reconnectTimer) { clearTimeout(App.reconnectTimer); App.reconnectTimer = null; }
+    if (App.room) { try { await App.room.disconnect(); } catch (e) {} }
+    teardown('Disconnected.');
+  }
+
+  function teardown(msg) {
+    App.connected = false; App.room = null;
+    if (App.micSource)   { try { App.micSource.disconnect(); }   catch (e) {} App.micSource = null; }
+    if (App.agentSource) { try { App.agentSource.disconnect(); } catch (e) {} App.agentSource = null; }
+    App.micAnalyser = null; App.agentAnalyser = null;
+    setConnectedUI(false); setState('idle'); $('tLink').classList.remove('live');
+    $('stHost').textContent = '—'; $('stMic').textContent = '—'; $('stMic').className = 'v off';
+    if (msg) toast(msg);
+    if (App.autoConnect && !App.manualDisconnect) scheduleReconnect(1500);
+    App.manualDisconnect = false;
+  }
+
+  /* ---------- 7. CAPTIONS / CHAT TRANSCRIPT ---------- */
+  const capState = { interim: {} };
+  function pushCaption(who, text, interim, id) {
+    if (!text) return;
+    const body = $('capBody'); const empty = body.querySelector('.cap-empty'); if (empty) empty.remove();
+    let el = id ? capState.interim[id] : null;
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'cap-line ' + (who === 'nova' ? 'nova' : 'you');
+      el.innerHTML = '<span class="who">' + (who === 'nova' ? 'Nova' : 'You') + '</span><span class="txt"></span>';
+      if (id) el.dataset.capId = id;
+      body.appendChild(el);
+      if (id && interim) capState.interim[id] = el;
+    }
+    el.querySelector('.txt').textContent = text;
+    el.classList.toggle('interim', !!interim);
+    if (!interim && id) delete capState.interim[id];
+    while (body.children.length > 40) {
+      const gone = body.firstChild;
+      if (gone && gone.dataset && gone.dataset.capId) delete capState.interim[gone.dataset.capId];
+      body.removeChild(gone);
+    }
+    body.scrollTop = body.scrollHeight;
+  }
+
+  async function sendChat() {
+    const input = $('chatText'); const text = (input.value || '').trim();
+    if (!text) return;
+    input.value = '';
+    if (!App.connected || !App.room) { toast('Connect to Nova first to send a message.'); return; }
+    pushCaption('you', text, false, 'local-' + Date.now());
+    try {
+      const lp = App.room.localParticipant;
+      if (typeof lp.sendText === 'function') await lp.sendText(text, { topic: 'lk.chat' });
+      else if (typeof lp.publishData === 'function') await lp.publishData(new TextEncoder().encode(JSON.stringify({ type: 'chat', text })), { reliable: true, topic: 'lk.chat' });
+    } catch (e) { console.warn('sendText', e); }
+    if (!App.textHintShown) { App.textHintShown = true; }
+  }
+
+  async function analyzeScreenNow() {
+    const btn = $('btnScreen');
+    if (btn) btn.classList.add('active');
+    const qInput = $('chatText');
+    const customQ = (qInput && qInput.value || '').trim();
+    const query = customQ || 'What is currently visible on my screen? Summarize key content, active app, and any errors.';
+    toast('Capturing and analyzing screen…');
+    try {
+      const base = App.settings.tokenBase || '';
+      const res = await fetch(base + '/analyze-screen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query }),
+      });
+      const data = await res.json();
+      const body = $('capBody');
+      const empty = body.querySelector('.cap-empty'); if (empty) empty.remove();
+      const card = document.createElement('div');
+      card.className = 'cap-screen';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const eng = data.ok ? `${escapeHtml(data.provider || 'vision')} · ${escapeHtml(data.model || '')} · ${data.elapsed_ms || 0}ms` : 'Screen Vision Error';
+      meta.innerHTML = `<span>${eng}</span><span>${escapeHtml(data.resolution || '')}</span>`;
+      card.appendChild(meta);
+      if (data.thumbnail_b64) {
+        const img = document.createElement('img');
+        img.src = 'data:image/jpeg;base64,' + data.thumbnail_b64;
+        img.alt = 'Captured screen preview';
+        card.appendChild(img);
+      }
+      const txt = document.createElement('div');
+      txt.className = 'body-txt';
+      txt.textContent = data.analysis || data.error || 'No response.';
+      card.appendChild(txt);
+      body.appendChild(card);
+      body.scrollTop = body.scrollHeight;
+
+      if (data.ok) {
+        toast(`Screen analyzed (${data.elapsed_ms} ms).`);
+        if (App.connected && App.room && customQ) {
+          qInput.value = '';
+        }
+      } else {
+        toast(escapeHtml(data.error || 'Screen analysis failed'), true);
+      }
+    } catch (e) {
+      toast('Screen analysis failed: ' + escapeHtml(String(e)), true);
+    } finally {
+      if (btn) btn.classList.remove('active');
+    }
+  }
+
+  /* ---------- 8. DEMO MODE ---------- */
+  let demoTimer = null; const demoSeq = ['listening', 'thinking', 'speaking', 'listening', 'speaking', 'idle']; let demoStep = 0;
+  function startDemo() {
+    if (App.connected) { toast('Disconnect first to preview demo states.'); return; }
+    App.demo = true; demoStep = 0;
+    $('btnDemo').classList.add('active'); $('btnDemo').setAttribute('aria-pressed', 'true');
+    $('btnConnect').style.opacity = .5; $('btnConnect').disabled = true;
+    Audio.ensureCtx();
+    const tick = () => { setState(demoSeq[demoStep % demoSeq.length]); demoStep++; }; tick();
+    demoTimer = setInterval(tick, 3400);
+    toast('Demo preview — cycling through Nova’s states.');
+  }
+  function stopDemo() {
+    App.demo = false; clearInterval(demoTimer); demoTimer = null;
+    $('btnDemo').classList.remove('active'); $('btnDemo').setAttribute('aria-pressed', 'false');
+    $('btnConnect').style.opacity = 1; $('btnConnect').disabled = false; setState('idle');
+  }
+
+  /* ---------- 9. TELEMETRY (real host stats via /stats) ---------- */
+  const Telemetry = {
+    timer: null, fails: 0,
+    start() { if (this.timer) return; this.poll(); this.timer = setInterval(() => this.poll(), 1200); },
+    fmtBytes(n) { if (n == null) return '—'; const gb = n / 1073741824; return gb.toFixed(gb < 10 ? 1 : 0) + ' GB'; },
+    fmtUptime(s) { if (s == null) return '—'; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h > 0 ? (h + 'h ' + m + 'm') : (m + 'm'); },
+    setBar(wrapId, barId, labelId, pct, suffix) {
+      const bar = $(barId), wrap = $(wrapId), lab = $(labelId);
+      if (pct == null || isNaN(pct)) { bar.style.width = '8%'; wrap.classList.add('idle'); lab.textContent = 'n/a'; lab.classList.add('na'); return; }
+      wrap.classList.remove('idle'); lab.classList.remove('na');
+      bar.style.width = clamp(pct, 0, 100).toFixed(0) + '%'; lab.textContent = pct.toFixed(0) + (suffix || '%');
+    },
+    async poll() {
+      if (document.hidden) return;
+      try {
+        const base = App.settings.tokenBase || '';
+        const r = await fetch(base + '/stats', { cache: 'no-store' });
+        if (!r.ok) throw new Error('stats ' + r.status);
+        this.render(await r.json()); this.fails = 0;
+      } catch (e) { this.fails++; if (this.fails <= 1) this.render(null); }
+    },
+    render(s) {
+      if (!s || s.psutil === false && s.gpu == null && s.cpu == null) {
+        $('mCpuClock').textContent = '—'; $('mCpuTemp').textContent = '—'; $('mCpuLoad').textContent = '—';
+        this.setBar('barCpuWrap','barCpu','mCpu', null); this.setBar('barGpuWrap','barGpu','mGpu', null); this.setBar('barRamWrap','barRam','mRam', null);
+        $('mHost').textContent = s ? 'telemetry n/a' : 'server offline';
+        $('stUptime').textContent = '—'; $('stProcs').textContent = '—';
+        return;
+      }
+      $('mHost').textContent = 'live';
+      // CPU clock
+      if (s.cpu_freq_mhz != null) {
+        const mhz = s.cpu_freq_mhz;
+        $('mCpuClock').innerHTML = mhz >= 1000 ? (mhz / 1000).toFixed(2) + ' <small>GHz</small>' : mhz.toFixed(0) + ' <small>MHz</small>';
+      } else $('mCpuClock').textContent = '—';
+      $('mCpuTemp').innerHTML = (s.cpu_temp != null) ? s.cpu_temp.toFixed(0) + ' <small>°C</small>' : 'n/a';
+      $('mCpuLoad').innerHTML = (s.cpu != null) ? s.cpu.toFixed(0) + ' <small>%</small>' : '—';
+      this.setBar('barCpuWrap','barCpu','mCpu', s.cpu);
+      const gpu = s.gpu && s.gpu.util != null ? s.gpu.util : null;
+      this.setBar('barGpuWrap','barGpu','mGpu', gpu);
+      this.setBar('barRamWrap','barRam','mRam', s.ram_pct);
+      const mRam = $('mRam'); if (s.ram_used != null && s.ram_total != null) mRam.title = this.fmtBytes(s.ram_used) + ' / ' + this.fmtBytes(s.ram_total);
+      $('stUptime').textContent = this.fmtUptime(s.uptime_s);
+      $('stProcs').textContent = (s.procs != null) ? s.procs : '—';
+    }
+  };
+
+  /* ---------- 10. VOICE ENGINE VISUALS ---------- */
+  const VoiceViz = {
+    ready: false, cctx: null, wctx: null, cw: 0, ch: 0, ww: 0, wh: 0,
+    size(canvas) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2); const r = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(r.width * dpr)); canvas.height = Math.max(1, Math.round(r.height * dpr));
+      const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w: r.width, h: r.height };
+    },
+    init() {
+      const a = this.size($('voiceCanvas')); this.cctx = a.ctx; this.cw = a.w; this.ch = a.h;
+      const b = this.size($('waveCanvas'));  this.wctx = b.ctx; this.ww = b.w; this.wh = b.h;
+      window.addEventListener('resize', () => {
+        const a = this.size($('voiceCanvas')); this.cctx = a.ctx; this.cw = a.w; this.ch = a.h;
+        const b = this.size($('waveCanvas'));  this.wctx = b.ctx; this.ww = b.w; this.wh = b.h;
+      });
+      this.ready = true;
+    },
+    draw() {
+      const acc = App.cssAccent || '#FF2E6E', rim = App.cssRim || '#FF8FCB';
+      // circular spikes
+      const ctx = this.cctx; if (ctx) {
+        const w = this.cw, h = this.ch, cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.28;
+        ctx.clearRect(0, 0, w, h);
+        ctx.strokeStyle = acc; ctx.globalAlpha = .3; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+        const N = 48;
+        for (let i = 0; i < N; i++) {
+          const amp = App.liveSpectrum[Math.floor(i / N * 64)] || 0;
+          const a = (i / N) * Math.PI * 2 - Math.PI / 2; const r1 = R, r2 = R + amp * R * 1.5 + 1;
+          ctx.strokeStyle = (i % 2) ? rim : acc; ctx.globalAlpha = .5 + amp * .5; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); ctx.stroke();
+        }
+        ctx.globalAlpha = 1; ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(cx, cy, 3 + App.liveRms * R * 0.5, 0, Math.PI * 2); ctx.fill();
+      }
+      // waveform strip
+      const wc = this.wctx; if (wc) {
+        const w = this.ww, h = this.wh, bars = 40, bw = w / bars;
+        wc.clearRect(0, 0, w, h);
+        for (let i = 0; i < bars; i++) {
+          const amp = App.liveSpectrum[Math.floor(i / bars * 64)] || 0; const bh = Math.max(2, amp * h);
+          wc.fillStyle = (i % 2) ? rim : acc; wc.globalAlpha = .4 + amp * .6; wc.fillRect(i * bw + 1, (h - bh) / 2, bw - 2, bh);
+        }
+        wc.globalAlpha = 1;
+      }
+      $('vfRms').textContent = App.liveRms.toFixed(2);
+      $('vfFloor').textContent = App.noiseFloor.toFixed(2);
+      $('vfState').textContent = App.micAnalyser ? 'live' : (App.demo ? 'demo' : 'idle');
+    }
+  };
+  window.VoiceViz = VoiceViz;
+
+  /* ---------- 11. DEVICES (real input switching) ---------- */
+  const Devices = {
+    async populate() {
+      const sel = $('audioIn'); if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        const ins = list.filter(d => d.kind === 'audioinput');
+        const cur = App.settings.audioIn || '';
+        sel.innerHTML = '';
+        const def = document.createElement('option'); def.value = ''; def.textContent = 'System default'; sel.appendChild(def);
+        ins.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || ('Microphone ' + (i + 1)); sel.appendChild(o); });
+        sel.value = cur;
+      } catch (e) { /* labels need permission; will refill after connect */ }
+    },
+    async apply(id) {
+      App.settings.audioIn = id; persist();
+      if (App.room && App.connected) {
+        try { await App.room.switchActiveDevice('audioinput', id || undefined); hookMicPublication(App.room); toast('Microphone switched.'); }
+        catch (e) { toast('Could not switch microphone on this device.', true); }
+      }
+    }
+  };
+
+  /* ---------- 12. MODES ---------- */
+  function setMode(m) {
+    if (!MODES[m]) return;
+    App.mode = m; App.intensity = MODES[m].intensity; App.settings.mode = m; persist();
+    $('modePill').innerHTML = '<span class="dot"></span>' + MODES[m].label;
+    document.querySelectorAll('.mode-seg').forEach(el => el.classList.toggle('active', el.dataset.mode === m));
+  }
+
+  /* ---------- 13. UI WIRING ---------- */
+  function setConnectedUI(on) {
+    const b = $('btnConnect'); b.classList.toggle('on', on);
+    $('connectLabel').textContent = on ? 'Disconnect' : 'Connect';
+    b.setAttribute('data-tip', on ? 'Disconnect' : 'Connect to Nova');
+    const mic = $('btnMic'); mic.disabled = !on; mic.style.opacity = on ? 1 : .5;
+    if (on) { mic.classList.remove('active'); mic.setAttribute('aria-pressed', 'false'); mic.setAttribute('data-tip', 'Mute microphone'); }
+    $('stLink').textContent = on ? 'Connected' : 'Offline';
+    $('stLink').className = on ? 'v ok' : 'v off';
+  }
+
+  function tickClock() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    $('clockTime').textContent = p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    $('clockDate').textContent = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  }
+
+  function initUI() {
+    loadSettings();
+    setMode(App.mode);
+    $('micBoost').value = App.micBoost; $('mbVal').textContent = App.micBoost + '×';
+    tickClock(); setInterval(tickClock, 1000);
+    VoiceViz.init();
+    Telemetry.start();
+    Devices.populate();
+    if (navigator.mediaDevices) { try { navigator.mediaDevices.addEventListener('devicechange', () => Devices.populate()); } catch (e) {} }
+
+    $('btnConnect').addEventListener('click', () => { if (App.demo) return; App.connected ? disconnect() : connect(); });
+
+    $('btnMic').addEventListener('click', async () => {
+      if (!App.room) return;
+      const on = App.room.localParticipant.isMicrophoneEnabled;
+      try { await App.room.localParticipant.setMicrophoneEnabled(!on); } catch (e) {}
+      const muted = on; const mic = $('btnMic');
+      mic.classList.toggle('active', muted); mic.setAttribute('aria-pressed', String(muted));
+      mic.setAttribute('data-tip', muted ? 'Unmute microphone' : 'Mute microphone');
+      $('stMic').textContent = muted ? 'Muted' : 'Live'; $('stMic').className = muted ? 'v warn' : 'v ok';
+      if (!muted) hookMicPublication(App.room);
+    });
+
+    $('btnDemo').addEventListener('click', () => { App.demo ? stopDemo() : startDemo(); });
+    if ($('btnScreen')) $('btnScreen').addEventListener('click', analyzeScreenNow);
+
+    $('btnSend').addEventListener('click', sendChat);
+    $('chatText').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendChat(); } });
+
+    $('micBoost').addEventListener('input', (e) => { App.micBoost = +e.target.value; App.settings.micBoost = App.micBoost; $('mbVal').textContent = App.micBoost + '×'; persist(); });
+    $('audioIn').addEventListener('change', (e) => Devices.apply(e.target.value));
+
+    document.querySelectorAll('.mode-seg').forEach(seg => seg.addEventListener('click', () => setMode(seg.dataset.mode)));
+
+    $('btnClose').addEventListener('click', () => {
+      try { window.close(); } catch (e) {}
+      setTimeout(() => { if (!window.closed) toast('Close from the window controls — this view can’t self-close unless opened in app mode.'); }, 250);
+    });
+
+    // settings sheet + tabs
+    const selectTab = (name) => {
+      document.querySelectorAll('.sheet-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+      document.querySelectorAll('.sheet-pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+    };
+    document.querySelectorAll('.sheet-tab').forEach(t => t.addEventListener('click', () => selectTab(t.dataset.tab)));
+
+    const openSheet = (tab) => {
+      if (tab) selectTab(tab);
+      $('scrim').classList.add('show'); $('sheet').classList.add('show');
+    };
+    const closeSheet = () => { $('scrim').classList.remove('show'); $('sheet').classList.remove('show'); };
+    $('btnSettings').addEventListener('click', () => openSheet());
+    $('btnCloseSheet').addEventListener('click', closeSheet);
+    $('scrim').addEventListener('click', closeSheet);
+
+    const postConfig = async (payload, msg) => {
+      const base = App.settings.tokenBase || '';
+      const r = await fetch(base + '/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+      syncHealthUI(data);
+      toast(msg || 'Saved & applied.');
+      if (data.ok && !App.connected && !App.connecting) {
+        App.autoConnect = true;
+        setTimeout(autoConnectLoop, 1200);
+      }
+      return data;
+    };
+
+    $('btnSaveAssistant').addEventListener('click', async () => {
+      try {
+        await postConfig({
+          GOOGLE_API_KEY: $('fGoogleKey').value.trim(),
+          GROQ_API_KEY: $('fGroqKey').value.trim(),
+          USER_NAME: $('fUserName').value.trim(),
+          NOVA_VOICE: $('fVoice').value,
+          LAN: $('fLang').value.trim() || 'English and Hindi',
+          SCREEN_VISION_PROVIDER: $('fVision').value,
+        }, 'Assistant settings saved — restarting Nova worker…');
+        closeSheet();
+      } catch (e) { toast('Save failed: ' + escapeHtml(String(e)), true); }
+    });
+
+    $('btnRestartAgent').addEventListener('click', async () => {
+      try {
+        const base = App.settings.tokenBase || '';
+        const r = await fetch(base + '/agent/restart', { method: 'POST' });
+        const d = await r.json();
+        if (d.ok) toast('Nova agent worker restarted.');
+        else toast(escapeHtml(d.error || 'Restart unavailable'), true);
+      } catch (e) { toast('Restart failed: ' + escapeHtml(String(e)), true); }
+    });
+
+    $('btnSaveSettings').addEventListener('click', async () => {
+      saveSettings();
+      const lkPayload = {};
+      if ($('fLkUrl').value.trim()) lkPayload.LIVEKIT_URL = $('fLkUrl').value.trim();
+      if ($('fLkKey').value.trim()) lkPayload.LIVEKIT_API_KEY = $('fLkKey').value.trim();
+      if ($('fLkSecret').value.trim()) lkPayload.LIVEKIT_API_SECRET = $('fLkSecret').value.trim();
+      if (Object.keys(lkPayload).length > 0) {
+        try { await postConfig(lkPayload, 'LiveKit & connection settings saved.'); }
+        catch (e) { toast('LiveKit save failed: ' + escapeHtml(String(e)), true); return; }
+      } else {
+        toast('Connection settings saved.');
+      }
+      closeSheet();
+    });
+
+    $('btnResetSettings').addEventListener('click', () => { $('fRoom').value = 'nova-room'; $('fIdentity').value = 'operator'; $('fToken').value = ''; });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+
+    function syncHealthUI(h) {
+      if (!h) return;
+      const vEl = $('stVision');
+      if (vEl) {
+        const prov = (h.config && h.config.visionProvider) || 'auto';
+        if (h.hasGoogleKey) { vEl.textContent = prov === 'ollama' ? 'Ollama' : 'Gemini + Ollama'; vEl.className = 'v ok'; }
+        else { vEl.textContent = 'Ollama / Setup Key'; vEl.className = 'v warn'; }
+      }
+      if (h.config) {
+        if ($('fUserName') && h.config.userName) $('fUserName').value = h.config.userName;
+        if ($('fLang') && h.config.language) $('fLang').value = h.config.language;
+        if ($('fVoice') && h.config.voice) $('fVoice').value = h.config.voice;
+        if ($('fVision') && h.config.visionProvider) $('fVision').value = h.config.visionProvider;
+      }
+      if ($('fGoogleKey')) $('fGoogleKey').placeholder = h.hasGoogleKey ? '•••••• (configured)' : 'AIza... (required)';
+      if ($('fGroqKey')) $('fGroqKey').placeholder = h.hasGroqKey ? '•••••• (configured)' : 'gsk_... (optional)';
+      if ($('fLkUrl') && h.url) $('fLkUrl').placeholder = h.url;
+    }
+
+    (async () => {
+      try {
+        const base = App.settings.tokenBase || '';
+        const r = await fetch(base + '/health', { cache: 'no-store' });
+        if (r.ok) {
+          const h = await r.json();
+          syncHealthUI(h);
+          if (!h.hasGoogleKey || !h.hasLiveKit) {
+            openSheet(h.hasLiveKit ? 'assistant' : 'connection');
+            toast('Welcome to Nova! Enter your API key to start talking in real time.');
+          }
+        }
+      } catch (e) {}
+    })();
+
+    const unlock = () => { try { Audio.ensureCtx(); } catch (e) {} window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
+    window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('room'))     { App.settings.room = params.get('room').trim(); $('tRoom').textContent = App.settings.room; $('stRoom').textContent = App.settings.room; $('fRoom').value = App.settings.room; }
+    if (params.get('identity')) { App.settings.identity = params.get('identity').trim(); $('tUser').textContent = App.settings.identity.toUpperCase(); $('fIdentity').value = App.settings.identity; }
+    if (params.get('autoconnect') === '1' || window.NOVA_AUTOCONNECT === true) {
+      App.autoConnect = true; $('stateSub').textContent = 'Connecting to Nova…'; setTimeout(autoConnectLoop, 1000);
+    }
+
+    setTimeout(() => $('veil').classList.add('gone'), 650);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initUI);
+  else initUI();
+  setState('idle');
+  </script>
+</body>
+</html>

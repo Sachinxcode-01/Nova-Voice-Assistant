@@ -1,0 +1,35 @@
+# Secrets & personal credentials (NEVER commit)
+.env
+.env.local
+.env.*.local
+voice.json
+*service_account*.json
+
+# Runtime user data & logs
+memory.json
+chat_log.txt
+user_preferences.json
+user_instructions.json
+all_students_progress.json
+*.log
+
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Build & distribution artifacts
+build/
+dist/
+output/
+*.exe
+*.msi
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

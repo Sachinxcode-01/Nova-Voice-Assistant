@@ -1,0 +1,165 @@
+# -*- mode: python ; coding: utf-8 -*-
+# =============================================================================
+#  nova.spec  —  PyInstaller build spec for NovaAssistant.exe  (one-folder)
+# -----------------------------------------------------------------------------
+#  Build (on Windows, from the project root):
+#       py -m venv .venv && .venv\Scripts\activate
+#       pip install -r requirements.txt pyinstaller
+#       pyinstaller nova_ui\nova.spec --noconfirm
+#  Output:  dist\NovaAssistant\NovaAssistant.exe
+#
+#  IMPORTANT NOTES
+#  * PyInstaller cannot cross-compile. Build this ON the OS you ship to (Windows).
+#  * agent.py / prompts.py / Tools/ are shipped UNMODIFIED as data files and run
+#    via runpy at launch — this spec never edits them. Their import graph is
+#    pulled in through hiddenimports below so the frozen app has every dependency.
+#  * pytesseract needs the external Tesseract-OCR *binary* (installed separately);
+#    it is NOT bundled here. OCR tools degrade gracefully if it is absent.
+# =============================================================================
+
+import os
+from PyInstaller.utils.hooks import collect_all, collect_submodules
+
+# --- console vs silent -------------------------------------------------------
+# Default is True so your FIRST build shows a console and you can see any
+# startup errors. For the silent, zero-window PRODUCTION build, don't edit this
+# file — just build with the env var set:
+#       set NOVA_CONSOLE=0   &&   pyinstaller nova_ui\nova.spec --noconfirm
+#   (or)  build.bat --silent
+# Any of {0,false,no,off} turns the console off.
+CONSOLE = os.environ.get("NOVA_CONSOLE", "1").strip().lower() not in ("0", "false", "no", "off")
+print("nova.spec: console window =", CONSOLE, "(set NOVA_CONSOLE=0 for silent production build)")
+
+# --- paths (SPECPATH is the folder that contains this .spec, i.e. nova_ui) ----
+NOVA_UI = SPECPATH
+ROOT    = os.path.dirname(NOVA_UI)
+
+# --- app icon: prefer nova_ui\nova.ico, fall back to the project's assets -----
+def _find_icon():
+    for p in (
+        os.path.join(NOVA_UI, "nova.ico"),
+        os.path.join(ROOT, "assets", "icon_nova.ico"),
+        os.path.join(ROOT, "assets", "icon2.ico"),
+    ):
+        if os.path.exists(p):
+            print("nova.spec: using icon", p)
+            return p
+    print("nova.spec: no .ico found — building with default PyInstaller icon")
+    return None
+
+# --- collect heavy / native third-party packages defensively -----------------
+datas, binaries, hiddenimports = [], [], []
+
+def pull(pkg):
+    """collect_all a package but don't fail the build if it isn't installed."""
+    global datas, binaries, hiddenimports
+    try:
+        d, b, h = collect_all(pkg)
+        datas += d; binaries += b; hiddenimports += h
+        print("nova.spec: collected", pkg)
+    except Exception as exc:
+        print("nova.spec: skip", pkg, "->", exc)
+
+for pkg in [
+    # --- LiveKit voice stack + Google realtime model + GenAI ---
+    "livekit", "livekit.agents", "livekit.plugins.google",
+    "google.genai", "google",
+    # --- media / vision / docs used across Tools/ ---
+    "cv2", "numpy", "PIL", "pandas", "reportlab", "pdfplumber", "pdfminer",
+    "docx", "feedparser", "mss", "openpyxl",
+    # --- Windows automation / audio / system ---
+    "comtypes", "pycaw", "screen_brightness_control", "psutil",
+    "pyautogui", "pygetwindow", "pyperclip", "pytesseract", "pywinauto", "winrt",
+    # --- model / net clients ---
+    "ollama", "aiohttp", "requests", "certifi", "dotenv",
+]:
+    pull(pkg)
+
+# Every module the backend imports at runtime (agent.py is run via runpy, so its
+# imports must be forced in here). collect_submodules grabs all of Tools/*.
+hiddenimports += ["agent", "prompts", "tools", "token_server"]
+hiddenimports += collect_submodules("Tools")
+hiddenimports += collect_submodules("livekit")
+hiddenimports += collect_submodules("winrt")
+hiddenimports += [
+    # pywin32 bits commonly missed by static analysis
+    "win32api", "win32con", "win32gui", "win32process", "win32clipboard",
+    "win32com", "pythoncom", "pywintypes",
+    # misc
+    "google.auth", "encodings.idna",
+]
+
+# Ship the backend sources + UI as data so the launcher can run/serve them
+# WITHOUT importing (and thus without modifying) them.
+def data(src, dst="."):
+    if os.path.exists(src):
+        datas.append((src, dst))
+    else:
+        print("nova.spec: WARNING missing data path:", src)
+
+data(os.path.join(NOVA_UI, "index.html"))
+data(os.path.join(NOVA_UI, "vendor"), "vendor")
+data(os.path.join(NOVA_UI, "token_server.py"))
+data(os.path.join(ROOT,    "agent.py"))
+data(os.path.join(ROOT,    "prompts.py"))
+data(os.path.join(ROOT,    "tools.py"))
+data(os.path.join(ROOT,    "Tools"), "Tools")
+data(os.path.join(ROOT,    "assets"), "assets")   # icons + any bundled art
+# --- credentials model -------------------------------------------------------
+# PRODUCTION split: bundle ONLY the shared LiveKit backbone (nova_ui\livekit.env),
+# never the full project .env (which also holds AI model keys). Each USER supplies
+# their own model keys at runtime via a Windows env var or a .env dropped next to
+# the installed exe — the launcher lets those override this bundled file.
+#   -> Fill nova_ui\livekit.env with your real LiveKit URL/key/secret before build.
+# If you'd rather ship a fully self-contained personal build (all keys inside the
+# exe, extractable), swap the line below for:  data(os.path.join(ROOT, ".env"))
+data(os.path.join(NOVA_UI, "livekit.env"))
+
+block_cipher = None
+
+a = Analysis(
+    [os.path.join(NOVA_UI, "nova_launcher.py")],
+    pathex=[ROOT, NOVA_UI],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    cipher=block_cipher,
+    noarchive=False,
+)
+
+pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="NovaAssistant",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=CONSOLE,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=_find_icon(),
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="NovaAssistant",
+)
