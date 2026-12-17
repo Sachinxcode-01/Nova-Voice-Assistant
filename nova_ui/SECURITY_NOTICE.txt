@@ -10,7 +10,7 @@ Before installing, please review how Nova protects your credentials and PC:
 
 2. USER-ONLY NTFS PERMISSIONS
    Runtime data, encrypted keys, voiceprints, and logs are stored strictly in
-   %LOCALAPPDATA%\NovaAssistant with inherited permissions removed so other
+   %LOCALAPPDATA%\NovaVoiceAssistant with inherited permissions removed so other
    local accounts cannot inspect them.
 
 3. LOOPBACK-ONLY BRIDGE & ORIGIN ISOLATION
@@ -20,5 +20,5 @@ Before installing, please review how Nova protects your credentials and PC:
 
 4. EXPLICIT PERMISSIONS & UNINSTALL CONTROL
    - Microphone & camera/screen analysis only run on your device when invoked.
-   - Optional "Owner Lock" prevents unauthorized settings or agent restarts.
+   - Chrome/Web UI runs locally; a live terminal window displays real-time chat logs, tool calls, system metrics, and errors for full transparency.
    - Uninstalling preserves or cleanly removes your vault only with your consent.

@@ -16,9 +16,16 @@ def get_memory_path() -> str:
     if env_path:
         return env_path
     if getattr(__import__("sys"), "frozen", False):
-        data_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaAssistant"
+        data_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaVoiceAssistant"
         data_dir.mkdir(parents=True, exist_ok=True)
-        return str(data_dir / "memory.json")
+        mem = data_dir / "memory.json"
+        legacy = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaAssistant" / "memory.json"
+        if not mem.exists() and legacy.exists():
+            try:
+                mem.write_text(legacy.read_text(encoding="utf-8"), encoding="utf-8")
+            except OSError:
+                pass
+        return str(mem)
     return str(Path(__file__).resolve().parent / "memory.json")
 
 

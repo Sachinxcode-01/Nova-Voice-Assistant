@@ -1,20 +1,20 @@
 ; ============================================================================
-;  installer.iss  —  Professional Windows Installer -> NovaAssistant-Setup.exe
+;  installer.iss  —  Professional Windows Installer -> NovaVoiceAssistant-Setup.exe
 ; ----------------------------------------------------------------------------
 ;  Build via:
 ;     nova_ui\build_installer.bat
 ;  or:
 ;     "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" nova_ui\installer.iss
 ;  Output:
-;     output\NovaAssistant-Setup.exe
+;     output\NovaVoiceAssistant-Setup.exe
 ; ============================================================================
 
-#define MyAppName      "Nova Voice Assistant"
-#define MyAppShortName "Nova Assistant"
+#define MyAppName      "NovaVoiceAssistant"
+#define MyAppShortName "NovaVoiceAssistant"
 #define MyAppVersion   "5.0.0"
 #define MyAppPublisher "Nova"
 #define MyAppURL       "https://github.com/Sachinxcode-01"
-#define MyAppExeName   "NovaAssistant.exe"
+#define MyAppExeName   "NovaVoiceAssistant.exe"
 
 [Setup]
 ; Keep AppId stable across upgrades.
@@ -37,15 +37,15 @@ VersionInfoDescription={#MyAppName} Windows Installer
 ; Modern dual-mode install: per-user (no UAC needed) OR all-users admin dialog
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-DefaultDirName={autopf}\NovaAssistant
+DefaultDirName={autopf}\NovaVoiceAssistant
 DefaultGroupName={#MyAppShortName}
 AllowNoIcons=yes
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 
 ; Safe running-instance detection & upgrades
-AppMutex=NovaAssistantAppMutex
-SetupMutex=NovaAssistantSetupMutex
+AppMutex=NovaVoiceAssistantAppMutex
+SetupMutex=NovaVoiceAssistantSetupMutex
 CloseApplications=yes
 CloseApplicationsFilter=*.exe
 RestartApplications=yes
@@ -53,7 +53,7 @@ MinVersion=10.0
 
 ; Output & compression
 OutputDir=..\output
-OutputBaseFilename=NovaAssistant-Setup
+OutputBaseFilename=NovaVoiceAssistant-Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
@@ -77,18 +77,18 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Name: "autostart";   Description: "Start Nova automatically when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\NovaAssistant\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\dist\NovaVoiceAssistant\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}";             Filename: "{app}\{#MyAppExeName}"; Comment: "Launch Nova Voice Assistant"
-Name: "{group}\User Data & Security Logs"; Filename: "{localappdata}\NovaAssistant"; Comment: "Open encrypted vault, logs, and profile folder"
+Name: "{group}\{#MyAppName}";             Filename: "{app}\{#MyAppExeName}"; Comment: "Launch NovaVoiceAssistant"
+Name: "{group}\User Data & Security Logs"; Filename: "{localappdata}\NovaVoiceAssistant"; Comment: "Open encrypted vault, logs, and profile folder"
 Name: "{group}\Uninstall {#MyAppShortName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppShortName}";  Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Launch Nova Voice Assistant"
+Name: "{autodesktop}\{#MyAppShortName}";  Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Launch NovaVoiceAssistant"
 
 [Registry]
 ; Optional per-user auto-start at sign-in (no admin elevation required)
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
-    ValueType: string; ValueName: "NovaAssistant"; \
+    ValueType: string; ValueName: "NovaVoiceAssistant"; \
     ValueData: """{app}\{#MyAppExeName}"""; \
     Tasks: autostart; Flags: uninsdeletevalue
 
@@ -103,7 +103,7 @@ var
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    DataDir := ExpandConstant('{localappdata}\NovaAssistant');
+    DataDir := ExpandConstant('{localappdata}\NovaVoiceAssistant');
     if DirExists(DataDir) then
     begin
       if UninstallSilent or

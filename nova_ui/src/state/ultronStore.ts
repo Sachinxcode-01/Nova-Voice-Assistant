@@ -738,6 +738,7 @@ export function pushTranscript(
     if (frame.tool === 'end') setToolsActive((n) => Math.max(0, n - 1));
     if (frame.error) setErrorAt(Date.now());
   });
+  if (!clean.trim()) return;
   const id = customId || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   setTranscript((prev) => {
     const existing = prev.findIndex((m) => m.id === id);
@@ -746,7 +747,16 @@ export function pushTranscript(
       next[existing] = { ...next[existing], text: clean, streaming };
       return next;
     }
-    return [...prev.slice(-80), { id, who, text: clean, ts: Date.now(), streaming }];
+    const now = Date.now();
+    const recentDup = prev.findIndex(
+      (m) => m.who === who && m.text.trim() === clean.trim() && now - m.ts < 5000,
+    );
+    if (recentDup >= 0) {
+      const next = [...prev];
+      next[recentDup] = { ...next[recentDup], text: clean, streaming };
+      return next;
+    }
+    return [...prev.slice(-80), { id, who, text: clean, ts: now, streaming }];
   });
 }
 
@@ -966,6 +976,19 @@ export function interruptAssistant() {
   setAmp(0);
   localAgentLevel = 0;
   sendWs('interrupt');
+  if (lkRoom && lkRoom.state === 'connected') {
+    try {
+      const lp = lkRoom.localParticipant as unknown as {
+        publishData?: (d: Uint8Array, o: { reliable: boolean; topic: string }) => Promise<void>;
+      };
+      lp.publishData?.(new TextEncoder().encode(JSON.stringify({ type: 'interrupt' })), {
+        reliable: true,
+        topic: 'lk.control',
+      });
+    } catch {
+      // ignore
+    }
+  }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
@@ -974,7 +997,6 @@ export async function sendCommand(text: string) {
   if (!trimmed) return;
   pushTranscript('user', trimmed);
   setPhase('thinking');
-  sendWs('chat_send', { text: trimmed, settings: settings() });
 
   if (lkRoom && lkRoom.state === 'connected') {
     try {
@@ -982,18 +1004,23 @@ export async function sendCommand(text: string) {
         sendText?: (t: string, o: { topic: string }) => Promise<void>;
         publishData?: (d: Uint8Array, o: { reliable: boolean; topic: string }) => Promise<void>;
       };
+      sendWs('chat_log', { who: 'user', text: trimmed });
       if (typeof lp.sendText === 'function') {
         await lp.sendText(trimmed, { topic: 'lk.chat' });
-      } else if (typeof lp.publishData === 'function') {
+        return;
+      }
+      if (typeof lp.publishData === 'function') {
         await lp.publishData(new TextEncoder().encode(JSON.stringify({ type: 'chat', text: trimmed })), {
           reliable: true,
           topic: 'lk.chat',
         });
+        return;
       }
     } catch {
-      // fallback handled by WebSocket chat_send
+      // fall through to WebSocket fallback
     }
   }
+  sendWs('chat_send', { text: trimmed, settings: settings() });
 }
 
 export function startPilot(task: string) {

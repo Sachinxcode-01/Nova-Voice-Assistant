@@ -67,7 +67,7 @@ except Exception:  # pragma: no cover
 
     def get_default_data_dir():
         return os.path.join(
-            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaAssistant"
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaVoiceAssistant"
         )
 
     def get_or_create_device_id(data_dir=None):
@@ -148,7 +148,7 @@ def _clean_val(key: str) -> str:
 def get_user_env_path() -> str:
     if getattr(sys, "frozen", False):
         data_dir = os.path.join(
-            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaAssistant"
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaVoiceAssistant"
         )
         os.makedirs(data_dir, exist_ok=True)
         return os.path.join(data_dir, ".env")
@@ -158,7 +158,7 @@ def get_user_env_path() -> str:
 def get_voiceprint_dir() -> str:
     base = os.path.join(
         os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
-        "NovaAssistant",
+        "NovaVoiceAssistant",
         "voiceprint",
     )
     os.makedirs(base, exist_ok=True)
@@ -722,6 +722,17 @@ def _read_voiceprint_status() -> dict[str, Any]:
     }
 
 
+def _tlog(tag: str, msg: str, *, err: bool = False) -> None:
+    """Write structured real-time logs (chats, agent events, telemetry, errors) to terminal."""
+    ts = datetime.now().strftime("%H:%M:%S")
+    stream = sys.stderr if err else sys.stdout
+    try:
+        stream.write(f"[{ts}] [{tag}] {msg}\n")
+        stream.flush()
+    except Exception:
+        pass
+
+
 def _run_screen_analysis(query: str) -> dict[str, Any]:
     if PROJECT_DIR not in sys.path:
         sys.path.insert(0, PROJECT_DIR)
@@ -742,6 +753,116 @@ def _run_webcam_frame_analysis(query: str, frame_data_url: str) -> str:
     return asyncio.run(_analyzer.analyze_image_bytes(query, img_bytes))
 
 
+def _make_text_tools(hub: "BridgeHub", channel: str):
+    """Build safe synchronous desktop tool callables for Gemini text/workspace chat."""
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+
+    def _emit(name: str, args: dict[str, Any], result: str, status: str = "done") -> None:
+        _tlog("TOOL", f"{name}({json.dumps(args, default=str)[:100]}) -> {result[:140]}")
+        hub.broadcast_sync(
+            {
+                "type": "tool_event",
+                "item": {
+                    "id": f"tool-{int(time.time() * 1000)}",
+                    "name": name,
+                    "args": json.dumps(args, default=str)[:200],
+                    "result": str(result)[:400],
+                    "ts": int(time.time() * 1000),
+                    "channel": channel,
+                    "status": status,
+                },
+            }
+        )
+
+    def analyze_screen(query: str = "Describe what is currently visible on the screen.") -> str:
+        """Capture the current desktop screen and analyze what is shown."""
+        res = _run_screen_analysis(query)
+        out = str(res.get("analysis") or res.get("error") or "No screen analysis available.")
+        _emit("analyze_screen", {"query": query}, out)
+        return out
+
+    def get_current_time() -> str:
+        """Get the current local date and time."""
+        out = datetime.now().strftime("%A, %d %B %Y, %I:%M:%S %p")
+        _emit("get_current_time", {}, out)
+        return out
+
+    def get_system_status() -> str:
+        """Get current CPU, RAM, battery, and disk usage on this Windows PC."""
+        st = read_stats(hub.first_word_s)
+        dev = st.get("device") or {}
+        out = (
+            f"CPU: {st.get('cpu')}% | RAM: {st.get('ram_pct')}% | "
+            f"Disk: {dev.get('diskPct')}% | Battery: {dev.get('batteryPct')}%"
+        )
+        _emit("get_system_status", {}, out)
+        return out
+
+    def open_desktop_app(app_name: str) -> str:
+        """Open a desktop application or website by name (e.g., Chrome, Notepad, Calculator, VS Code)."""
+        from Tools.open_app import open_app as _oa
+
+        out = asyncio.run(_oa(app_name))
+        _emit("open_app", {"app_name": app_name}, str(out))
+        return str(out)
+
+    def web_search(query: str) -> str:
+        """Search the web for real-time information, facts, or news."""
+        from Tools.search_web import search_web as _sw
+
+        out = asyncio.run(_sw(query))
+        _emit("search_web", {"query": query}, str(out))
+        return str(out)
+
+    def adjust_volume(level_percent: int) -> str:
+        """Set Windows master speaker volume percentage (0 to 100)."""
+        from Tools.time_volume_bright import change_volume as _cv
+
+        lvl = max(0, min(100, int(level_percent)))
+        out = asyncio.run(_cv(lvl))
+        _emit("change_volume", {"level": lvl}, str(out))
+        return str(out)
+
+    def adjust_brightness(level_percent: int) -> str:
+        """Set Windows display brightness percentage (0 to 100)."""
+        from Tools.time_volume_bright import set_brightness as _sb
+
+        lvl = max(0, min(100, int(level_percent)))
+        out = asyncio.run(_sb(lvl))
+        _emit("set_brightness", {"level": lvl}, str(out))
+        return str(out)
+
+    def list_windows_open() -> str:
+        """List currently open desktop windows on Windows."""
+        from Tools.manage_windows import list_windows as _lw
+
+        out = asyncio.run(_lw())
+        _emit("list_windows", {}, str(out))
+        return str(out)
+
+    def read_notifications() -> str:
+        """Read recent Windows desktop notifications."""
+        from Tools.notification_monitor import get_active_notifications as _gn
+
+        items = _gn()[:10]
+        out = json.dumps(items, default=str)[:1500]
+        _emit("get_active_notifications", {}, f"{len(items)} notifications")
+        return out
+
+    return [
+        analyze_screen,
+        get_current_time,
+        get_system_status,
+        open_desktop_app,
+        web_search,
+        adjust_volume,
+        adjust_brightness,
+        list_windows_open,
+        read_notifications,
+    ]
+
+
 # ---------------------------------------------------------------------------
 # WebSocket Hub & Runtime State
 # ---------------------------------------------------------------------------
@@ -754,6 +875,7 @@ class BridgeHub:
         self.actions_count = 0
         self.loop: asyncio.AbstractEventLoop | None = None
         self.ui_settings: dict[str, Any] = {}
+        self.pending_approvals: dict[str, dict[str, Any]] = {}
 
     async def broadcast(self, msg: dict[str, Any]) -> None:
         if not self.clients:
@@ -877,8 +999,34 @@ class BridgeHub:
             return
 
         if mtype == "interrupt":
+            _tlog("CONTROL", "Interrupt requested from UI")
             if win32:
                 win32.set_orb_state("idle")
+            return
+
+        if mtype == "chat_log":
+            who = str(data.get("who") or "user").upper()
+            txt = str(data.get("text") or "").strip()
+            if txt:
+                _tlog(f"CHAT {who}", txt)
+            return
+
+        if mtype == "approval_decide":
+            item_id = str(data.get("id") or "")
+            approved = bool(data.get("approved"))
+            entry = self.pending_approvals.pop(item_id, None)
+            _tlog("APPROVAL", f"id={item_id} approved={approved}")
+            if entry and isinstance(entry.get("event"), asyncio.Event):
+                entry["approved"] = approved
+                entry["event"].set()
+            await self.broadcast(
+                {
+                    "type": "approvals",
+                    "items": [
+                        v["item"] for v in self.pending_approvals.values() if "item" in v
+                    ],
+                }
+            )
             return
 
         if mtype in ("chat_send", "workspace_chat"):
@@ -936,6 +1084,7 @@ class BridgeHub:
             return
         is_ws = data.get("type") == "workspace_chat"
         thread_id = str(data.get("threadId") or "thread-1")
+        _tlog("CHAT USER", text)
         s = (
             data.get("settings")
             if isinstance(data.get("settings"), dict)
@@ -1038,21 +1187,31 @@ class BridgeHub:
             if api_key:
                 try:
                     from google import genai
+                    from google.genai import types as gtypes
+
+                    tools = _make_text_tools(self, "workspace" if is_ws else "text")
 
                     def _ask() -> str:
-                        client = genai.Client(api_key=api_key)
+                        client = _get_genai_client(api_key)
                         resp = client.models.generate_content(
                             model="gemini-2.5-flash",
-                            contents=f"{sys_prompt}\nUser: {text}",
+                            contents=text,
+                            config=gtypes.GenerateContentConfig(
+                                system_instruction=sys_prompt,
+                                tools=tools,
+                                temperature=0.6,
+                                thinking_config=gtypes.ThinkingConfig(thinking_budget=0),
+                            ),
                         )
                         return (resp.text or "").strip()
 
                     reply_text = await asyncio.to_thread(_ask)
                 except Exception as exc:
+                    _tlog("ERROR", f"Gemini text chat error: {exc}", err=True)
                     try:
                         reply_text = await asyncio.to_thread(_ask_ollama)
                     except Exception:
-                        reply_text = f"Backend note: {exc}"
+                        reply_text = f"Backend error: {exc}"
             else:
                 try:
                     reply_text = await asyncio.to_thread(_ask_ollama)
@@ -1060,6 +1219,7 @@ class BridgeHub:
                     reply_text = f"{assistant_name} Voice Assistant (built by {creator_name}) needs GOOGLE_API_KEY in Windows Environment Variables (then click Re-check & Start Agent in Settings)."
 
         self.first_word_s = round(time.monotonic() - t0, 2)
+        _tlog("CHAT NOVA", f"({self.first_word_s}s) {reply_text}")
         msg_id = f"rep-{int(time.time() * 1000)}"
         if is_ws:
             await self.broadcast(
@@ -1116,9 +1276,44 @@ class BridgeHub:
     async def _run_self_test(self) -> None:
         t0 = time.monotonic()
         checks: list[dict[str, Any]] = []
+        _tlog("SELF-TEST", "Running production hardware & service diagnostics...")
+
+        def _check_mss() -> bool:
+            try:
+                import mss
+
+                with mss.mss() as sct:
+                    return len(sct.monitors) >= 1
+            except Exception:
+                return False
+
+        def _check_audio_in() -> bool:
+            if os.name == "nt":
+                try:
+                    import ctypes
+
+                    return int(ctypes.windll.winmm.waveInGetNumDevs()) > 0
+                except Exception:
+                    return False
+            return True
+
+        def _check_agent() -> bool:
+            fn = _AGENT_HOOKS.get("status")
+            if callable(fn):
+                st = fn() or {}
+                return bool(st.get("running"))
+            return bool(_clean_val("LIVEKIT_URL") and _clean_val("GOOGLE_API_KEY"))
+
+        def _check_tools() -> bool:
+            tdir = os.path.join(PROJECT_DIR, "Tools")
+            if not os.path.isdir(tdir):
+                return False
+            py_count = sum(1 for fn in os.listdir(tdir) if fn.endswith(".py") and not fn.startswith("__"))
+            return py_count >= 35
+
         sections = [
             (
-                "LiveKit config",
+                "LiveKit credentials",
                 bool(
                     _clean_val("LIVEKIT_URL")
                     and _clean_val("LIVEKIT_API_KEY")
@@ -1126,10 +1321,11 @@ class BridgeHub:
                 ),
             ),
             ("Google Gemini key", bool(_clean_val("GOOGLE_API_KEY"))),
+            ("LiveKit Agent worker", _check_agent()),
             ("Host telemetry (psutil)", bool(_get_psutil())),
-            ("Screen capture (mss)", shutil.which("tesseract") is not None or True),
-            ("Audio input devices", True),
-            ("Nova Tools registry", os.path.isdir(os.path.join(PROJECT_DIR, "Tools"))),
+            ("Screen capture (mss)", await asyncio.to_thread(_check_mss)),
+            ("Audio input (microphone)", await asyncio.to_thread(_check_audio_in)),
+            ("Nova Tools registry", _check_tools()),
         ]
         total = len(sections)
         for i, (name, ok) in enumerate(sections, 1):
@@ -1149,8 +1345,9 @@ class BridgeHub:
                     },
                 }
             )
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(0.15)
             checks.append({"name": name, "ok": ok})
+            _tlog("SELF-TEST", f"{'PASS' if ok else 'FAIL'} | {name}", err=not ok)
 
         all_ok = all(c["ok"] for c in checks)
         await self.broadcast(
@@ -1200,51 +1397,106 @@ class BridgeHub:
     async def _pilot_loop(self, task: str) -> None:
         t0 = time.monotonic()
         win32 = _AGENT_HOOKS.get("win32_shell")
+        _tlog("PILOT", f"Started task: {task}")
+
+        async def _push_pilot(active: bool, state: str, step: int, status_txt: str) -> float:
+            elapsed = round(time.monotonic() - t0, 1)
+            if win32:
+                win32.set_pilot(active, state, step, status_txt[:36], elapsed)
+            await self.broadcast(
+                {
+                    "type": "pilot",
+                    "data": {
+                        "active": active,
+                        "task": task,
+                        "step": step,
+                        "statusText": status_txt[:42],
+                        "state": state,
+                        "elapsed_s": elapsed,
+                    },
+                }
+            )
+            return elapsed
+
         try:
-            for step in range(1, 4):
-                if not self.pilot_active:
-                    break
-                elapsed = round(time.monotonic() - t0, 1)
-                status = task[:26] if step == 1 else f"Inspecting screen ({step}/3)"
-                if win32:
-                    win32.set_pilot(True, "busy", step, status, elapsed)
-                await self.broadcast(
-                    {
-                        "type": "pilot",
-                        "data": {
-                            "active": True,
-                            "task": task,
-                            "step": step,
-                            "statusText": status,
-                            "state": "busy",
-                            "elapsed_s": elapsed,
-                        },
-                    }
-                )
-                await asyncio.sleep(1.2)
-            if self.pilot_active:
-                elapsed = round(time.monotonic() - t0, 1)
-                if win32:
-                    win32.set_pilot(True, "done", 3, "done", elapsed)
-                await self.broadcast(
-                    {
-                        "type": "pilot",
-                        "data": {
-                            "active": False,
-                            "task": task,
-                            "step": 3,
-                            "statusText": "done",
-                            "state": "done",
-                            "elapsed_s": elapsed,
-                        },
-                    }
-                )
-                await asyncio.sleep(1.5)
-                if win32:
-                    win32.set_pilot(False, "done", 3, "done", elapsed)
-                self.pilot_active = False
+            await _push_pilot(True, "busy", 1, "Capturing screen context")
+            scr = await asyncio.to_thread(
+                _run_screen_analysis,
+                f"Pilot task: {task}. Describe the active window and what should be done next.",
+            )
+            screen_summary = str(scr.get("analysis") or scr.get("error") or "Screen inspected.")
+            _tlog("PILOT", f"Screen context ({scr.get('engine', 'vision')}): {screen_summary[:180]}")
+
+            if not self.pilot_active:
+                return
+
+            await _push_pilot(True, "busy", 2, "Planning & executing action")
+            api_key = _clean_val("GOOGLE_API_KEY")
+            action_summary = screen_summary
+            if api_key:
+                try:
+                    from google import genai
+                    from google.genai import types as gtypes
+
+                    tools = _make_text_tools(self, "pilot")
+
+                    def _exec_pilot() -> str:
+                        client = _get_genai_client(api_key)
+                        resp = client.models.generate_content(
+                            model="gemini-2.5-flash",
+                            contents=(
+                                f"Task: {task}\n"
+                                f"Current Screen Context:\n{screen_summary[:1800]}\n\n"
+                                "Use available desktop tools if needed to complete or assist with the task, "
+                                "then give a concise status summary."
+                            ),
+                            config=gtypes.GenerateContentConfig(
+                                tools=tools,
+                                temperature=0.4,
+                                thinking_config=gtypes.ThinkingConfig(thinking_budget=0),
+                            ),
+                        )
+                        return (resp.text or "").strip()
+
+                    action_summary = await asyncio.to_thread(_exec_pilot) or screen_summary
+                except Exception as exc:
+                    _tlog("ERROR", f"Pilot action step failed: {exc}", err=True)
+                    action_summary = f"Screen checked ({scr.get('engine', 'vision')}): {screen_summary[:260]} (Note: {exc})"
+
+            if not self.pilot_active:
+                return
+
+            elapsed = await _push_pilot(True, "done", 3, "Completed")
+            _tlog("PILOT", f"Done ({elapsed}s): {action_summary[:220]}")
+            await self.broadcast(
+                {
+                    "type": "transcript",
+                    "item": {
+                        "id": f"pilot-{int(time.time() * 1000)}",
+                        "who": "ultron",
+                        "text": f"[Pilot: {task}] {action_summary}",
+                    },
+                }
+            )
+            await asyncio.sleep(1.5)
+            if win32:
+                win32.set_pilot(False, "done", 3, "done", elapsed)
+            await self.broadcast(
+                {
+                    "type": "pilot",
+                    "data": {
+                        "active": False,
+                        "task": task,
+                        "step": 3,
+                        "statusText": "done",
+                        "state": "done",
+                        "elapsed_s": elapsed,
+                    },
+                }
+            )
+            self.pilot_active = False
         except asyncio.CancelledError:
-            pass
+            _tlog("PILOT", "Aborted by user")
 
 
 HUB = BridgeHub()
@@ -1547,10 +1799,25 @@ async def handle_agent_event(request: web.Request) -> web.Response:
     except Exception:
         return web.json_response({"ok": False}, status=400)
     if isinstance(ev, dict):
-        if ev.get("type") == "agent_state":
+        etype = ev.get("type")
+        if etype == "agent_state":
+            st = str(ev.get("state") or "idle")
             win32 = _AGENT_HOOKS.get("win32_shell")
             if win32:
-                win32.set_orb_state(str(ev.get("state") or "idle"))
+                win32.set_orb_state(st)
+            if st in ("thinking", "speaking"):
+                _tlog("AGENT", f"state={st}")
+        elif etype == "transcript":
+            item = ev.get("item") or {}
+            who = "USER" if item.get("who") == "user" else "NOVA"
+            txt = str(item.get("text") or "").strip()
+            if txt:
+                _tlog(f"CHAT {who}", txt)
+        elif etype == "tool_event":
+            item = ev.get("item") or {}
+            _tlog("TOOL", f"{item.get('name')}({str(item.get('args', ''))[:90]}) -> {str(item.get('result', ''))[:120]}")
+        elif etype == "error":
+            _tlog("ERROR", str(ev.get("message") or ev), err=True)
         await HUB.broadcast(ev)
     return web.json_response({"ok": True})
 
@@ -1558,7 +1825,7 @@ async def handle_agent_event(request: web.Request) -> web.Response:
 async def handle_clientlog(request: web.Request) -> web.Response:
     lvl = (request.query.get("level") or "info")[:8]
     msg = (request.query.get("msg") or "")[:2000]
-    sys.stderr.write(f"  [ui:{lvl}] {msg}\n")
+    _tlog(f"UI:{lvl.upper()}", msg, err=lvl.lower() in ("error", "warn"))
     return web.json_response({"ok": True})
 
 
@@ -1586,20 +1853,51 @@ async def handle_static(request: web.Request) -> web.Response:
 
 
 async def _telemetry_loop(app: web.Application) -> None:
+    tick = 0
     try:
         while True:
+            st = read_stats(HUB.first_word_s)
             if HUB.clients:
-                await HUB.broadcast(
-                    {"type": "stats", "data": read_stats(HUB.first_word_s)}
+                await HUB.broadcast({"type": "stats", "data": st})
+            if tick % 30 == 0:
+                ag = {"status": "standalone"}
+                if callable(_AGENT_HOOKS.get("status")):
+                    try:
+                        ag = _AGENT_HOOKS["status"]() or ag
+                    except Exception:
+                        pass
+                fw = f" | latency={HUB.first_word_s}s" if HUB.first_word_s is not None else ""
+                _tlog(
+                    "SYS",
+                    f"CPU={st.get('cpu')}% RAM={st.get('ram_pct')}% "
+                    f"| Agent={ag.get('status')} | UI-WS={len(HUB.clients)}{fw}",
                 )
+            tick += 1
             await asyncio.sleep(1.0)
     except asyncio.CancelledError:
         pass
 
 
+_GENAI_CLIENT_CACHE: dict[str, Any] = {"key": "", "client": None}
+
+
+def _get_genai_client(api_key: str):
+    if _GENAI_CLIENT_CACHE["client"] is not None and _GENAI_CLIENT_CACHE["key"] == api_key:
+        return _GENAI_CLIENT_CACHE["client"]
+    from google import genai
+
+    client = genai.Client(api_key=api_key, http_options={"timeout": 25000})
+    _GENAI_CLIENT_CACHE["key"] = api_key
+    _GENAI_CLIENT_CACHE["client"] = client
+    return client
+
+
 async def _on_startup(app: web.Application) -> None:
     HUB.loop = asyncio.get_running_loop()
     app["telemetry_task"] = asyncio.create_task(_telemetry_loop(app))
+    key = _clean_val("GOOGLE_API_KEY")
+    if key:
+        asyncio.get_running_loop().run_in_executor(None, lambda: _get_genai_client(key))
 
 
 async def _on_cleanup(app: web.Application) -> None:

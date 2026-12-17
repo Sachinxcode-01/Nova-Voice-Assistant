@@ -48,7 +48,7 @@ _ACL_HARDENED: set[str] = set()
 
 
 def get_default_data_dir() -> str:
-    return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaAssistant")
+    return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaVoiceAssistant")
 
 
 def is_secret_key(key: str) -> bool:

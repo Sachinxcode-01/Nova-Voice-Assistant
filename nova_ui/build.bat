@@ -1,6 +1,6 @@
 @echo off
 REM ==========================================================================
-REM  build.bat  —  build NovaAssistant.exe (one-folder) with PyInstaller
+REM  build.bat  -  build NovaVoiceAssistant.exe (one-folder) with PyInstaller
 REM  Run this on WINDOWS (PyInstaller can't cross-compile). Double-click it,
 REM  or run it from a terminal. It works from the project root automatically.
 REM ==========================================================================
@@ -18,7 +18,7 @@ if /I "%~1"=="/silent"  ( set "NOVA_CONSOLE=0" & set "BUILD_KIND=silent producti
 
 echo(
 echo ===========================================================
-echo   Building NovaAssistant.exe
+echo   Building NovaVoiceAssistant.exe
 echo   root : %ROOT%
 echo   mode : %BUILD_KIND%
 echo ===========================================================
@@ -62,9 +62,9 @@ if exist "%NOVA_UI%package.json" (
 )
 
 REM --- clean any previous (possibly broken) build so nothing stale ships -----
-if exist "%ROOT%\dist\NovaAssistant" (
-    echo Removing previous build at %ROOT%\dist\NovaAssistant ...
-    rmdir /s /q "%ROOT%\dist\NovaAssistant"
+if exist "%ROOT%\dist\NovaVoiceAssistant" (
+    echo Removing previous build at %ROOT%\dist\NovaVoiceAssistant ...
+    rmdir /s /q "%ROOT%\dist\NovaVoiceAssistant"
 )
 
 REM --- build ------------------------------------------------------------------
@@ -81,9 +81,9 @@ if errorlevel 1 (
 
 echo(
 echo ===========================================================
-echo   DONE.  ->  %ROOT%\dist\NovaAssistant\NovaAssistant.exe
+echo   DONE.  ->  %ROOT%\dist\NovaVoiceAssistant\NovaVoiceAssistant.exe
 echo   Test it by double-clicking that exe. Agent logs:
-echo     %%LOCALAPPDATA%%\NovaAssistant\logs\agent.log
+echo     %%LOCALAPPDATA%%\NovaVoiceAssistant\logs\agent.log
 echo ===========================================================
 popd
 endlocal

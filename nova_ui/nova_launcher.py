@@ -22,7 +22,7 @@ from urllib.request import urlopen
 
 multiprocessing.freeze_support()
 
-APP_NAME = "NovaAssistant"
+APP_NAME = "NovaVoiceAssistant"
 IS_FROZEN = getattr(sys, "frozen", False)
 
 if IS_FROZEN:
@@ -121,7 +121,7 @@ def _acquire_app_mutex() -> None:
     try:
         import ctypes
 
-        _APP_MUTEX_HANDLE = ctypes.windll.kernel32.CreateMutexW(None, False, "NovaAssistantAppMutex")
+        _APP_MUTEX_HANDLE = ctypes.windll.kernel32.CreateMutexW(None, False, "NovaVoiceAssistantAppMutex")
     except Exception:
         pass
 
@@ -175,12 +175,43 @@ class AgentSupervisor:
                 self._watcher_started = True
                 threading.Thread(target=self._watch_loop, daemon=True).start()
 
+    def _pump_agent_output(self, proc: subprocess.Popen, logf) -> None:
+        try:
+            assert proc.stdout is not None
+            for raw_line in iter(proc.stdout.readline, ""):
+                line = raw_line.rstrip("\r\n")
+                if not line:
+                    continue
+                try:
+                    logf.write(line + "\n")
+                    logf.flush()
+                except Exception:
+                    pass
+                low = line.lower()
+                if "registered worker" in low or "nova is live" in low:
+                    self._status = "live"
+                if any(tag in line for tag in ("[CHAT ", "[TOOL]", "[CONTROL]")):
+                    print(f"  {line}", flush=True)
+                elif any(tok in low for tok in ("error", "exception", "traceback", "failed", "critical")):
+                    sys.stderr.write(f"  [AGENT ERROR] {line}\n")
+                    sys.stderr.flush()
+                else:
+                    print(f"  [AGENT] {line}", flush=True)
+        except Exception:
+            pass
+        finally:
+            try:
+                logf.close()
+            except Exception:
+                pass
+
     def _spawn_locked(self) -> None:
         os.makedirs(LOG_DIR, exist_ok=True)
         log_path = os.path.join(LOG_DIR, "agent.log")
-        self._logf = open(log_path, "a", encoding="utf-8", errors="replace")
-        self._logf.write(f"\n===== agent start {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
-        self._logf.flush()
+        logf = open(log_path, "a", encoding="utf-8", errors="replace")
+        logf.write(f"\n===== agent start {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
+        logf.flush()
+        self._logf = logf
 
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         if IS_FROZEN:
@@ -190,18 +221,24 @@ class AgentSupervisor:
             cmd = [sys.executable, os.path.join(PROJECT_DIR, "agent.py"), "start"]
             cwd = PROJECT_DIR
 
-        log(f"starting Nova agent worker (logs -> {log_path})")
+        log(f"starting Nova agent worker (live terminal + log -> {log_path})")
         proc_env = os.environ.copy()
         proc_env["PYTHONUNBUFFERED"] = "1"
+        proc_env["PYTHONIOENCODING"] = "utf-8"
         self._proc = subprocess.Popen(
             cmd,
             cwd=cwd,
             env=proc_env,
-            stdout=self._logf,
+            stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
             creationflags=creationflags,
         )
         self._status = "running"
+        threading.Thread(target=self._pump_agent_output, args=(self._proc, logf), daemon=True).start()
 
     def _watch_loop(self) -> None:
         while not self._stopping:
@@ -230,7 +267,7 @@ class AgentSupervisor:
             if not _has_agent_credentials():
                 st = "needs_setup"
             elif running:
-                st = "running"
+                st = "live" if self._status == "live" else "running"
             else:
                 st = self._status
             return {
@@ -373,9 +410,10 @@ def orchestrate() -> None:
     room = os.environ.get("NOVA_ROOM", "nova-room")
     identity = os.environ.get("NOVA_IDENTITY", os.environ.get("USER_NAME", "operator") or "operator")
 
-    print("=" * 62)
-    print("  NOVA VOICE ASSISTANT  —  Built by Sachin (Desktop Launcher)")
-    print("=" * 62)
+    print("=" * 68)
+    print("  NOVA VOICE ASSISTANT  —  Built by Sachin")
+    print("  UI Mode: Chrome / Browser App  |  Diagnostics: Live Terminal")
+    print("=" * 68)
 
     supervisor = AgentSupervisor()
     browser_proc = None
@@ -429,14 +467,25 @@ def orchestrate() -> None:
             log(f"Native Win32 overlay skipped: {exc}")
 
         supervisor.start_or_restart()
+        launch_t = time.monotonic()
         browser_proc = launch_desktop_window(host, port, room, identity)
+        ui_url = f"http://{host}:{port}/ultron?autoconnect=1&room={quote(room, safe='')}&identity={quote(identity, safe='')}"
+        log(f"UI active -> {ui_url}")
 
         if browser_proc is not None:
-            log("running. Close the Nova window or use tray -> Quit Nova.")
-            while not quit_event.is_set() and browser_proc.poll() is None:
+            log("Terminal streaming live conversation chats, tool calls, system metrics, and errors.")
+            log("Close the NovaVoiceAssistant browser window or press Ctrl+C here to quit.")
+            while not quit_event.is_set():
+                if browser_proc.poll() is not None:
+                    # Chrome handed off to an existing browser process if it exited within 5s.
+                    if time.monotonic() - launch_t < 5.0:
+                        log("Browser attached to existing session; keeping server & terminal alive (Ctrl+C or Tray -> Quit to stop).")
+                        browser_proc = None
+                    else:
+                        break
                 time.sleep(0.35)
         else:
-            log("running. Press Ctrl+C to quit.")
+            log("running. Press Ctrl+C or Tray -> Quit to exit.")
             while not quit_event.is_set():
                 time.sleep(0.5)
     except KeyboardInterrupt:

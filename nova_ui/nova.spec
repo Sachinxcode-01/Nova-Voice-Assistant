@@ -1,12 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 # =============================================================================
-#  nova.spec  —  PyInstaller build spec for NovaAssistant.exe  (one-folder)
+#  nova.spec  —  PyInstaller build spec for NovaVoiceAssistant.exe  (one-folder)
 # -----------------------------------------------------------------------------
 #  Build (on Windows, from the project root):
 #       py -m venv .venv && .venv\Scripts\activate
 #       pip install -r requirements.txt pyinstaller
 #       pyinstaller nova_ui\nova.spec --noconfirm
-#  Output:  dist\NovaAssistant\NovaAssistant.exe
+#  Output:  dist\NovaVoiceAssistant\NovaVoiceAssistant.exe
 #
 #  IMPORTANT NOTES
 #  * PyInstaller cannot cross-compile. Build this ON the OS you ship to (Windows).
@@ -156,7 +156,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="NovaAssistant",
+    name="NovaVoiceAssistant",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -177,5 +177,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="NovaAssistant",
+    name="NovaVoiceAssistant",
 )

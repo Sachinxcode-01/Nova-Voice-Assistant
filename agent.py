@@ -294,7 +294,7 @@ from Tools.notification_monitor import get_active_notifications
 
 def _get_log_path() -> str:
     if getattr(sys, "frozen", False):
-        d = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaAssistant" / "logs"
+        d = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaVoiceAssistant" / "logs"
         d.mkdir(parents=True, exist_ok=True)
         return str(d / "chat_log.txt")
     return "chat_log.txt"
@@ -874,6 +874,7 @@ async def entrypoint(ctx: agents.JobContext):
                 args = str(getattr(call, "arguments", "{}"))
                 out_obj = outputs[idx] if idx < len(outputs) else None
                 res_txt = str(getattr(out_obj, "output", "") or "Done")[:400]
+                print(f"[TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True)
                 asyncio.create_task(agent._emit_bridge_event({
                     "type": "tool_event",
                     "item": {
@@ -906,16 +907,32 @@ async def entrypoint(ctx: agents.JobContext):
                 elif isinstance(c, str):
                     text = c
             if role in ("user", "assistant") and text:
-                agent.append_memory_turn(role, str(text))
+                clean_text = str(text).strip()
+                who = "user" if role == "user" else "ultron"
+                print(f"[CHAT {'USER' if who == 'user' else 'NOVA'}] {clean_text}", flush=True)
+                agent.append_memory_turn(role, clean_text)
                 asyncio.create_task(agent._emit_bridge_event({
                     "type": "transcript",
                     "item": {
                         "id": f"lk-{int(time.time()*1000)}",
-                        "who": "user" if role == "user" else "ultron",
-                        "text": str(text),
+                        "who": who,
+                        "text": clean_text,
                         "ts": int(time.time() * 1000),
                     },
                 }))
+        except Exception:
+            pass
+
+    @ctx.room.on("data_received")
+    def _on_room_data(packet):
+        try:
+            topic = getattr(packet, "topic", "")
+            raw = bytes(getattr(packet, "data", b"") or b"").decode("utf-8", errors="replace")
+            if topic == "lk.control" and raw:
+                payload = json.loads(raw)
+                if payload.get("type") == "interrupt":
+                    print("[CONTROL] Interrupt signal received from UI", flush=True)
+                    asyncio.create_task(session.interrupt())
         except Exception:
             pass
 
