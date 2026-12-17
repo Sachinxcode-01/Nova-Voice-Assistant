@@ -306,6 +306,8 @@ let speechRec: { stop?: () => void; abort?: () => void } | null = null;
 let speechDebounceTimer: number | null = null;
 let followUpUntil = 0;
 let followUpTimer: number | null = null;
+let manualMicActivated = false;
+let autoMicAttempted = false;
 
 function getBackendHttpBase(): string {
   if (window.location.protocol === 'tauri:' || window.location.origin === 'null') {
@@ -485,9 +487,10 @@ function startBrowserSpeechRec() {
         const lower = command.toLowerCase();
         const inFollowUp = Date.now() < followUpUntil;
 
-        if (settings().wakeWord && !inFollowUp) {
+        if (settings().wakeWord && !inFollowUp && !manualMicActivated) {
           const wakeRegex = new RegExp(`^(?:hey\\s+|ok\\s+)?${assistantWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[,\\s:;-]*`, 'i');
           if (!wakeRegex.test(lower) && !lower.includes(assistantWord)) {
+            sendWs('ui_event', { action: 'Wake-Word Filter', detail: `Heard "${command}" (ignored — say "${settings().assistantName || 'Nova'}")` });
             return;
           }
           command = command.replace(wakeRegex, '').trim() || command;
@@ -906,10 +909,15 @@ export async function connectLiveKit(): Promise<boolean> {
 
     room.on(RoomEvent.Disconnected, () => {
       setLivekitConnected(false);
+      sendWs('ui_event', { action: 'LiveKit', detail: 'Disconnected from voice room — retrying in 3s...' });
+      window.setTimeout(() => {
+        if (wsConnected()) connectLiveKit();
+      }, 3000);
     });
 
     await room.connect(data.url, data.token);
     setLivekitConnected(true);
+    sendWs('ui_event', { action: 'LiveKit', detail: `Connected to room "${roomName}"` });
     room.remoteParticipants.forEach((p) => {
       if (isAgentParticipant(p)) {
         const st = p.attributes?.['lk.agent.state'];
@@ -919,10 +927,45 @@ export async function connectLiveKit(): Promise<boolean> {
         });
       }
     });
+    if (micOn() && room.localParticipant) {
+      await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
+    } else if (!autoMicAttempted && new URLSearchParams(window.location.search).get('autoconnect') === '1') {
+      autoMicAttempted = true;
+      await enableLiveMicrophone(true);
+    }
     return true;
   } catch {
     setLivekitConnected(false);
     return false;
+  }
+}
+
+async function enableLiveMicrophone(fromAutoconnect = false): Promise<void> {
+  setMicOn(true);
+  setPhase('listening');
+  setWakeAt(Date.now());
+  sendWs('mic_toggle', { enabled: true });
+
+  const lkOk = lkRoom?.state === 'connected' ? true : await connectLiveKit();
+  if (!lkOk && settings().stt === 'browser') {
+    startBrowserSpeechRec();
+  }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    await attachMicStream(micStream);
+    if (lkOk && lkRoom?.localParticipant) {
+      await lkRoom.localParticipant.setMicrophoneEnabled(true);
+    }
+  } catch (err) {
+    if (!fromAutoconnect) {
+      setErrorAt(Date.now());
+      pushTranscript('system', `Microphone access unavailable: ${String(err)}`);
+    } else {
+      setMicOn(false);
+      setPhase('idle');
+      sendWs('mic_toggle', { enabled: false });
+    }
+    sendWs('ui_event', { action: 'Microphone Error', detail: String(err) });
   }
 }
 
@@ -934,6 +977,7 @@ export async function toggleMic() {
   }
 
   if (micOn()) {
+    manualMicActivated = false;
     setMicOn(false);
     setPhase('idle');
     setListenLevel(0);
@@ -950,25 +994,8 @@ export async function toggleMic() {
     return;
   }
 
-  setMicOn(true);
-  setPhase('listening');
-  setWakeAt(Date.now());
-  sendWs('mic_toggle', { enabled: true });
-
-  const lkOk = await connectLiveKit();
-  if (!lkOk && settings().stt === 'browser') {
-    startBrowserSpeechRec();
-  }
-  try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    await attachMicStream(micStream);
-    if (lkOk && lkRoom?.localParticipant) {
-      await lkRoom.localParticipant.setMicrophoneEnabled(true);
-    }
-  } catch (err) {
-    setErrorAt(Date.now());
-    pushTranscript('system', `Microphone access unavailable: ${String(err)}`);
-  }
+  manualMicActivated = true;
+  await enableLiveMicrophone(false);
 }
 
 export function interruptAssistant() {
@@ -1087,6 +1114,7 @@ export function resetSettings() {
 }
 
 export function setWorkspaceTheme(theme: WorkspaceTheme) {
+  const prev = workspaceTheme();
   setWorkspaceThemeSignal(theme);
   try {
     localStorage.setItem(WS_THEME_KEY, theme);
@@ -1094,6 +1122,7 @@ export function setWorkspaceTheme(theme: WorkspaceTheme) {
     // ignore
   }
   applyWorkspaceTheme(theme);
+  if (prev !== theme) sendWs('ui_event', { action: 'Workspace Theme', detail: `${prev} -> ${theme}` });
 }
 
 export function applyWorkspaceTheme(theme: WorkspaceTheme) {
@@ -1108,10 +1137,12 @@ export function applyWorkspaceTheme(theme: WorkspaceTheme) {
 }
 
 export function navigate(nextRoute: RoutePath) {
+  const prev = route();
   setRouteSignal(nextRoute);
   if (window.location.pathname !== nextRoute) {
     window.history.pushState({}, '', nextRoute);
   }
+  if (prev !== nextRoute) sendWs('ui_event', { action: 'Navigation', detail: `${prev} -> ${nextRoute}` });
 }
 
 export function exitVoiceMode() {
@@ -1208,11 +1239,39 @@ export function initUltronApp() {
     connectLiveKit();
   }
 
+  // Notify local desktop bridge when Chrome/browser window closes so terminal exits cleanly
+  const notifyClosing = () => {
+    try {
+      navigator.sendBeacon(`${getBackendHttpBase()}/ui/closing`, '{}');
+    } catch {
+      // ignore
+    }
+  };
+  window.addEventListener('beforeunload', notifyClosing);
+  window.addEventListener('pagehide', notifyClosing);
+
   // Browser history back/forward
   window.addEventListener('popstate', () => {
     const p = window.location.pathname;
     setRouteSignal((p === '/' ? '/' : p) as RoutePath);
   });
+}
+
+function setVisionOpenTracked(v: boolean) {
+  if (visionOpen() !== v) sendWs('ui_event', { action: 'Vision Panel', detail: v ? 'Opened' : 'Closed' });
+  setVisionOpen(v);
+}
+
+function setDeepResearchTracked(v: boolean) {
+  if (deepResearch() !== v) sendWs('ui_event', { action: 'Deep Research', detail: v ? 'Enabled' : 'Disabled' });
+  setDeepResearch(v);
+}
+
+function setSelectedModelTracked(m: ModelOption) {
+  if (selectedModel().id !== m.id) {
+    sendWs('ui_event', { action: 'Model Switched', detail: `${selectedModel().name} -> ${m.name}` });
+  }
+  setSelectedModel(m);
 }
 
 export const ultronStore = {
@@ -1232,7 +1291,7 @@ export const ultronStore = {
   followUpSec,
   heardLive,
   visionOpen,
-  setVisionOpen,
+  setVisionOpen: setVisionOpenTracked,
   activityOpen,
   setActivityOpen,
   settingsOpen,
@@ -1272,9 +1331,9 @@ export const ultronStore = {
   createChatThread,
   appendChatMessage,
   deepResearch,
-  setDeepResearch,
+  setDeepResearch: setDeepResearchTracked,
   selectedModel,
-  setSelectedModel,
+  setSelectedModel: setSelectedModelTracked,
   availableModels,
   wsConnected,
   livekitConnected,

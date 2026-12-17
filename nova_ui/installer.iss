@@ -54,9 +54,9 @@ MinVersion=10.0
 ; Output & compression
 OutputDir=..\output
 OutputBaseFilename=NovaVoiceAssistant-Setup
-Compression=lzma2/ultra64
+Compression=lzma2/fast
 SolidCompression=yes
-LZMAUseSeparateProcess=yes
+LZMAUseSeparateProcess=no
 
 ; Modern visual presentation & security disclosure
 WizardStyle=modern

@@ -13,6 +13,20 @@ from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 
+if os.name == "nt":
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        ctypes.windll.kernel32.SetConsoleCP(65001)
+    except Exception:
+        pass
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # =========================
 # ENV + WARNING HYGIENE
 # =========================
@@ -874,7 +888,7 @@ async def entrypoint(ctx: agents.JobContext):
                 args = str(getattr(call, "arguments", "{}"))
                 out_obj = outputs[idx] if idx < len(outputs) else None
                 res_txt = str(getattr(out_obj, "output", "") or "Done")[:400]
-                print(f"[TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True)
+                print(f"🛠️ [TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True)
                 asyncio.create_task(agent._emit_bridge_event({
                     "type": "tool_event",
                     "item": {
@@ -909,7 +923,7 @@ async def entrypoint(ctx: agents.JobContext):
             if role in ("user", "assistant") and text:
                 clean_text = str(text).strip()
                 who = "user" if role == "user" else "ultron"
-                print(f"[CHAT {'USER' if who == 'user' else 'NOVA'}] {clean_text}", flush=True)
+                # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
                 agent.append_memory_turn(role, clean_text)
                 asyncio.create_task(agent._emit_bridge_event({
                     "type": "transcript",
@@ -951,7 +965,7 @@ async def entrypoint(ctx: agents.JobContext):
     agent.set_session(session)
     await ctx.connect()
     await session.generate_reply(instructions=build_session_instruction())
-    print("Nova is LIVE & READY", flush=True)
+    print("🎙️ Nova is LIVE & READY (listening in real time)", flush=True)
 
     try:
         await stop_event.wait()

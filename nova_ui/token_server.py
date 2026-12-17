@@ -67,7 +67,8 @@ except Exception:  # pragma: no cover
 
     def get_default_data_dir():
         return os.path.join(
-            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaVoiceAssistant"
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+            "NovaVoiceAssistant",
         )
 
     def get_or_create_device_id(data_dir=None):
@@ -148,7 +149,8 @@ def _clean_val(key: str) -> str:
 def get_user_env_path() -> str:
     if getattr(sys, "frozen", False):
         data_dir = os.path.join(
-            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaVoiceAssistant"
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+            "NovaVoiceAssistant",
         )
         os.makedirs(data_dir, exist_ok=True)
         return os.path.join(data_dir, ".env")
@@ -722,13 +724,86 @@ def _read_voiceprint_status() -> dict[str, Any]:
     }
 
 
+def _configure_utf8_console() -> None:
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            k32 = ctypes.windll.kernel32
+            k32.SetConsoleOutputCP(65001)
+            k32.SetConsoleCP(65001)
+        except Exception:
+            pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+_configure_utf8_console()
+
+_LOG_ICONS = {
+    "SYS": "📊",
+    "AGENT": "🤖",
+    "TOOL": "🛠️",
+    "CONTROL": "🎛️",
+    "APPROVAL": "🔐",
+    "SELF-TEST": "🩺",
+    "PILOT": "🧭",
+    "UI": "🎨",
+    "MIC": "🎙️",
+    "ERROR": "❌",
+}
+
+
 def _tlog(tag: str, msg: str, *, err: bool = False) -> None:
-    """Write structured real-time logs (chats, agent events, telemetry, errors) to terminal."""
+    """Write structured real-time emoji logs with clean spacing to terminal."""
     ts = datetime.now().strftime("%H:%M:%S")
+    icon = "❌" if err else _LOG_ICONS.get(tag.split(":")[0], "✨")
     stream = sys.stderr if err else sys.stdout
     try:
-        stream.write(f"[{ts}] [{tag}] {msg}\n")
+        stream.write(f"[{ts}] {icon} [{tag}] {msg}\n")
         stream.flush()
+    except Exception:
+        pass
+
+
+def _log_chat_turn(who: str, text: str, latency_s: float | None = None) -> None:
+    """Print cleanly spaced chat bubbles in the terminal."""
+    ts = datetime.now().strftime("%H:%M:%S")
+    is_user = who.upper() == "USER"
+    icon = "🧑" if is_user else "🤖"
+    label = "YOU" if is_user else "NOVA"
+    lat = f"  ⚡ {latency_s}s" if (not is_user and latency_s is not None) else ""
+    indented = "\n   ".join((text or "").strip().splitlines())
+    try:
+        if is_user:
+            sys.stdout.write(f"\n{'─' * 62}\n{icon} [{ts}] {label}\n   {indented}\n\n")
+        else:
+            sys.stdout.write(
+                f"{icon} [{ts}] {label}{lat}\n   {indented}\n{'─' * 62}\n\n"
+            )
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def _log_ui_changes(source: str, changes: dict[str, tuple[Any, Any]] | str) -> None:
+    """Print every UI state/settings modification cleanly in the terminal."""
+    ts = datetime.now().strftime("%H:%M:%S")
+    try:
+        if isinstance(changes, str):
+            sys.stdout.write(f"\n[{ts}] 🎨 [UI CHANGE] {source}: {changes}\n")
+        elif changes:
+            lines = [
+                f"   • {k}: {old!r}  →  {new!r}" for k, (old, new) in changes.items()
+            ]
+            sys.stdout.write(
+                f"\n[{ts}] ⚙️ [UI CHANGE] {source}:\n" + "\n".join(lines) + "\n"
+            )
+        sys.stdout.flush()
     except Exception:
         pass
 
@@ -758,8 +833,12 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
     if PROJECT_DIR not in sys.path:
         sys.path.insert(0, PROJECT_DIR)
 
-    def _emit(name: str, args: dict[str, Any], result: str, status: str = "done") -> None:
-        _tlog("TOOL", f"{name}({json.dumps(args, default=str)[:100]}) -> {result[:140]}")
+    def _emit(
+        name: str, args: dict[str, Any], result: str, status: str = "done"
+    ) -> None:
+        _tlog(
+            "TOOL", f"{name}({json.dumps(args, default=str)[:100]}) -> {result[:140]}"
+        )
         hub.broadcast_sync(
             {
                 "type": "tool_event",
@@ -775,10 +854,14 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
             }
         )
 
-    def analyze_screen(query: str = "Describe what is currently visible on the screen.") -> str:
+    def analyze_screen(
+        query: str = "Describe what is currently visible on the screen.",
+    ) -> str:
         """Capture the current desktop screen and analyze what is shown."""
         res = _run_screen_analysis(query)
-        out = str(res.get("analysis") or res.get("error") or "No screen analysis available.")
+        out = str(
+            res.get("analysis") or res.get("error") or "No screen analysis available."
+        )
         _emit("analyze_screen", {"query": query}, out)
         return out
 
@@ -817,20 +900,20 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
 
     def adjust_volume(level_percent: int) -> str:
         """Set Windows master speaker volume percentage (0 to 100)."""
-        from Tools.time_volume_bright import change_volume as _cv
+        from Tools.time_volume_bright import control_system_volume as _cv
 
         lvl = max(0, min(100, int(level_percent)))
-        out = asyncio.run(_cv(lvl))
-        _emit("change_volume", {"level": lvl}, str(out))
+        out = asyncio.run(_cv(prompt="", volume_level=lvl))
+        _emit("control_system_volume", {"level": lvl}, str(out))
         return str(out)
 
     def adjust_brightness(level_percent: int) -> str:
         """Set Windows display brightness percentage (0 to 100)."""
-        from Tools.time_volume_bright import set_brightness as _sb
+        from Tools.time_volume_bright import control_screen_brightness as _sb
 
         lvl = max(0, min(100, int(level_percent)))
-        out = asyncio.run(_sb(lvl))
-        _emit("set_brightness", {"level": lvl}, str(out))
+        out = asyncio.run(_sb(brightness_level=lvl))
+        _emit("control_screen_brightness", {"level": lvl}, str(out))
         return str(out)
 
     def list_windows_open() -> str:
@@ -850,6 +933,42 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
         _emit("get_active_notifications", {}, f"{len(items)} notifications")
         return out
 
+
+    def check_weather(city: str = "New Delhi") -> str:
+        """Get current weather forecast for a city."""
+        from Tools.time_volume_bright import get_weather as _gw
+
+        out = asyncio.run(_gw(city or "New Delhi"))
+        _emit("get_weather", {"city": city or "New Delhi"}, str(out))
+        return str(out)
+
+    def set_desktop_reminder(task: str, minutes_from_now: int = 10) -> str:
+        """Schedule a desktop reminder or notification after N minutes."""
+        from Tools.reminder import set_reminder as _sr
+
+        out = asyncio.run(_sr(task, f"{max(1, int(minutes_from_now))} minutes"))
+        _emit("set_reminder", {"task": task, "minutes": minutes_from_now}, str(out))
+        return str(out)
+
+
+    def control_media(media_name: str, media_type: str = "song") -> str:
+        """Search and play a song or video by name on YouTube ('song' or 'video')."""
+        from Tools.youtube_videos import play_media as _pm
+
+        mtype = "video" if media_type == "video" else "song"
+        out = asyncio.run(_pm(media_name=media_name, media_type=mtype))
+        _emit("play_media", {"media_name": media_name, "media_type": mtype}, str(out))
+        return str(out)
+
+
+    def clipboard_action(action: str = "paste", text: str = "") -> str:
+        """Clipboard helper: copy, paste, clear, or summarize ('copy', 'paste', 'clear')."""
+        from Tools.press_key import use_smart_clipboard as _sc
+
+        out = asyncio.run(_sc(prompt=text, action=action))
+        _emit("clipboard", {"action": action}, str(out))
+        return str(out)
+
     return [
         analyze_screen,
         get_current_time,
@@ -860,6 +979,10 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
         adjust_brightness,
         list_windows_open,
         read_notifications,
+        check_weather,
+        set_desktop_reminder,
+        control_media,
+        clipboard_action,
     ]
 
 
@@ -876,6 +999,10 @@ class BridgeHub:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.ui_settings: dict[str, Any] = {}
         self.pending_approvals: dict[str, dict[str, Any]] = {}
+        self.had_ws_client = False
+        self.last_ws_disconnect_at: float | None = None
+        self.closing_beacon_at: float | None = None
+        self._last_chat_sig: tuple[str, str, float] | None = None
 
     async def broadcast(self, msg: dict[str, Any]) -> None:
         if not self.clients:
@@ -912,16 +1039,26 @@ class BridgeHub:
 
         if mtype in ("hello", "set_settings"):
             s = data.get("settings") or {}
-            if isinstance(s, dict):
-                self.ui_settings = s
+            prev_s = dict(self.ui_settings)
             if mtype == "set_settings" and not _check_owner_lock(
                 data.get("ownerKey")
                 or (s.get("ownerKey") if isinstance(s, dict) else None)
             ):
+                _tlog("APPROVAL", "Settings change blocked by Owner Lock", err=True)
                 await self.broadcast(
                     {"type": "error", "message": "Settings locked by Owner Lock."}
                 )
                 return
+            if isinstance(s, dict):
+                if mtype == "set_settings" and prev_s:
+                    diff = {
+                        k: (prev_s.get(k), s.get(k))
+                        for k in s
+                        if prev_s.get(k) != s.get(k) and k != "ownerKey"
+                    }
+                    if diff:
+                        _log_ui_changes("Settings", diff)
+                self.ui_settings = dict(s)
             if win32 and isinstance(s, dict):
                 win32.set_orb_state(
                     "idle",
@@ -994,8 +1131,20 @@ class BridgeHub:
 
         if mtype == "mic_toggle":
             enabled = bool(data.get("enabled"))
+            _tlog(
+                "MIC",
+                "Microphone ON — listening in real time"
+                if enabled
+                else "Microphone MUTED",
+            )
             if win32:
                 win32.set_orb_state("listening" if enabled else "idle")
+            return
+
+        if mtype == "ui_event":
+            action = str(data.get("action") or "update")
+            detail = str(data.get("detail") or "")
+            _log_ui_changes(action, detail)
             return
 
         if mtype == "interrupt":
@@ -1008,7 +1157,16 @@ class BridgeHub:
             who = str(data.get("who") or "user").upper()
             txt = str(data.get("text") or "").strip()
             if txt:
-                _tlog(f"CHAT {who}", txt)
+                now = time.monotonic()
+                sig = (who, txt, now)
+                if not (
+                    self._last_chat_sig
+                    and self._last_chat_sig[0] == who
+                    and self._last_chat_sig[1] == txt
+                    and (now - self._last_chat_sig[2]) < 4.0
+                ):
+                    self._last_chat_sig = sig
+                    _log_chat_turn(who, txt)
             return
 
         if mtype == "approval_decide":
@@ -1023,7 +1181,9 @@ class BridgeHub:
                 {
                     "type": "approvals",
                     "items": [
-                        v["item"] for v in self.pending_approvals.values() if "item" in v
+                        v["item"]
+                        for v in self.pending_approvals.values()
+                        if "item" in v
                     ],
                 }
             )
@@ -1084,7 +1244,7 @@ class BridgeHub:
             return
         is_ws = data.get("type") == "workspace_chat"
         thread_id = str(data.get("threadId") or "thread-1")
-        _tlog("CHAT USER", text)
+        _log_chat_turn("USER", text)
         s = (
             data.get("settings")
             if isinstance(data.get("settings"), dict)
@@ -1186,7 +1346,6 @@ class BridgeHub:
         if brain_mode != "local" and not reply_text:
             if api_key:
                 try:
-                    from google import genai
                     from google.genai import types as gtypes
 
                     tools = _make_text_tools(self, "workspace" if is_ws else "text")
@@ -1200,7 +1359,9 @@ class BridgeHub:
                                 system_instruction=sys_prompt,
                                 tools=tools,
                                 temperature=0.6,
-                                thinking_config=gtypes.ThinkingConfig(thinking_budget=0),
+                                thinking_config=gtypes.ThinkingConfig(
+                                    thinking_budget=0
+                                ),
                             ),
                         )
                         return (resp.text or "").strip()
@@ -1219,7 +1380,7 @@ class BridgeHub:
                     reply_text = f"{assistant_name} Voice Assistant (built by {creator_name}) needs GOOGLE_API_KEY in Windows Environment Variables (then click Re-check & Start Agent in Settings)."
 
         self.first_word_s = round(time.monotonic() - t0, 2)
-        _tlog("CHAT NOVA", f"({self.first_word_s}s) {reply_text}")
+        _log_chat_turn("NOVA", reply_text, latency_s=self.first_word_s)
         msg_id = f"rep-{int(time.time() * 1000)}"
         if is_ws:
             await self.broadcast(
@@ -1308,7 +1469,11 @@ class BridgeHub:
             tdir = os.path.join(PROJECT_DIR, "Tools")
             if not os.path.isdir(tdir):
                 return False
-            py_count = sum(1 for fn in os.listdir(tdir) if fn.endswith(".py") and not fn.startswith("__"))
+            py_count = sum(
+                1
+                for fn in os.listdir(tdir)
+                if fn.endswith(".py") and not fn.startswith("__")
+            )
             return py_count >= 35
 
         sections = [
@@ -1399,7 +1564,9 @@ class BridgeHub:
         win32 = _AGENT_HOOKS.get("win32_shell")
         _tlog("PILOT", f"Started task: {task}")
 
-        async def _push_pilot(active: bool, state: str, step: int, status_txt: str) -> float:
+        async def _push_pilot(
+            active: bool, state: str, step: int, status_txt: str
+        ) -> float:
             elapsed = round(time.monotonic() - t0, 1)
             if win32:
                 win32.set_pilot(active, state, step, status_txt[:36], elapsed)
@@ -1424,8 +1591,13 @@ class BridgeHub:
                 _run_screen_analysis,
                 f"Pilot task: {task}. Describe the active window and what should be done next.",
             )
-            screen_summary = str(scr.get("analysis") or scr.get("error") or "Screen inspected.")
-            _tlog("PILOT", f"Screen context ({scr.get('engine', 'vision')}): {screen_summary[:180]}")
+            screen_summary = str(
+                scr.get("analysis") or scr.get("error") or "Screen inspected."
+            )
+            _tlog(
+                "PILOT",
+                f"Screen context ({scr.get('engine', 'vision')}): {screen_summary[:180]}",
+            )
 
             if not self.pilot_active:
                 return
@@ -1435,7 +1607,6 @@ class BridgeHub:
             action_summary = screen_summary
             if api_key:
                 try:
-                    from google import genai
                     from google.genai import types as gtypes
 
                     tools = _make_text_tools(self, "pilot")
@@ -1453,12 +1624,16 @@ class BridgeHub:
                             config=gtypes.GenerateContentConfig(
                                 tools=tools,
                                 temperature=0.4,
-                                thinking_config=gtypes.ThinkingConfig(thinking_budget=0),
+                                thinking_config=gtypes.ThinkingConfig(
+                                    thinking_budget=0
+                                ),
                             ),
                         )
                         return (resp.text or "").strip()
 
-                    action_summary = await asyncio.to_thread(_exec_pilot) or screen_summary
+                    action_summary = (
+                        await asyncio.to_thread(_exec_pilot) or screen_summary
+                    )
                 except Exception as exc:
                     _tlog("ERROR", f"Pilot action step failed: {exc}", err=True)
                     action_summary = f"Screen checked ({scr.get('engine', 'vision')}): {screen_summary[:260]} (Note: {exc})"
@@ -1513,6 +1688,10 @@ async def handle_ws(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=20.0)
     await ws.prepare(request)
     HUB.clients.add(ws)
+    HUB.had_ws_client = True
+    HUB.last_ws_disconnect_at = None
+    HUB.closing_beacon_at = None
+    _tlog("UI", f"Browser client connected (active tabs: {len(HUB.clients)})")
 
     # Initial snapshot
     await ws.send_str(json.dumps({"type": "health", "data": _health_payload()}))
@@ -1533,6 +1712,9 @@ async def handle_ws(request: web.Request) -> web.WebSocketResponse:
                 break
     finally:
         HUB.clients.discard(ws)
+        if not HUB.clients:
+            HUB.last_ws_disconnect_at = time.monotonic()
+            _tlog("UI", "Browser client disconnected (0 active tabs)")
     return ws
 
 
@@ -1650,6 +1832,12 @@ async def handle_config(request: web.Request) -> web.Response:
 
     env_path = save_user_env(updates)
     audit_security_event("CONFIG_UPDATED", f"keys={sorted(updates.keys())}")
+    masked_view = {
+        k: ("•••• (updated)" if is_secret_key(k) else v) for k, v in updates.items()
+    }
+    _log_ui_changes(
+        "Config / API Keys Saved", {k: ("prev", val) for k, val in masked_view.items()}
+    )
     if "USER_NAME" in updates or "NOVA_CALL_USER" in updates or "LAN" in updates:
         _sync_user_preferences(
             actual_name=updates.get("USER_NAME"),
@@ -1805,20 +1993,41 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             win32 = _AGENT_HOOKS.get("win32_shell")
             if win32:
                 win32.set_orb_state(st)
-            if st in ("thinking", "speaking"):
+            if st in ("listening", "thinking", "speaking"):
                 _tlog("AGENT", f"state={st}")
         elif etype == "transcript":
             item = ev.get("item") or {}
             who = "USER" if item.get("who") == "user" else "NOVA"
             txt = str(item.get("text") or "").strip()
             if txt:
-                _tlog(f"CHAT {who}", txt)
+                now = time.monotonic()
+                sig = (who, txt, now)
+                if not (
+                    HUB._last_chat_sig
+                    and HUB._last_chat_sig[0] == who
+                    and HUB._last_chat_sig[1] == txt
+                    and (now - HUB._last_chat_sig[2]) < 4.0
+                ):
+                    HUB._last_chat_sig = sig
+                    _log_chat_turn(who, txt)
         elif etype == "tool_event":
             item = ev.get("item") or {}
-            _tlog("TOOL", f"{item.get('name')}({str(item.get('args', ''))[:90]}) -> {str(item.get('result', ''))[:120]}")
+            _tlog(
+                "TOOL",
+                f"{item.get('name')}({str(item.get('args', ''))[:90]}) -> {str(item.get('result', ''))[:120]}",
+            )
         elif etype == "error":
             _tlog("ERROR", str(ev.get("message") or ev), err=True)
         await HUB.broadcast(ev)
+    return web.json_response({"ok": True})
+
+
+async def handle_ui_closing(_request: web.Request) -> web.Response:
+    """Beacon called when the browser window/tab is closing."""
+    HUB.closing_beacon_at = time.monotonic()
+    _tlog(
+        "UI", "Browser close beacon received — waiting briefly for refresh vs exit..."
+    )
     return web.json_response({"ok": True})
 
 
@@ -1854,11 +2063,36 @@ async def handle_static(request: web.Request) -> web.Response:
 
 async def _telemetry_loop(app: web.Application) -> None:
     tick = 0
+    quit_fired = False
     try:
         while True:
+            now = time.monotonic()
             st = read_stats(HUB.first_word_s)
             if HUB.clients:
                 await HUB.broadcast({"type": "stats", "data": st})
+
+            # Auto-close terminal & app if browser UI closed (distinguishes quick reload from real window close)
+            if (
+                not quit_fired
+                and callable(_AGENT_HOOKS.get("quit"))
+                and len(HUB.clients) == 0
+            ):
+                beacon_closed = (
+                    HUB.closing_beacon_at is not None
+                    and (now - HUB.closing_beacon_at) >= 1.8
+                )
+                ws_closed = (
+                    HUB.had_ws_client
+                    and HUB.last_ws_disconnect_at is not None
+                    and (now - HUB.last_ws_disconnect_at) >= 3.5
+                )
+                if beacon_closed or ws_closed:
+                    quit_fired = True
+                    _tlog(
+                        "UI", "Browser UI closed — shutting down NovaVoiceAssistant..."
+                    )
+                    _AGENT_HOOKS["quit"]()
+
             if tick % 30 == 0:
                 ag = {"status": "standalone"}
                 if callable(_AGENT_HOOKS.get("status")):
@@ -1866,11 +2100,13 @@ async def _telemetry_loop(app: web.Application) -> None:
                         ag = _AGENT_HOOKS["status"]() or ag
                     except Exception:
                         pass
-                fw = f" | latency={HUB.first_word_s}s" if HUB.first_word_s is not None else ""
+                fw = (
+                    f" | ⚡ {HUB.first_word_s}s" if HUB.first_word_s is not None else ""
+                )
                 _tlog(
                     "SYS",
-                    f"CPU={st.get('cpu')}% RAM={st.get('ram_pct')}% "
-                    f"| Agent={ag.get('status')} | UI-WS={len(HUB.clients)}{fw}",
+                    f"CPU {st.get('cpu')}% | RAM {st.get('ram_pct')}% "
+                    f"| Agent: {ag.get('status')} | Browser Tabs: {len(HUB.clients)}{fw}",
                 )
             tick += 1
             await asyncio.sleep(1.0)
@@ -1882,7 +2118,10 @@ _GENAI_CLIENT_CACHE: dict[str, Any] = {"key": "", "client": None}
 
 
 def _get_genai_client(api_key: str):
-    if _GENAI_CLIENT_CACHE["client"] is not None and _GENAI_CLIENT_CACHE["key"] == api_key:
+    if (
+        _GENAI_CLIENT_CACHE["client"] is not None
+        and _GENAI_CLIENT_CACHE["key"] == api_key
+    ):
         return _GENAI_CLIENT_CACHE["client"]
     from google import genai
 
@@ -2010,6 +2249,7 @@ def build_app() -> web.Application:
     app.router.add_post("/voiceprint/enroll", handle_voiceprint_enroll)
     app.router.add_post("/voiceprint/reset", handle_voiceprint_reset)
     app.router.add_post("/agent/event", handle_agent_event)
+    app.router.add_post("/ui/closing", handle_ui_closing)
     app.router.add_get("/", handle_static)
     app.router.add_get("/{tail:.*}", handle_static)
     return app

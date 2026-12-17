@@ -45,8 +45,29 @@ _PLACEHOLDER_MARKERS = (
 )
 
 
-def log(msg: str) -> None:
-    print(f"  [nova] {msg}", flush=True)
+def _configure_utf8_console() -> None:
+    if os.name == "nt":
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            k32.SetConsoleOutputCP(65001)
+            k32.SetConsoleCP(65001)
+        except Exception:
+            pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+_configure_utf8_console()
+
+
+def log(msg: str, icon: str = "✨") -> None:
+    ts = time.strftime("%H:%M:%S")
+    print(f"\n[{ts}] {icon} [LAUNCHER] {msg}", flush=True)
 
 
 def _is_placeholder(val: str) -> bool:
@@ -137,9 +158,13 @@ def _pick_port(host: str, preferred: int) -> int:
     return preferred
 
 
-def _has_agent_credentials() -> bool:
+def _missing_agent_credentials() -> list[str]:
     needed = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "GOOGLE_API_KEY")
-    return all(not _is_placeholder(os.environ.get(k, "")) for k in needed)
+    return [k for k in needed if _is_placeholder(os.environ.get(k, ""))]
+
+
+def _has_agent_credentials() -> bool:
+    return len(_missing_agent_credentials()) == 0
 
 
 class AgentSupervisor:
@@ -166,9 +191,14 @@ class AgentSupervisor:
             self._stop_locked()
             self._restarts = 0
             self._last_error = None
-            if not _has_agent_credentials():
+            missing = _missing_agent_credentials()
+            if missing:
                 self._status = "needs_setup"
-                log("Waiting for GOOGLE_API_KEY in Windows Environment Variables (or Settings -> Re-check).")
+                log(
+                    f"Setup pending — missing: {', '.join(missing)}. "
+                    "Add GOOGLE_API_KEY in Windows Environment Variables or UI Settings -> Save & Re-check.",
+                    icon="⏳",
+                )
                 return
             self._spawn_locked()
             if not self._watcher_started:
@@ -190,13 +220,18 @@ class AgentSupervisor:
                 low = line.lower()
                 if "registered worker" in low or "nova is live" in low:
                     self._status = "live"
-                if any(tag in line for tag in ("[CHAT ", "[TOOL]", "[CONTROL]")):
-                    print(f"  {line}", flush=True)
+                ts = time.strftime("%H:%M:%S")
+                if any(tag in line for tag in ("[CHAT ", "[TOOL]", "[CONTROL]", "💬", "🧑", "🤖", "🛠️")):
+                    print(f"\n{line}", flush=True)
                 elif any(tok in low for tok in ("error", "exception", "traceback", "failed", "critical")):
-                    sys.stderr.write(f"  [AGENT ERROR] {line}\n")
+                    sys.stderr.write(f"\n[{ts}] ❌ [AGENT ERROR] {line}\n")
                     sys.stderr.flush()
+                elif "registered worker" in low:
+                    print(f"\n[{ts}] 🟢 [AGENT] Worker registered & LIVE on LiveKit Cloud!", flush=True)
+                elif "nova is live" in low:
+                    print(f"\n[{ts}] 🎙️ [AGENT] {line}", flush=True)
                 else:
-                    print(f"  [AGENT] {line}", flush=True)
+                    print(f"[{ts}] 🚀 [AGENT] {line}", flush=True)
         except Exception:
             pass
         finally:
@@ -221,7 +256,7 @@ class AgentSupervisor:
             cmd = [sys.executable, os.path.join(PROJECT_DIR, "agent.py"), "start"]
             cwd = PROJECT_DIR
 
-        log(f"starting Nova agent worker (live terminal + log -> {log_path})")
+        log(f"Starting Nova Voice worker (live terminal + log -> {log_path})", icon="🚀")
         proc_env = os.environ.copy()
         proc_env["PYTHONUNBUFFERED"] = "1"
         proc_env["PYTHONIOENCODING"] = "utf-8"
@@ -398,7 +433,7 @@ def launch_desktop_window(host: str, port: int, room: str, identity: str):
         "--start-maximized",
         "--disable-features=Translate,MediaRouter",
     ]
-    log(f"opening {browser_name} (desktop app mode) -> {url}")
+    log(f"Opening {browser_name} UI window -> {url}", icon="🌐")
     return subprocess.Popen(args)
 
 
@@ -410,10 +445,10 @@ def orchestrate() -> None:
     room = os.environ.get("NOVA_ROOM", "nova-room")
     identity = os.environ.get("NOVA_IDENTITY", os.environ.get("USER_NAME", "operator") or "operator")
 
-    print("=" * 68)
-    print("  NOVA VOICE ASSISTANT  —  Built by Sachin")
-    print("  UI Mode: Chrome / Browser App  |  Diagnostics: Live Terminal")
-    print("=" * 68)
+    print("=" * 70, flush=True)
+    print("  🚀 NOVA VOICE ASSISTANT  —  Built by Sachin", flush=True)
+    print("  🌐 UI: Chrome / Browser App   |   🖥️ Terminal: Live Chats, UI Changes & Logs", flush=True)
+    print("=" * 70, flush=True)
 
     supervisor = AgentSupervisor()
     browser_proc = None
@@ -470,24 +505,26 @@ def orchestrate() -> None:
         launch_t = time.monotonic()
         browser_proc = launch_desktop_window(host, port, room, identity)
         ui_url = f"http://{host}:{port}/ultron?autoconnect=1&room={quote(room, safe='')}&identity={quote(identity, safe='')}"
-        log(f"UI active -> {ui_url}")
+        log(f"UI Active -> {ui_url}", icon="🌐")
 
         if browser_proc is not None:
-            log("Terminal streaming live conversation chats, tool calls, system metrics, and errors.")
-            log("Close the NovaVoiceAssistant browser window or press Ctrl+C here to quit.")
+            log("Live terminal ready — streaming voice & text chats, UI changes, tools, and errors.", icon="🟢")
+            log("Closing the browser UI window will automatically close this terminal.", icon="👋")
             while not quit_event.is_set():
                 if browser_proc.poll() is not None:
-                    # Chrome handed off to an existing browser process if it exited within 5s.
-                    if time.monotonic() - launch_t < 5.0:
-                        log("Browser attached to existing session; keeping server & terminal alive (Ctrl+C or Tray -> Quit to stop).")
+                    # Chrome can hand off to an existing Chrome process within 4s;
+                    # in that case rely on token_server's /ui/closing & WS disconnect watchdog.
+                    if time.monotonic() - launch_t < 4.0:
+                        log("Browser attached to main Chrome window; monitoring active UI tab for auto-close.", icon="🔗")
                         browser_proc = None
                     else:
+                        log("Browser UI window closed — shutting down NovaVoiceAssistant...", icon="👋")
                         break
                 time.sleep(0.35)
         else:
-            log("running. Press Ctrl+C or Tray -> Quit to exit.")
+            log("Monitoring browser UI session. Close browser tab/window or Ctrl+C to exit.", icon="🌐")
             while not quit_event.is_set():
-                time.sleep(0.5)
+                time.sleep(0.35)
     except KeyboardInterrupt:
         pass
     finally:
