@@ -1,0 +1,24 @@
+NOVA VOICE ASSISTANT 5.0 - SECURITY & PRIVACY ARCHITECTURE
+============================================================
+
+Before installing, please review how Nova protects your credentials and PC:
+
+1. WINDOWS DPAPI ENCRYPTED SECRET VAULT
+   Your API keys (Google Gemini, LiveKit, Groq, etc.) are encrypted at rest
+   using Windows Data Protection API (CryptProtectData), bound directly to your
+   Windows user account. Plaintext keys are never written to Program Files.
+
+2. USER-ONLY NTFS PERMISSIONS
+   Runtime data, encrypted keys, voiceprints, and logs are stored strictly in
+   %LOCALAPPDATA%\NovaAssistant with inherited permissions removed so other
+   local accounts cannot inspect them.
+
+3. LOOPBACK-ONLY BRIDGE & ORIGIN ISOLATION
+   Nova's local control bridge binds exclusively to 127.0.0.1 (never 0.0.0.0)
+   and rejects cross-site requests or WebSocket connections from external
+   websites, protecting your microphone, tokens, and screen capture endpoints.
+
+4. EXPLICIT PERMISSIONS & UNINSTALL CONTROL
+   - Microphone & camera/screen analysis only run on your device when invoked.
+   - Optional "Owner Lock" prevents unauthorized settings or agent restarts.
+   - Uninstalling preserves or cleanly removes your vault only with your consent.

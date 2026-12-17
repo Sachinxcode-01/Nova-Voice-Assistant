@@ -119,12 +119,21 @@ export interface VoiceprintInfo {
   callUser?: string;
 }
 
+export interface EnvSourcesInfo {
+  google?: string;
+  groq?: string;
+  livekit?: string;
+}
+
 export interface HealthInfo {
   ok: boolean;
   hasLiveKit: boolean;
   url?: string;
+  roomName?: string;
+  agentName?: string;
   hasGoogleKey: boolean;
   hasGroqKey: boolean;
+  envSources?: EnvSourcesInfo;
   agentRunning: boolean | null;
   agentStatus: string;
   agentError: string | null;
@@ -349,6 +358,27 @@ export async function fetchStats(): Promise<SystemStats | null> {
     return stats();
   } catch {
     return null;
+  }
+}
+
+export async function refreshWindowsEnv(): Promise<HealthInfo | null> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/env/refresh`, { method: 'POST' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<HealthInfo>;
+    setHealth((prev) => ({ ...prev, ...data }));
+    return health();
+  } catch {
+    return null;
+  }
+}
+
+export async function openWindowsEnvSettings(): Promise<boolean> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/env/open-windows-settings`, { method: 'POST' });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -820,8 +850,12 @@ export async function connectLiveKit(): Promise<boolean> {
   if (lkRoom && lkRoom.state === 'connected') return true;
   try {
     const base = getBackendHttpBase();
+    const urlParams = new URLSearchParams(window.location.search);
+    const roomName = health().roomName || urlParams.get('room') || 'nova-room';
     const identity = `operator-${Math.random().toString(36).slice(2, 6)}`;
-    const res = await fetch(`${base}/token?room=nova-room&identity=${encodeURIComponent(identity)}`);
+    const res = await fetch(
+      `${base}/token?room=${encodeURIComponent(roomName)}&identity=${encodeURIComponent(identity)}`,
+    );
     if (!res.ok) return false;
     const data = (await res.json()) as { token?: string; url?: string; error?: string };
     if (!data.token || !data.url) return false;
@@ -1224,5 +1258,7 @@ export const ultronStore = {
   connectLiveKit,
   fetchHealth,
   fetchStats,
+  refreshWindowsEnv,
+  openWindowsEnvSettings,
   getBackendHttpBase,
 };

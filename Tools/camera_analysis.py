@@ -20,8 +20,21 @@ from typing import Optional
 from dataclasses import dataclass, field
 
 import ollama
-import tkinter as tk
-from tkinter import font as tkfont
+try:
+    from google import genai
+    from google.genai import types as genai_types
+    _GENAI_OK = True
+except ImportError:
+    _GENAI_OK = False
+
+try:
+    import tkinter as tk
+    from tkinter import font as tkfont
+    _TK_OK = True
+except Exception:
+    tk = None  # type: ignore[assignment]
+    tkfont = None  # type: ignore[assignment]
+    _TK_OK = False
 
 from livekit.agents import function_tool
 
@@ -34,16 +47,21 @@ from livekit.agents import function_tool
 class OllamaConfig:
     host:        str   = field(default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434"))
     model:       str   = field(default_factory=lambda: os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b"))
+    gemini_model: str  = field(default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash"))
+    provider:    str   = field(default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower())
     temperature: float = 0.4
     max_tokens:  int   = 1024
+    show_ui:     bool  = field(
+        default_factory=lambda: os.getenv("NOVA_CAMERA_UI", "0").strip().lower() in ("1", "true", "yes", "on")
+    )
 
 
 @dataclass
 class CameraConfig:
     width:         int = 1280
     height:        int = 720
-    warmup_frames: int = 10
-    jpeg_quality:  int = 92
+    warmup_frames: int = 4
+    jpeg_quality:  int = 90
     device_index:  int = 0
 
 
@@ -379,46 +397,63 @@ class CameraCapture:
     def __init__(self, config: Optional[CameraConfig] = None):
         self.config = config or CameraConfig()
 
-    async def capture(self, ui: CameraAnalysisUI) -> Optional[bytes]:
-        loop = asyncio.get_event_loop()
+    async def capture(self, ui: Optional[CameraAnalysisUI] = None) -> Optional[bytes]:
+        loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._sync, ui)
 
-    def _sync(self, ui: CameraAnalysisUI) -> Optional[bytes]:
+    def _open_camera(self):
+        # On Windows, CAP_DSHOW opens webcams in ~1s vs 20-30s for default MSMF.
+        if os.name == "nt" and hasattr(cv2, "CAP_DSHOW"):
+            cap = cv2.VideoCapture(self.config.device_index, cv2.CAP_DSHOW)
+            if cap is not None and cap.isOpened():
+                return cap
+            if cap is not None:
+                cap.release()
+        return cv2.VideoCapture(self.config.device_index)
+
+    def _sync(self, ui: Optional[CameraAnalysisUI] = None) -> Optional[bytes]:
         cap = None
         try:
-            cap = cv2.VideoCapture(self.config.device_index)
-            if not cap.isOpened():
-                ui.log("Camera device not found", "err")
+            cap = self._open_camera()
+            if not cap or not cap.isOpened():
+                if ui:
+                    ui.log("Camera device not found", "err")
                 return None
 
             cap.set(cv2.CAP_PROP_FRAME_WIDTH,  self.config.width)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.config.height)
             cap.set(cv2.CAP_PROP_BUFFERSIZE,   1)
-            ui.log(f"Camera opened ({self.config.width}x{self.config.height})", "ok")
+            if ui:
+                ui.log(f"Camera opened ({self.config.width}x{self.config.height})", "ok")
 
             for i in range(self.config.warmup_frames):
                 cap.read()
-                ui.set_step(2, "active", f"frame {i+1}/{self.config.warmup_frames}")
-                if ui.cancelled:
-                    return None
+                if ui:
+                    ui.set_step(2, "active", f"frame {i+1}/{self.config.warmup_frames}")
+                    if ui.cancelled:
+                        return None
 
-            ui.log(f"Warmup done ({self.config.warmup_frames} frames)", "ok")
+            if ui:
+                ui.log(f"Warmup done ({self.config.warmup_frames} frames)", "ok")
 
             ret, frame = cap.read()
             if not ret or frame is None:
-                ui.log("Frame read failed", "err")
+                if ui:
+                    ui.log("Frame read failed", "err")
                 return None
 
             params  = [cv2.IMWRITE_JPEG_QUALITY, self.config.jpeg_quality]
             ok, enc = cv2.imencode(".jpg", frame, params)
             if ok:
                 kb = len(enc.tobytes()) // 1024
-                ui.log(f"Captured ~{kb} KB JPEG", "ok")
+                if ui:
+                    ui.log(f"Captured ~{kb} KB JPEG", "ok")
                 return enc.tobytes()
             return None
 
         except Exception as e:
-            ui.log(f"Camera error: {e}", "err")
+            if ui:
+                ui.log(f"Camera error: {e}", "err")
             return None
         finally:
             if cap:
@@ -438,6 +473,8 @@ class OllamaVisionAnalyzer:
         self.cfg    = ollama_config or OllamaConfig()
         self.camera = CameraCapture(camera_config)
         self.client = ollama.Client(host=self.cfg.host)
+        self._gemini_client = None
+        self._gemini_key = ""
 
     def is_running(self) -> bool:
         try:
@@ -452,7 +489,69 @@ class OllamaVisionAnalyzer:
         except Exception:
             return []
 
-    def _infer(self, query: str, image_bytes: bytes) -> str:
+    def _get_gemini_client(self):
+        api_key = os.getenv("GOOGLE_API_KEY", "").strip()
+        if not _GENAI_OK or not api_key:
+            return None
+        if self._gemini_client is None or self._gemini_key != api_key:
+            try:
+                self._gemini_client = genai.Client(
+                    api_key=api_key,
+                    http_options=genai_types.HttpOptions(timeout=25000),
+                )
+            except Exception:
+                self._gemini_client = genai.Client(api_key=api_key)
+            self._gemini_key = api_key
+        return self._gemini_client
+
+    def _infer_gemini(self, query: str, image_bytes: bytes) -> str:
+        client = self._get_gemini_client()
+        if client is None:
+            raise RuntimeError("GOOGLE_API_KEY not configured")
+        primary = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip() or "gemini-2.5-flash"
+        candidates = [primary]
+        for fallback in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"):
+            if fallback not in candidates:
+                candidates.append(fallback)
+        prompt = (
+            "You are Nova's real-time webcam vision module. Look at this camera image and answer concisely and naturally "
+            "(1 to 3 spoken sentences, no markdown).\n"
+            f"User question: {query}"
+        )
+        last_err: Optional[Exception] = None
+        for model_name in candidates:
+            cfg_kwargs = {
+                "temperature": self.cfg.temperature,
+                "max_output_tokens": self.cfg.max_tokens,
+            }
+            if "2.5" in model_name:
+                try:
+                    cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
+                except Exception:
+                    pass
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=[
+                        genai_types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+                        prompt,
+                    ],
+                    config=genai_types.GenerateContentConfig(**cfg_kwargs),
+                )
+                txt = (getattr(resp, "text", None) or "").strip()
+                if txt:
+                    return txt
+            except Exception as exc:
+                last_err = exc
+                msg = str(exc).lower()
+                if any(tok in msg for tok in ("400", "404", "429", "503", "504", "invalid_argument", "unavailable", "deadline", "timeout", "timed out", "not found")):
+                    continue
+                raise
+        if last_err:
+            raise last_err
+        raise RuntimeError("Gemini Vision returned empty response")
+
+    def _infer_ollama(self, query: str, image_bytes: bytes) -> str:
         try:
             r = self.client.chat(
                 model=self.cfg.model,
@@ -474,82 +573,107 @@ class OllamaVisionAnalyzer:
         except Exception as e:
             return f"Error: {e}"
 
+    def _infer(self, query: str, image_bytes: bytes) -> str:
+        provider = os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower() or "auto"
+        has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
+
+        if provider in ("auto", "gemini") and has_gemini:
+            try:
+                return self._infer_gemini(query, image_bytes)
+            except Exception as gem_err:
+                if provider == "gemini" or not self.is_running():
+                    return f"Gemini camera vision error: {gem_err}"
+
+        if self.is_running():
+            return self._infer_ollama(query, image_bytes)
+
+        return (
+            "Camera vision requires either GOOGLE_API_KEY (in Windows Environment Variables) "
+            f"or local Ollama running with '{self.cfg.model}'."
+        )
+
     async def analyze(self, query: str, image_bytes: bytes) -> str:
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._infer, query, image_bytes)
 
+    async def analyze_image_bytes(self, query: str, image_bytes: bytes) -> str:
+        if not image_bytes:
+            return "No camera image provided."
+        if not is_english(query):
+            query = await translate_to_english(query) or query
+        return await self.analyze(query, image_bytes)
+
     async def run_with_ui(self, query: str) -> str:
-        ui = CameraAnalysisUI(query=query, model=self.cfg.model)
+        use_ui = self.cfg.show_ui and _TK_OK
+        ui = CameraAnalysisUI(query=query, model=self.cfg.model) if use_ui else None
 
         try:
-            # Step 0 — Ollama
-            ui.set_step(0, "active", "pinging...")
-            ui.log("Checking Ollama server...", "active")
+            provider = os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower() or "auto"
+            has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
 
-            if not self.is_running():
-                ui.set_step(0, "error", "not found")
-                ui.log(f"Cannot reach {self.cfg.host}", "err")
-                ui.error("Ollama not running")
+            if ui:
+                ui.set_step(0, "active", "checking engine...")
+                ui.log("Checking vision engine...", "active")
+
+            if provider == "ollama" and not self.is_running():
+                if ui:
+                    ui.set_step(0, "error", "not found")
+                    ui.error("Ollama not running")
                 return f"Ollama not running.\nStart: ollama serve\nPull: ollama pull {self.cfg.model}"
 
-            models = self.list_models()
-            ui.set_step(0, "done", "ok")
-            ui.log(f"Ollama ready — {len(models)} model(s)", "ok")
+            if not has_gemini and not self.is_running():
+                if ui:
+                    ui.set_step(0, "error", "no engine")
+                    ui.error("No vision engine")
+                return (
+                    "Camera analysis needs GOOGLE_API_KEY in Windows Environment Variables "
+                    f"or local Ollama running ({self.cfg.model})."
+                )
 
-            # Step 1 — Camera
-            ui.set_step(1, "active", "opening...")
-            ui.log("Opening camera...", "active")
+            if ui:
+                ui.set_step(0, "done", "Gemini" if (provider != "ollama" and has_gemini) else "Ollama")
+                ui.set_step(1, "active", "opening...")
+                ui.set_step(2, "active", "settling...")
 
-            # Steps 2+3 handled inside CameraCapture._sync
-            ui.set_step(2, "active", "settling...")
             image_bytes = await self.camera.capture(ui)
 
-            if ui.cancelled:
+            if ui and ui.cancelled:
                 return "Cancelled."
 
             if not image_bytes:
-                ui.set_step(1, "error", "failed")
-                ui.error("Camera not available")
-                return "Camera capture failed."
+                if ui:
+                    ui.set_step(1, "error", "failed")
+                    ui.error("Camera not available")
+                return "Camera capture failed — check webcam permissions or close apps using the camera."
 
-            ui.set_step(1, "done", "1280×720")
-            ui.set_step(2, "done", "10 frames")
-            ui.set_step(3, "done", "captured")
+            if ui:
+                ui.set_step(1, "done", f"{self.camera.config.width}×{self.camera.config.height}")
+                ui.set_step(2, "done", f"{self.camera.config.warmup_frames} frames")
+                ui.set_step(3, "done", "captured")
+                ui.set_step(4, "active", "checking...")
 
-            # Step 4 — Translate
-            ui.set_step(4, "active", "checking...")
-            ui.log("Checking query language...", "active")
-
-            if not is_english(query):
-                ui.log("Non-English detected — translating...", "active")
+            if not is_english(query) and (provider == "ollama" or not has_gemini):
                 query = await translate_to_english(query) or query
-                ui.log(f"Translated: {query[:50]}", "ok")
-            else:
-                ui.log("English query — no translation needed", "dim")
 
-            ui.set_step(4, "done", "ready")
+            if ui:
+                ui.set_step(4, "done", "ready")
+                ui.set_step(5, "active", "analyzing...")
 
-            # Step 5 — Inference
-            ui.set_step(5, "active", "running...")
-            ui.log(f"Sending to {self.cfg.model}...", "active")
-
-            t0      = time.time()
-            result  = await self.analyze(query, image_bytes)
+            t0 = time.time()
+            result = await self.analyze(query, image_bytes)
             elapsed = f"{round(time.time() - t0, 1)}s"
 
-            ui.set_step(5, "done", elapsed)
-            ui.log(f"Inference done in {elapsed}", "ok")
-
-            # Step 6 — Done
-            ui.set_step(6, "done", "complete")
-            ui.log("Result ready", "ok")
-            ui.finish(result_preview=result)
+            if ui:
+                ui.set_step(5, "done", elapsed)
+                ui.set_step(6, "done", "complete")
+                ui.finish(result_preview=result)
 
             return result
 
         except Exception as e:
-            ui.error(str(e))
-            return f"Unexpected error: {e}"
+            if ui:
+                ui.error(str(e))
+            return f"Unexpected camera analysis error: {e}"
 
 
 # ─────────────────────────────────────────────

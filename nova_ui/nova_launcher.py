@@ -57,6 +57,31 @@ def _is_placeholder(val: str) -> bool:
 
 
 def load_env_files() -> None:
+    if BUNDLE_DIR not in sys.path:
+        sys.path.insert(0, BUNDLE_DIR)
+    try:
+        from security_vault import (
+            get_or_create_device_id,
+            harden_directory_acl,
+            load_vault_secrets,
+            migrate_plaintext_env_secrets,
+            refresh_windows_env,
+        )
+
+        harden_directory_acl(DATA_DIR)
+        refresh_windows_env()
+        if IS_FROZEN:
+            migrate_plaintext_env_secrets(os.path.join(DATA_DIR, ".env"), data_dir=DATA_DIR)
+        for k, v in load_vault_secrets(data_dir=DATA_DIR).items():
+            if k and k not in os.environ and not _is_placeholder(v):
+                os.environ[k] = v
+        if not os.environ.get("NOVA_ROOM"):
+            dev_id = get_or_create_device_id(DATA_DIR)
+            os.environ["NOVA_ROOM"] = f"nova-{dev_id}"
+            os.environ.setdefault("NOVA_AGENT_NAME", f"nova-agent-{dev_id}")
+    except Exception:
+        pass
+
     candidates = [
         os.path.join(EXE_DIR, ".env"),
         os.path.join(DATA_DIR, ".env"),
@@ -83,6 +108,22 @@ def load_env_files() -> None:
                         os.environ[key] = val
         except OSError:
             pass
+
+
+_APP_MUTEX_HANDLE = None
+
+
+def _acquire_app_mutex() -> None:
+    """Register a Windows named mutex so the installer detects running instances."""
+    global _APP_MUTEX_HANDLE
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        _APP_MUTEX_HANDLE = ctypes.windll.kernel32.CreateMutexW(None, False, "NovaAssistantAppMutex")
+    except Exception:
+        pass
 
 
 def _pick_port(host: str, preferred: int) -> int:
@@ -115,13 +156,19 @@ class AgentSupervisor:
         self._watcher_started = False
 
     def start_or_restart(self) -> None:
+        try:
+            from security_vault import refresh_windows_env
+
+            refresh_windows_env()
+        except Exception:
+            pass
         with self._lock:
             self._stop_locked()
             self._restarts = 0
             self._last_error = None
             if not _has_agent_credentials():
                 self._status = "needs_setup"
-                log("Waiting for API setup in UI (GOOGLE_API_KEY / LiveKit keys).")
+                log("Waiting for GOOGLE_API_KEY in Windows Environment Variables (or Settings -> Re-check).")
                 return
             self._spawn_locked()
             if not self._watcher_started:
@@ -319,6 +366,7 @@ def launch_desktop_window(host: str, port: int, room: str, identity: str):
 
 
 def orchestrate() -> None:
+    _acquire_app_mutex()
     host = os.environ.get("HOST", "127.0.0.1")
     preferred_port = int(os.environ.get("PORT", "8787"))
     port = _pick_port(host, preferred_port)

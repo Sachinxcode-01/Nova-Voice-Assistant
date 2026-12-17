@@ -256,8 +256,11 @@ export function VisionMode() {
   }
 
   async function askWhatIsThis() {
-    ultronStore.sendCommand('What is this?');
-    if (!videoRef) return;
+    ultronStore.pushTranscript('user', 'What is this?');
+    if (!videoRef) {
+      ultronStore.sendCommand('What is this?');
+      return;
+    }
     try {
       const snap = document.createElement('canvas');
       snap.width = 640;
@@ -265,8 +268,8 @@ export function VisionMode() {
       const sctx = snap.getContext('2d');
       if (sctx) {
         sctx.drawImage(videoRef, 0, 0, snap.width, snap.height);
-        const frame = snap.toDataURL('image/jpeg', 0.72);
-        ultronStore.sendWs('vision_query', { query: 'What is this?', frame });
+        const frame = snap.toDataURL('image/jpeg', 0.78);
+        ultronStore.sendWs('vision_query', { query: 'What is in front of the camera? Identify and describe it clearly.', frame });
       }
     } catch {
       // ignore

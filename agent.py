@@ -1,22 +1,41 @@
-# =========================
-# ENV + WARNING HYGIENE
-# =========================
-import warnings
-
-warnings.filterwarnings("ignore", category=FutureWarning, module=r"google\.api_core.*")
-
-from dotenv import load_dotenv
+# ruff: noqa: E402 — env/vault and warning filters must run before importing prompts/Tools/google.genai
 import asyncio
+import importlib
 import json
 import logging
 import os
 import sys
 import time
+import warnings
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from dotenv import load_dotenv
+
+# =========================
+# ENV + WARNING HYGIENE
+# =========================
+warnings.filterwarnings("ignore", category=FutureWarning, module=r"google\.api_core.*")
+
 load_dotenv()
+try:
+    _vault_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nova_ui")
+    if os.path.isdir(_vault_dir) and _vault_dir not in sys.path:
+        sys.path.insert(0, _vault_dir)
+    try:
+        from nova_ui.security_vault import load_vault_secrets, refresh_windows_env
+    except ImportError:
+        _sv = importlib.import_module("security_vault")
+        load_vault_secrets = _sv.load_vault_secrets
+        refresh_windows_env = _sv.refresh_windows_env
+
+    refresh_windows_env()
+    for _vk, _vv in load_vault_secrets().items():
+        if _vk and _vv and not os.environ.get(_vk):
+            os.environ[_vk] = _vv
+except Exception:
+    pass
 
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger("nova.agent")
@@ -185,7 +204,6 @@ from Tools.student_progeess import (
     generate_progress_report,
     add_topic_note,
     get_all_students,
-    get_student_progress,
     get_student_progress_summary,
     track_topic,
     mark_topic_complete,
@@ -944,6 +962,7 @@ if __name__ == "__main__":
     agents.cli.run_app(
         agents.WorkerOptions(
             entrypoint_fnc=entrypoint,
+            agent_name=os.getenv("NOVA_AGENT_NAME", "").strip(),
             load_threshold=float("inf"),
             num_idle_processes=1,
             port=0,

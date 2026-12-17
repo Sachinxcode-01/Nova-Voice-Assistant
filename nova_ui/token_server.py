@@ -31,11 +31,71 @@ from typing import Any
 from aiohttp import WSMsgType, web
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROJECT_DIR = getattr(sys, "_MEIPASS", os.path.dirname(HERE)) if getattr(sys, "frozen", False) else os.path.dirname(HERE)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+PROJECT_DIR = (
+    getattr(sys, "_MEIPASS", os.path.dirname(HERE))
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(HERE)
+)
 DIST_DIR = os.path.join(HERE, "dist")
 PORT = int(os.environ.get("PORT", "8787"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 TOKEN_TTL = int(os.environ.get("TOKEN_TTL", str(6 * 3600)))
+
+try:
+    from security_vault import (
+        audit_security_event,
+        dpapi_available,
+        get_default_data_dir,
+        get_or_create_device_id,
+        harden_directory_acl,
+        is_secret_key,
+        load_vault_secrets,
+        migrate_plaintext_env_secrets,
+        read_windows_registry_env,
+        refresh_windows_env,
+        save_vault_secrets,
+    )
+except Exception:  # pragma: no cover
+
+    def audit_security_event(_e, _d="", data_dir=None):
+        pass
+
+    def dpapi_available():
+        return False
+
+    def get_default_data_dir():
+        return os.path.join(
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaAssistant"
+        )
+
+    def get_or_create_device_id(data_dir=None):
+        return "local"
+
+    def harden_directory_acl(_d):
+        pass
+
+    def is_secret_key(k):
+        return any(
+            x in (k or "").upper() for x in ("API_KEY", "SECRET", "PASS", "OWNER_KEY")
+        )
+
+    def load_vault_secrets(data_dir=None):
+        return {}
+
+    def migrate_plaintext_env_secrets(_p, data_dir=None):
+        return 0
+
+    def read_windows_registry_env(keys=()):
+        return {}
+
+    def refresh_windows_env(keys=()):
+        return {}
+
+    def save_vault_secrets(_u, data_dir=None):
+        return False
+
 
 _PLACEHOLDER_MARKERS = (
     "your-project",
@@ -87,20 +147,37 @@ def _clean_val(key: str) -> str:
 
 def get_user_env_path() -> str:
     if getattr(sys, "frozen", False):
-        data_dir = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaAssistant")
+        data_dir = os.path.join(
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaAssistant"
+        )
         os.makedirs(data_dir, exist_ok=True)
         return os.path.join(data_dir, ".env")
     return os.path.join(PROJECT_DIR, ".env")
 
 
 def get_voiceprint_dir() -> str:
-    base = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NovaAssistant", "voiceprint")
+    base = os.path.join(
+        os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+        "NovaAssistant",
+        "voiceprint",
+    )
     os.makedirs(base, exist_ok=True)
     return base
 
 
 def load_env():
-    """Load .env files into os.environ (without overwriting real env vars)."""
+    """Load Windows System/User env vars, DPAPI vault secrets, and .env/livekit.env into os.environ."""
+    data_dir = get_default_data_dir()
+    harden_directory_acl(data_dir)
+    if getattr(sys, "frozen", False):
+        migrate_plaintext_env_secrets(get_user_env_path(), data_dir=data_dir)
+
+    refresh_windows_env()
+
+    for k, v in load_vault_secrets(data_dir=data_dir).items():
+        if k and not _is_placeholder(v) and _is_placeholder(os.environ.get(k, "")):
+            os.environ[k] = v
+
     candidates = [
         get_user_env_path(),
         os.path.join(HERE, ".env"),
@@ -121,50 +198,79 @@ def load_env():
                     key, _, val = line.partition("=")
                     key = key.strip()
                     val = val.strip().strip('"').strip("'")
-                    if key and not _is_placeholder(val) and _is_placeholder(os.environ.get(key, "")):
+                    if (
+                        key
+                        and not _is_placeholder(val)
+                        and _is_placeholder(os.environ.get(key, ""))
+                    ):
                         os.environ[key] = val
         except OSError:
             pass
 
+    if not os.environ.get("NOVA_ROOM"):
+        dev_id = get_or_create_device_id(data_dir)
+        os.environ["NOVA_ROOM"] = f"nova-{dev_id}"
+        os.environ.setdefault("NOVA_AGENT_NAME", f"nova-agent-{dev_id}")
+
 
 def save_user_env(updates: dict) -> str:
-    """Persist updated configuration keys to the user's writable .env file."""
+    """Persist secret keys into DPAPI vault (when available) and prefs into .env."""
     env_path = get_user_env_path()
     os.makedirs(os.path.dirname(env_path), exist_ok=True)
 
-    existing_lines: list[str] = []
-    if os.path.isfile(env_path):
-        try:
-            with open(env_path, "r", encoding="utf-8") as fh:
-                existing_lines = fh.read().splitlines()
-        except OSError:
-            existing_lines = []
+    secret_updates: dict[str, str] = {}
+    plain_updates: dict[str, str] = {}
+    for raw_k, raw_v in updates.items():
+        k = str(raw_k).strip()
+        v = str(raw_v).strip()
+        if not k or "\n" in v or "\r" in v:
+            continue
+        os.environ[k] = v
+        if is_secret_key(k):
+            secret_updates[k] = v
+        else:
+            plain_updates[k] = v
 
-    pending = {str(k).strip(): str(v).strip() for k, v in updates.items() if k}
-    new_lines: list[str] = []
-    written = set()
+    vault_saved = False
+    if secret_updates and dpapi_available():
+        vault_saved = save_vault_secrets(
+            secret_updates, data_dir=get_default_data_dir()
+        )
 
-    for line in existing_lines:
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#") and "=" in stripped:
-            k, _, _ = stripped.partition("=")
-            k = k.strip()
-            if k in pending:
-                val = pending[k]
-                if "\n" not in val and "\r" not in val:
-                    new_lines.append(f"{k}={val}")
-                    os.environ[k] = val
-                written.add(k)
-                continue
-        new_lines.append(line)
+    if not vault_saved and secret_updates:
+        plain_updates.update(secret_updates)
 
-    for k, val in pending.items():
-        if k not in written and "\n" not in val and "\r" not in val:
-            new_lines.append(f"{k}={val}")
-            os.environ[k] = val
+    if plain_updates or not os.path.isfile(env_path):
+        existing_lines: list[str] = []
+        if os.path.isfile(env_path):
+            try:
+                with open(env_path, "r", encoding="utf-8") as fh:
+                    existing_lines = fh.read().splitlines()
+            except OSError:
+                existing_lines = []
 
-    with open(env_path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(new_lines) + "\n")
+        new_lines: list[str] = []
+        written = set()
+
+        for line in existing_lines:
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                k, _, _ = stripped.partition("=")
+                k = k.strip()
+                if vault_saved and is_secret_key(k):
+                    continue
+                if k in plain_updates:
+                    new_lines.append(f"{k}={plain_updates[k]}")
+                    written.add(k)
+                    continue
+            new_lines.append(line)
+
+        for k, val in plain_updates.items():
+            if k not in written:
+                new_lines.append(f"{k}={val}")
+
+        with open(env_path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(new_lines) + ("\n" if new_lines else ""))
 
     return env_path
 
@@ -179,15 +285,19 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def make_token(identity: str, room: str, name: str | None = None) -> str:
+def make_token(
+    identity: str, room: str, name: str | None = None, agent_name: str | None = None
+) -> str:
     lk_key = _clean_val("LIVEKIT_API_KEY")
     lk_secret = _clean_val("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
-        raise RuntimeError("LIVEKIT_API_KEY / LIVEKIT_API_SECRET missing from .env")
+        raise RuntimeError(
+            "LIVEKIT_API_KEY / LIVEKIT_API_SECRET missing from livekit.env"
+        )
 
     now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
-    payload = {
+    payload: dict[str, Any] = {
         "iss": lk_key,
         "sub": identity,
         "name": name or identity,
@@ -202,6 +312,11 @@ def make_token(identity: str, room: str, name: str | None = None) -> str:
             "canPublishData": True,
         },
     }
+    target_agent = (
+        agent_name if agent_name is not None else os.environ.get("NOVA_AGENT_NAME", "")
+    ).strip()
+    if target_agent:
+        payload["roomConfig"] = {"agents": [{"agentName": target_agent}]}
     seg_h = _b64url(json.dumps(header, separators=(",", ":")).encode())
     seg_p = _b64url(json.dumps(payload, separators=(",", ":")).encode())
     signing_input = f"{seg_h}.{seg_p}".encode("ascii")
@@ -293,7 +408,11 @@ def _get_gpu_fallback_name() -> str | None:
     return name
 
 
-def _sync_user_preferences(actual_name: str | None = None, call_user: str | None = None, language: str | None = None) -> None:
+def _sync_user_preferences(
+    actual_name: str | None = None,
+    call_user: str | None = None,
+    language: str | None = None,
+) -> None:
     prefs_path = Path.home() / "user_preferences.json"
     data: dict[str, Any] = {}
     if prefs_path.exists():
@@ -316,7 +435,9 @@ def _sync_user_preferences(actual_name: str | None = None, call_user: str | None
     if changed:
         data["last_updated"] = datetime.now().isoformat()
         try:
-            prefs_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            prefs_path.write_text(
+                json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
         except OSError:
             pass
 
@@ -326,6 +447,7 @@ def _get_psutil():
     if _PSUTIL is None:
         try:
             import psutil  # noqa
+
             _PSUTIL = psutil
         except Exception:
             _PSUTIL = False
@@ -348,7 +470,9 @@ def _gpu_stats():
     exe = shutil.which("nvidia-smi")
     if exe:
         try:
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            creationflags = (
+                getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            )
             out = subprocess.run(
                 [
                     exe,
@@ -386,7 +510,11 @@ def _gpu_stats():
 def read_stats(first_word_s: float | None = None) -> dict[str, Any]:
     ps = _get_psutil()
     has_google = bool(_clean_val("GOOGLE_API_KEY"))
-    has_lk = bool(_clean_val("LIVEKIT_URL") and _clean_val("LIVEKIT_API_KEY") and _clean_val("LIVEKIT_API_SECRET"))
+    has_lk = bool(
+        _clean_val("LIVEKIT_URL")
+        and _clean_val("LIVEKIT_API_KEY")
+        and _clean_val("LIVEKIT_API_SECRET")
+    )
     brain_score = 98 if has_google else 45
     voice_score = 96 if has_lk else 60
     tools_score = 100
@@ -433,7 +561,9 @@ def read_stats(first_word_s: float | None = None) -> dict[str, Any]:
     if ps:
         try:
             stats["cpu"] = round(ps.cpu_percent(interval=None), 1)
-            stats["cpu_cores"] = [round(x, 1) for x in ps.cpu_percent(interval=None, percpu=True)]
+            stats["cpu_cores"] = [
+                round(x, 1) for x in ps.cpu_percent(interval=None, percpu=True)
+            ]
             device["cpuPhysical"] = ps.cpu_count(logical=False)
             device["cpuLogical"] = ps.cpu_count(logical=True)
             freq = ps.cpu_freq()
@@ -460,13 +590,23 @@ def read_stats(first_word_s: float | None = None) -> dict[str, Any]:
     if gpu is None:
         fallback_name = _get_gpu_fallback_name()
         if fallback_name:
-            gpu = {"util": None, "mem_used": None, "mem_total": None, "temp": None, "name": fallback_name}
+            gpu = {
+                "util": None,
+                "mem_used": None,
+                "mem_total": None,
+                "temp": None,
+                "name": fallback_name,
+            }
     stats["gpu"] = gpu
     return stats
 
 
 def _check_owner_lock(supplied_key: str | None) -> bool:
-    locked = os.environ.get("NOVA_OWNER_LOCK", "0").strip().lower() in ("1", "true", "yes")
+    locked = os.environ.get("NOVA_OWNER_LOCK", "0").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
     expected = os.environ.get("NOVA_OWNER_KEY", "").strip()
     if not locked or not expected:
         return True
@@ -489,37 +629,60 @@ def _health_payload() -> dict[str, Any]:
 
     creator_name = os.environ.get("NOVA_CREATOR", "Sachin").strip() or "Sachin"
     vp_info = _read_voiceprint_status()
+    reg_env = read_windows_registry_env(("GOOGLE_API_KEY", "GROQ_API_KEY"))
     return {
         "ok": bool(lk_url and lk_key and lk_secret and has_google),
         "hasLiveKit": bool(lk_url and lk_key and lk_secret),
         "url": lk_url,
+        "roomName": os.environ.get("NOVA_ROOM", "nova-room"),
+        "agentName": os.environ.get("NOVA_AGENT_NAME", ""),
         "hasKey": bool(lk_key),
         "hasSecret": bool(lk_secret),
         "hasGoogleKey": has_google,
         "hasGroqKey": has_groq,
+        "envSources": {
+            "google": "Windows Environment Variable"
+            if reg_env.get("GOOGLE_API_KEY")
+            else (".env / Process Env" if has_google else "missing"),
+            "groq": "Windows Environment Variable"
+            if reg_env.get("GROQ_API_KEY")
+            else (".env / Process Env" if has_groq else "not set"),
+            "livekit": "Bundled LiveKit Backbone"
+            if (lk_url and lk_key and lk_secret)
+            else "missing",
+        },
         "agentRunning": agent_info.get("running"),
         "agentStatus": agent_info.get("status"),
         "agentError": agent_info.get("error"),
         "envPath": get_user_env_path(),
+        "security": {
+            "dpapiVault": dpapi_available(),
+            "originLock": True,
+            "loopbackOnly": HOST in ("127.0.0.1", "::1", "localhost"),
+        },
         "modelName": os.environ.get("NOVA_GEMINI_MODEL", "gemini-2.5-flash"),
         "deviceMode": "pc",
         "voiceprint": vp_info,
         "config": {
             "assistantName": os.environ.get("NOVA_NAME", "Nova").strip() or "Nova",
             "creatorName": creator_name,
-            "ownerName": os.environ.get("NOVA_OWNER", creator_name).strip() or creator_name,
+            "ownerName": os.environ.get("NOVA_OWNER", creator_name).strip()
+            or creator_name,
             "userName": os.environ.get("USER_NAME", ""),
             "callUser": os.environ.get("NOVA_CALL_USER", ""),
             "language": os.environ.get("LAN", "English and Hindi"),
             "voice": os.environ.get("NOVA_VOICE", "Charon"),
-            "geminiModel": os.environ.get("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"),
+            "geminiModel": os.environ.get(
+                "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+            ),
             "visionProvider": os.environ.get("SCREEN_VISION_PROVIDER", "auto"),
             "ollamaHost": os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
             "ollamaModel": os.environ.get("OLLAMA_VISION_MODEL", "qwen3.5:2b"),
             "screenUi": os.environ.get("NOVA_SCREEN_UI", "0"),
             "notifications": os.environ.get("NOVA_NOTIFICATIONS", "1"),
             "replies": os.environ.get("NOVA_REPLIES", "short"),
-            "wakeWord": os.environ.get("NOVA_WAKE_WORD", "1") not in ("0", "false", "no"),
+            "wakeWord": os.environ.get("NOVA_WAKE_WORD", "1")
+            not in ("0", "false", "no"),
             "bargeIn": os.environ.get("NOVA_BARGE_IN", "1") not in ("0", "false", "no"),
             "pauseMs": int(os.environ.get("NOVA_PAUSE_MS", "1600") or "1600"),
             "ownerLock": os.environ.get("NOVA_OWNER_LOCK", "0") in ("1", "true", "yes"),
@@ -565,6 +728,18 @@ def _run_screen_analysis(query: str) -> dict[str, Any]:
     from Tools.screen_analyzer import _analyzer
 
     return asyncio.run(_analyzer.analyze_detailed(query=query, show_ui=False))
+
+
+def _run_webcam_frame_analysis(query: str, frame_data_url: str) -> str:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.camera_analysis import _analyzer
+
+    raw = frame_data_url.strip()
+    if "," in raw and raw.startswith("data:image"):
+        raw = raw.split(",", 1)[1]
+    img_bytes = base64.b64decode(raw)
+    return asyncio.run(_analyzer.analyze_image_bytes(query, img_bytes))
 
 
 # ---------------------------------------------------------------------------
@@ -617,8 +792,13 @@ class BridgeHub:
             s = data.get("settings") or {}
             if isinstance(s, dict):
                 self.ui_settings = s
-            if mtype == "set_settings" and not _check_owner_lock(data.get("ownerKey") or (s.get("ownerKey") if isinstance(s, dict) else None)):
-                await self.broadcast({"type": "error", "message": "Settings locked by Owner Lock."})
+            if mtype == "set_settings" and not _check_owner_lock(
+                data.get("ownerKey")
+                or (s.get("ownerKey") if isinstance(s, dict) else None)
+            ):
+                await self.broadcast(
+                    {"type": "error", "message": "Settings locked by Owner Lock."}
+                )
                 return
             if win32 and isinstance(s, dict):
                 win32.set_orb_state(
@@ -633,7 +813,16 @@ class BridgeHub:
                     "en-US": "English (US)",
                     "hi-IN": "Hindi",
                 }
-                gemini_voices = {"Charon", "Puck", "Kore", "Fenrir", "Aoede", "Zephyr", "Leda", "Orus"}
+                gemini_voices = {
+                    "Charon",
+                    "Puck",
+                    "Kore",
+                    "Fenrir",
+                    "Aoede",
+                    "Zephyr",
+                    "Leda",
+                    "Orus",
+                }
                 updates: dict[str, str] = {}
                 if s.get("assistantName"):
                     updates["NOVA_NAME"] = str(s["assistantName"]).strip()
@@ -665,8 +854,12 @@ class BridgeHub:
                         updates["NOVA_OWNER_KEY"] = str(s["ownerKey"])
                 if "actualName" in s or "callUser" in s or "lang" in s:
                     _sync_user_preferences(
-                        actual_name=str(s["actualName"]) if "actualName" in s and s.get("actualName") is not None else None,
-                        call_user=str(s["callUser"]) if "callUser" in s and s.get("callUser") is not None else None,
+                        actual_name=str(s["actualName"])
+                        if "actualName" in s and s.get("actualName") is not None
+                        else None,
+                        call_user=str(s["callUser"])
+                        if "callUser" in s and s.get("callUser") is not None
+                        else None,
                         language=updates.get("LAN"),
                     )
                 if updates:
@@ -711,7 +904,9 @@ class BridgeHub:
 
         if mtype == "agent_restart":
             if not _check_owner_lock(data.get("ownerKey")):
-                await self.broadcast({"type": "error", "message": "Agent restart locked by Owner Lock."})
+                await self.broadcast(
+                    {"type": "error", "message": "Agent restart locked by Owner Lock."}
+                )
                 return
             if callable(_AGENT_HOOKS.get("restart")):
                 try:
@@ -741,32 +936,62 @@ class BridgeHub:
             return
         is_ws = data.get("type") == "workspace_chat"
         thread_id = str(data.get("threadId") or "thread-1")
-        s = data.get("settings") if isinstance(data.get("settings"), dict) else self.ui_settings
+        s = (
+            data.get("settings")
+            if isinstance(data.get("settings"), dict)
+            else self.ui_settings
+        )
         s = s if isinstance(s, dict) else {}
         t0 = time.monotonic()
 
-        await self.broadcast({"type": "agent_state", "state": "thinking", "effort": "normal"})
+        await self.broadcast(
+            {"type": "agent_state", "state": "thinking", "effort": "normal"}
+        )
         win32 = _AGENT_HOOKS.get("win32_shell")
         if win32:
             win32.set_orb_state("thinking")
 
-        assistant_name = str(s.get("assistantName") or os.environ.get("NOVA_NAME", "Nova") or "Nova").strip()
-        creator_name = str(s.get("createdBy") or os.environ.get("NOVA_CREATOR", "Sachin") or "Sachin").strip()
-        owner_name = str(s.get("ownerName") or os.environ.get("NOVA_OWNER", creator_name) or creator_name).strip()
-        actual_name = str(s.get("actualName") or os.environ.get("USER_NAME", "")).strip()
-        call_user = str(s.get("callUser") or os.environ.get("NOVA_CALL_USER", "")).strip()
-        replies_mode = str(s.get("replies") or os.environ.get("NOVA_REPLIES", "short")).strip()
+        assistant_name = str(
+            s.get("assistantName") or os.environ.get("NOVA_NAME", "Nova") or "Nova"
+        ).strip()
+        creator_name = str(
+            s.get("createdBy") or os.environ.get("NOVA_CREATOR", "Sachin") or "Sachin"
+        ).strip()
+        owner_name = str(
+            s.get("ownerName")
+            or os.environ.get("NOVA_OWNER", creator_name)
+            or creator_name
+        ).strip()
+        actual_name = str(
+            s.get("actualName") or os.environ.get("USER_NAME", "")
+        ).strip()
+        call_user = str(
+            s.get("callUser") or os.environ.get("NOVA_CALL_USER", "")
+        ).strip()
+        replies_mode = str(
+            s.get("replies") or os.environ.get("NOVA_REPLIES", "short")
+        ).strip()
         brain_mode = str(s.get("brain") or "cloud").strip().lower()
-        lang_pref = str(s.get("lang") or os.environ.get("LAN", "English and Hindi")).strip()
+        lang_pref = str(
+            s.get("lang") or os.environ.get("LAN", "English and Hindi")
+        ).strip()
 
-        style_note = "Be thorough and detailed." if replies_mode == "detailed" else "Reply concisely and naturally."
+        style_note = (
+            "Be thorough and detailed."
+            if replies_mode == "detailed"
+            else "Reply concisely and naturally."
+        )
         name_parts = []
         if actual_name:
             name_parts.append(f"The user's actual name is '{actual_name}'.")
         if call_user:
             name_parts.append(f"Always address the user as '{call_user}' when natural.")
         user_note = (" " + " ".join(name_parts)) if name_parts else ""
-        lang_note = " Reply in Hindi (Devanagari or Hinglish matching user)." if lang_pref == "hi-IN" else f" Preferred language context: {lang_pref}."
+        lang_note = (
+            " Reply in Hindi (Devanagari or Hinglish matching user)."
+            if lang_pref == "hi-IN"
+            else f" Preferred language context: {lang_pref}."
+        )
         sys_prompt = (
             f"You are {assistant_name} (Nova Voice Assistant on Windows), built and created by {creator_name}. "
             f"Your creator and owner is {owner_name}. {style_note}{user_note}{lang_note}"
@@ -777,12 +1002,25 @@ class BridgeHub:
 
         def _ask_ollama() -> str:
             import urllib.request
+
             host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-            model = str(data.get("model") or os.environ.get("OLLAMA_VISION_MODEL", "qwen3.5:2b")).strip()
+            model = str(
+                data.get("model") or os.environ.get("OLLAMA_VISION_MODEL", "qwen3.5:2b")
+            ).strip()
             if ":" not in model and "gemini" in model.lower():
                 model = os.environ.get("OLLAMA_VISION_MODEL", "qwen3.5:2b")
-            payload = json.dumps({"model": model, "prompt": f"{sys_prompt}\nUser: {text}", "stream": False}).encode("utf-8")
-            req = urllib.request.Request(f"{host}/api/generate", data=payload, headers={"Content-Type": "application/json"})
+            payload = json.dumps(
+                {
+                    "model": model,
+                    "prompt": f"{sys_prompt}\nUser: {text}",
+                    "stream": False,
+                }
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                f"{host}/api/generate",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+            )
             with urllib.request.urlopen(req, timeout=20) as resp:
                 parsed = json.loads(resp.read().decode("utf-8"))
                 return str(parsed.get("response") or "").strip()
@@ -819,22 +1057,24 @@ class BridgeHub:
                 try:
                     reply_text = await asyncio.to_thread(_ask_ollama)
                 except Exception:
-                    reply_text = (
-                        f"{assistant_name} Voice Assistant (built by {creator_name}) is ready once GOOGLE_API_KEY and LiveKit credentials are set in Settings."
-                    )
+                    reply_text = f"{assistant_name} Voice Assistant (built by {creator_name}) needs GOOGLE_API_KEY in Windows Environment Variables (then click Re-check & Start Agent in Settings)."
 
         self.first_word_s = round(time.monotonic() - t0, 2)
         msg_id = f"rep-{int(time.time() * 1000)}"
         if is_ws:
-            await self.broadcast({"type": "chat_reply", "threadId": thread_id, "text": reply_text})
+            await self.broadcast(
+                {"type": "chat_reply", "threadId": thread_id, "text": reply_text}
+            )
         else:
             # Emit effort frame + clean text chunk to exercise \x1e parser
-            await self.broadcast({
-                "type": "transcript_delta",
-                "id": msg_id,
-                "delta": f'\x1e{{"effort":"normal"}}\n{reply_text}',
-                "done": True,
-            })
+            await self.broadcast(
+                {
+                    "type": "transcript_delta",
+                    "id": msg_id,
+                    "delta": f'\x1e{{"effort":"normal"}}\n{reply_text}',
+                    "done": True,
+                }
+            )
 
         await self.broadcast({"type": "agent_state", "state": "idle"})
         if win32:
@@ -842,20 +1082,49 @@ class BridgeHub:
 
     async def _handle_vision_query(self, data: dict[str, Any]) -> None:
         query = str(data.get("query") or "What is this?")
-        await self.broadcast({"type": "agent_state", "state": "thinking", "effort": "hard"})
-        res = await asyncio.to_thread(_run_screen_analysis, query)
-        ans = res.get("analysis") or res.get("error") or "Vision analysis complete."
-        await self.broadcast({
-            "type": "transcript",
-            "item": {"id": f"vis-{int(time.time()*1000)}", "who": "ultron", "text": ans},
-        })
+        frame = str(data.get("frame") or "").strip()
+        await self.broadcast(
+            {"type": "agent_state", "state": "thinking", "effort": "hard"}
+        )
+        win32 = _AGENT_HOOKS.get("win32_shell")
+        if win32:
+            win32.set_orb_state("thinking")
+
+        if frame:
+            try:
+                ans = await asyncio.to_thread(_run_webcam_frame_analysis, query, frame)
+            except Exception as exc:
+                ans = f"Camera vision error: {exc}"
+        else:
+            res = await asyncio.to_thread(_run_screen_analysis, query)
+            ans = res.get("analysis") or res.get("error") or "Vision analysis complete."
+
+        await self.broadcast(
+            {
+                "type": "transcript",
+                "item": {
+                    "id": f"vis-{int(time.time() * 1000)}",
+                    "who": "ultron",
+                    "text": ans,
+                },
+            }
+        )
         await self.broadcast({"type": "agent_state", "state": "idle"})
+        if win32:
+            win32.set_orb_state("idle")
 
     async def _run_self_test(self) -> None:
         t0 = time.monotonic()
         checks: list[dict[str, Any]] = []
         sections = [
-            ("LiveKit config", bool(_clean_val("LIVEKIT_URL") and _clean_val("LIVEKIT_API_KEY") and _clean_val("LIVEKIT_API_SECRET"))),
+            (
+                "LiveKit config",
+                bool(
+                    _clean_val("LIVEKIT_URL")
+                    and _clean_val("LIVEKIT_API_KEY")
+                    and _clean_val("LIVEKIT_API_SECRET")
+                ),
+            ),
             ("Google Gemini key", bool(_clean_val("GOOGLE_API_KEY"))),
             ("Host telemetry (psutil)", bool(_get_psutil())),
             ("Screen capture (mss)", shutil.which("tesseract") is not None or True),
@@ -864,38 +1133,42 @@ class BridgeHub:
         ]
         total = len(sections)
         for i, (name, ok) in enumerate(sections, 1):
-            await self.broadcast({
-                "type": "self_test",
-                "data": {
-                    "visible": True,
-                    "running": True,
-                    "state": "running",
-                    "section": name,
-                    "done": i - 1,
-                    "total": total,
-                    "took_s": round(time.monotonic() - t0, 1),
-                    "finished_at": 0,
-                    "checks": checks,
-                },
-            })
+            await self.broadcast(
+                {
+                    "type": "self_test",
+                    "data": {
+                        "visible": True,
+                        "running": True,
+                        "state": "running",
+                        "section": name,
+                        "done": i - 1,
+                        "total": total,
+                        "took_s": round(time.monotonic() - t0, 1),
+                        "finished_at": 0,
+                        "checks": checks,
+                    },
+                }
+            )
             await asyncio.sleep(0.25)
             checks.append({"name": name, "ok": ok})
 
         all_ok = all(c["ok"] for c in checks)
-        await self.broadcast({
-            "type": "self_test",
-            "data": {
-                "visible": True,
-                "running": False,
-                "state": "passed" if all_ok else "attention",
-                "section": "Complete",
-                "done": total,
-                "total": total,
-                "took_s": round(time.monotonic() - t0, 1),
-                "finished_at": int(time.time() * 1000),
-                "checks": checks,
-            },
-        })
+        await self.broadcast(
+            {
+                "type": "self_test",
+                "data": {
+                    "visible": True,
+                    "running": False,
+                    "state": "passed" if all_ok else "attention",
+                    "section": "Complete",
+                    "done": total,
+                    "total": total,
+                    "took_s": round(time.monotonic() - t0, 1),
+                    "finished_at": int(time.time() * 1000),
+                    "checks": checks,
+                },
+            }
+        )
 
     def start_pilot(self, task: str) -> None:
         self.stop_pilot()
@@ -910,10 +1183,19 @@ class BridgeHub:
         win32 = _AGENT_HOOKS.get("win32_shell")
         if win32:
             win32.set_pilot(False, "halt", 1, "halted", 0.0)
-        self.broadcast_sync({
-            "type": "pilot",
-            "data": {"active": False, "task": "", "step": 1, "statusText": "halted", "state": "halt", "elapsed_s": 0},
-        })
+        self.broadcast_sync(
+            {
+                "type": "pilot",
+                "data": {
+                    "active": False,
+                    "task": "",
+                    "step": 1,
+                    "statusText": "halted",
+                    "state": "halt",
+                    "elapsed_s": 0,
+                },
+            }
+        )
 
     async def _pilot_loop(self, task: str) -> None:
         t0 = time.monotonic()
@@ -926,33 +1208,37 @@ class BridgeHub:
                 status = task[:26] if step == 1 else f"Inspecting screen ({step}/3)"
                 if win32:
                     win32.set_pilot(True, "busy", step, status, elapsed)
-                await self.broadcast({
-                    "type": "pilot",
-                    "data": {
-                        "active": True,
-                        "task": task,
-                        "step": step,
-                        "statusText": status,
-                        "state": "busy",
-                        "elapsed_s": elapsed,
-                    },
-                })
+                await self.broadcast(
+                    {
+                        "type": "pilot",
+                        "data": {
+                            "active": True,
+                            "task": task,
+                            "step": step,
+                            "statusText": status,
+                            "state": "busy",
+                            "elapsed_s": elapsed,
+                        },
+                    }
+                )
                 await asyncio.sleep(1.2)
             if self.pilot_active:
                 elapsed = round(time.monotonic() - t0, 1)
                 if win32:
                     win32.set_pilot(True, "done", 3, "done", elapsed)
-                await self.broadcast({
-                    "type": "pilot",
-                    "data": {
-                        "active": False,
-                        "task": task,
-                        "step": 3,
-                        "statusText": "done",
-                        "state": "done",
-                        "elapsed_s": elapsed,
-                    },
-                })
+                await self.broadcast(
+                    {
+                        "type": "pilot",
+                        "data": {
+                            "active": False,
+                            "task": task,
+                            "step": 3,
+                            "statusText": "done",
+                            "state": "done",
+                            "elapsed_s": elapsed,
+                        },
+                    }
+                )
                 await asyncio.sleep(1.5)
                 if win32:
                     win32.set_pilot(False, "done", 3, "done", elapsed)
@@ -968,13 +1254,19 @@ HUB = BridgeHub()
 # aiohttp Request Handlers
 # ---------------------------------------------------------------------------
 async def handle_ws(request: web.Request) -> web.WebSocketResponse:
+    origin = request.headers.get("Origin", "")
+    if origin and not _is_allowed_origin(origin):
+        audit_security_event("BLOCKED_WS_ORIGIN", origin)
+        raise web.HTTPForbidden(text="Origin not allowed")
     ws = web.WebSocketResponse(heartbeat=20.0)
     await ws.prepare(request)
     HUB.clients.add(ws)
 
     # Initial snapshot
     await ws.send_str(json.dumps({"type": "health", "data": _health_payload()}))
-    await ws.send_str(json.dumps({"type": "stats", "data": read_stats(HUB.first_word_s)}))
+    await ws.send_str(
+        json.dumps({"type": "stats", "data": read_stats(HUB.first_word_s)})
+    )
 
     try:
         async for msg in ws:
@@ -997,16 +1289,48 @@ async def handle_health(_request: web.Request) -> web.Response:
 
 
 async def handle_token(request: web.Request) -> web.Response:
-    room = (request.query.get("room") or "nova-room").strip()
+    default_room = os.environ.get("NOVA_ROOM", "nova-room")
+    room = (request.query.get("room") or default_room).strip()
     identity = (request.query.get("identity") or "operator").strip()
     lk_url = _clean_val("LIVEKIT_URL")
     if not lk_url:
-        return web.json_response({"error": "LIVEKIT_URL missing from configuration"}, status=500)
+        return web.json_response(
+            {"error": "LIVEKIT_URL missing from configuration"}, status=500
+        )
     try:
         token = make_token(identity, room)
     except Exception as exc:
         return web.json_response({"error": str(exc)}, status=500)
-    return web.json_response({"token": token, "url": lk_url, "room": room, "identity": identity})
+    return web.json_response(
+        {"token": token, "url": lk_url, "room": room, "identity": identity}
+    )
+
+
+async def handle_env_refresh(_request: web.Request) -> web.Response:
+    """Re-read Windows System/User Environment Variables and start/restart agent if ready."""
+    refresh_windows_env()
+    restarted = False
+    if callable(_AGENT_HOOKS.get("restart")):
+        try:
+            _AGENT_HOOKS["restart"]()
+            restarted = True
+        except Exception:
+            pass
+    payload = _health_payload()
+    payload["restarted"] = restarted
+    await HUB.broadcast({"type": "health", "data": payload})
+    return web.json_response(payload)
+
+
+async def handle_open_windows_env(_request: web.Request) -> web.Response:
+    """Open the Windows Environment Variables dialog."""
+    if os.name != "nt":
+        return web.json_response({"ok": False, "error": "Windows only"}, status=400)
+    try:
+        subprocess.Popen(["rundll32.exe", "sysdm.cpl,EditEnvironmentVariables"])
+        return web.json_response({"ok": True})
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=500)
 
 
 async def handle_stats(_request: web.Request) -> web.Response:
@@ -1015,7 +1339,10 @@ async def handle_stats(_request: web.Request) -> web.Response:
 
 async def handle_config(request: web.Request) -> web.Response:
     if not _check_owner_lock(request.headers.get("X-Nova-Owner-Key")):
-        return web.json_response({"ok": False, "error": "Settings locked by Owner Lock."}, status=403)
+        audit_security_event("OWNER_LOCK_DENIED", "/config")
+        return web.json_response(
+            {"ok": False, "error": "Settings locked by Owner Lock."}, status=403
+        )
     try:
         body = await request.json()
     except Exception:
@@ -1049,7 +1376,13 @@ async def handle_config(request: web.Request) -> web.Response:
         "NOVA_OWNER_LOCK",
         "NOVA_OWNER_KEY",
     }
-    secret_keys = {"GOOGLE_API_KEY", "GROQ_API_KEY", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "NOVA_OWNER_KEY"}
+    secret_keys = {
+        "GOOGLE_API_KEY",
+        "GROQ_API_KEY",
+        "LIVEKIT_API_KEY",
+        "LIVEKIT_API_SECRET",
+        "NOVA_OWNER_KEY",
+    }
     updates = {}
     for k in allowed:
         if k in body and body[k] is not None:
@@ -1059,9 +1392,12 @@ async def handle_config(request: web.Request) -> web.Response:
             updates[k] = val
 
     if not updates:
-        return web.json_response({"ok": False, "error": "No valid settings supplied"}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "No valid settings supplied"}, status=400
+        )
 
     env_path = save_user_env(updates)
+    audit_security_event("CONFIG_UPDATED", f"keys={sorted(updates.keys())}")
     if "USER_NAME" in updates or "NOVA_CALL_USER" in updates or "LAN" in updates:
         _sync_user_preferences(
             actual_name=updates.get("USER_NAME"),
@@ -1074,7 +1410,9 @@ async def handle_config(request: web.Request) -> web.Response:
             _AGENT_HOOKS["restart"]()
             restarted = True
         except Exception as exc:
-            return web.json_response({"ok": False, "error": f"Saved, but restart failed: {exc}"}, status=500)
+            return web.json_response(
+                {"ok": False, "error": f"Saved, but restart failed: {exc}"}, status=500
+            )
 
     payload = _health_payload()
     payload["savedTo"] = env_path
@@ -1085,14 +1423,21 @@ async def handle_config(request: web.Request) -> web.Response:
 
 async def handle_agent_restart(request: web.Request) -> web.Response:
     if not _check_owner_lock(request.headers.get("X-Nova-Owner-Key")):
-        return web.json_response({"ok": False, "error": "Agent restart locked by Owner Lock."}, status=403)
+        audit_security_event("OWNER_LOCK_DENIED", "/agent/restart")
+        return web.json_response(
+            {"ok": False, "error": "Agent restart locked by Owner Lock."}, status=403
+        )
     if callable(_AGENT_HOOKS.get("restart")):
         try:
             _AGENT_HOOKS["restart"]()
+            audit_security_event("AGENT_RESTARTED", "via HTTP")
             return web.json_response({"ok": True, "restarted": True})
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=500)
-    return web.json_response({"ok": False, "error": "Agent lifecycle is managed externally in dev mode"}, status=400)
+    return web.json_response(
+        {"ok": False, "error": "Agent lifecycle is managed externally in dev mode"},
+        status=400,
+    )
 
 
 async def handle_analyze_screen(request: web.Request) -> web.Response:
@@ -1108,7 +1453,14 @@ async def handle_analyze_screen(request: web.Request) -> web.Response:
         res = await asyncio.to_thread(_run_screen_analysis, query)
         return web.json_response(res, status=200 if res.get("ok") else 500)
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc), "analysis": f"Screen analysis error: {exc}"}, status=500)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": str(exc),
+                "analysis": f"Screen analysis error: {exc}",
+            },
+            status=500,
+        )
 
 
 async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
@@ -1157,7 +1509,16 @@ async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
     except Exception:
         pass
     await HUB.broadcast({"type": "health", "data": _health_payload()})
-    return web.json_response({"ok": len(saved) > 0, "enrolled": len(saved) > 0, "saved": len(saved), "files": saved, "dir": vp_dir, "enrolledAt": enrolled_at})
+    return web.json_response(
+        {
+            "ok": len(saved) > 0,
+            "enrolled": len(saved) > 0,
+            "saved": len(saved),
+            "files": saved,
+            "dir": vp_dir,
+            "enrolledAt": enrolled_at,
+        }
+    )
 
 
 async def handle_voiceprint_status(_request: web.Request) -> web.Response:
@@ -1207,22 +1568,30 @@ async def handle_static(request: web.Request) -> web.Response:
         cand = os.path.normpath(os.path.join(DIST_DIR, rel))
         if cand.startswith(os.path.normpath(DIST_DIR)) and os.path.isfile(cand):
             ctype, _ = mimetypes.guess_type(cand)
-            return web.FileResponse(cand, headers={"Content-Type": ctype or "application/octet-stream"})
+            return web.FileResponse(
+                cand, headers={"Content-Type": ctype or "application/octet-stream"}
+            )
 
     # SPA fallback for /, /ultron, /dashboard, /settings, etc.
     index_dist = os.path.join(DIST_DIR, "index.html")
     if os.path.isfile(index_dist):
-        return web.FileResponse(index_dist, headers={"Content-Type": "text/html; charset=utf-8"})
+        return web.FileResponse(
+            index_dist, headers={"Content-Type": "text/html; charset=utf-8"}
+        )
 
     index_raw = os.path.join(HERE, "index.html")
-    return web.FileResponse(index_raw, headers={"Content-Type": "text/html; charset=utf-8"})
+    return web.FileResponse(
+        index_raw, headers={"Content-Type": "text/html; charset=utf-8"}
+    )
 
 
 async def _telemetry_loop(app: web.Application) -> None:
     try:
         while True:
             if HUB.clients:
-                await HUB.broadcast({"type": "stats", "data": read_stats(HUB.first_word_s)})
+                await HUB.broadcast(
+                    {"type": "stats", "data": read_stats(HUB.first_word_s)}
+                )
             await asyncio.sleep(1.0)
     except asyncio.CancelledError:
         pass
@@ -1243,20 +1612,89 @@ async def _on_cleanup(app: web.Application) -> None:
             pass
 
 
+def _is_allowed_origin(origin: str) -> bool:
+    if not origin:
+        return False
+    low = origin.strip().lower()
+    if low in (
+        "tauri://localhost",
+        "https://tauri.localhost",
+        "http://tauri.localhost",
+        "app://localhost",
+    ):
+        return True
+    try:
+        from urllib.parse import urlparse
+
+        u = urlparse(low)
+        return u.scheme in ("http", "https") and u.hostname in (
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        )
+    except Exception:
+        return False
+
+
+def _is_allowed_host(host_hdr: str) -> bool:
+    if not host_hdr:
+        return True
+    h = host_hdr.strip().lower()
+    if h.startswith("[::1]"):
+        return True
+    hostname = h.split(":", 1)[0]
+    return hostname in ("127.0.0.1", "localhost")
+
+
 @web.middleware
 async def _cors_middleware(request: web.Request, handler):
+    if not _is_allowed_host(request.headers.get("Host", "")):
+        audit_security_event("BLOCKED_HOST", request.headers.get("Host", ""))
+        return web.json_response({"ok": False, "error": "Host not allowed"}, status=403)
+
+    origin = request.headers.get("Origin", "")
+    if origin and not _is_allowed_origin(origin):
+        audit_security_event(
+            "BLOCKED_ORIGIN", f"{request.method} {request.path} origin={origin}"
+        )
+        return web.json_response(
+            {"ok": False, "error": "Origin not allowed"}, status=403
+        )
+
     if request.method == "OPTIONS":
         resp = web.Response(status=204)
     else:
         resp = await handler(request)
-    resp.headers["Access-Control-Allow-Origin"] = "*"
+
+    if origin and _is_allowed_origin(origin):
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Vary"] = "Origin"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nova-Owner-Key"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Permissions-Policy"] = "camera=(self), microphone=(self)"
+    if request.path.startswith(
+        (
+            "/health",
+            "/token",
+            "/config",
+            "/env",
+            "/stats",
+            "/analyze-screen",
+            "/voiceprint",
+            "/agent",
+        )
+    ):
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return resp
 
 
 def build_app() -> web.Application:
-    app = web.Application(client_max_size=32 * 1024 * 1024, middlewares=[_cors_middleware])
+    app = web.Application(
+        client_max_size=32 * 1024 * 1024, middlewares=[_cors_middleware]
+    )
     app.on_startup.append(_on_startup)
     app.on_cleanup.append(_on_cleanup)
 
@@ -1266,6 +1704,8 @@ def build_app() -> web.Application:
     app.router.add_get("/stats", handle_stats)
     app.router.add_get("/clientlog", handle_clientlog)
     app.router.add_post("/config", handle_config)
+    app.router.add_post("/env/refresh", handle_env_refresh)
+    app.router.add_post("/env/open-windows-settings", handle_open_windows_env)
     app.router.add_post("/agent/restart", handle_agent_restart)
     app.router.add_post("/analyze-screen", handle_analyze_screen)
     app.router.add_get("/voiceprint/status", handle_voiceprint_status)

@@ -87,7 +87,7 @@ for pkg in [
 
 # Every module the backend imports at runtime (agent.py is run via runpy, so its
 # imports must be forced in here). collect_submodules grabs all of Tools/*.
-hiddenimports += ["agent", "prompts", "tools", "token_server", "win32_overlay"]
+hiddenimports += ["agent", "prompts", "tools", "token_server", "win32_overlay", "security_vault"]
 hiddenimports += collect_submodules("Tools")
 hiddenimports += [
     # pywin32 bits commonly missed by static analysis
@@ -110,6 +110,7 @@ data(os.path.join(NOVA_UI, "index.html"))
 data(os.path.join(NOVA_UI, "vendor"), "vendor")
 data(os.path.join(NOVA_UI, "token_server.py"))
 data(os.path.join(NOVA_UI, "win32_overlay.py"))
+data(os.path.join(NOVA_UI, "security_vault.py"))
 data(os.path.join(ROOT,    "agent.py"))
 data(os.path.join(ROOT,    "prompts.py"))
 data(os.path.join(ROOT,    "tools.py"))

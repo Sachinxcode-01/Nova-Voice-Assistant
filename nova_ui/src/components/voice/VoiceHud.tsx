@@ -4,7 +4,6 @@ import {
   History,
   Mic,
   MicOff,
-  Send,
   Settings2,
   Square,
   X,
@@ -67,7 +66,6 @@ function formatGb(bytes: number | null | undefined): string {
 export function VoiceHud() {
   const [clockNow, setClockNow] = createSignal(new Date());
   const [splashDone, setSplashDone] = createSignal(false);
-  const [inputVal, setInputVal] = createSignal('');
   const [foldTranscript, setFoldTranscript] = createSignal(false);
   const [foldSystem, setFoldSystem] = createSignal(false);
   const [foldNow, setFoldNow] = createSignal(false);
@@ -107,6 +105,7 @@ export function VoiceHud() {
           return;
         }
         if (ultronStore.tourOpen()) {
+          ultronStore.updateSettings({ tourDone: true });
           ultronStore.setTourOpen(false);
           return;
         }
@@ -270,20 +269,11 @@ export function VoiceHud() {
     return st.finished_at > 0 && Date.now() - st.finished_at < 3600_000;
   });
 
-  const handleSubmit = (e: Event) => {
-    e.preventDefault();
-    const v = inputVal().trim();
-    if (!v) return;
-    setInputVal('');
-    ultronStore.sendCommand(v);
-  };
-
   const togglePilot = () => {
     if (ultronStore.pilot().active) {
       ultronStore.stopPilot();
     } else {
-      const task = inputVal().trim() || 'Desktop control';
-      ultronStore.startPilot(task);
+      ultronStore.startPilot('Desktop control');
     }
   };
 
@@ -844,42 +834,26 @@ export function VoiceHud() {
         </aside>
       </main>
 
-      {/* Bottom Command Bar */}
-      <form class="jv-bar" onSubmit={handleSubmit}>
+      {/* Bottom Centered Mic Control */}
+      <div class="jv-bar">
         <button
           type="button"
           class="jv-mic"
           classList={{ on: ultronStore.micOn() || isBusy() }}
           aria-label={isBusy() ? 'Stop' : ultronStore.micOn() ? 'Mute microphone' : 'Start microphone'}
+          title={isBusy() ? 'Stop' : ultronStore.micOn() ? 'Microphone on — click to turn off' : 'Microphone off — click to turn on'}
           onClick={() => ultronStore.toggleMic()}
         >
           <Show
             when={!isBusy()}
-            fallback={<Square size={18} />}
+            fallback={<Square size={20} />}
           >
-            <Show when={ultronStore.micOn()} fallback={<MicOff size={18} />}>
-              <Mic size={18} />
+            <Show when={ultronStore.micOn()} fallback={<MicOff size={20} />}>
+              <Mic size={20} />
             </Show>
           </Show>
         </button>
-
-        <input
-          type="text"
-          class="jv-input"
-          placeholder="Type a command…"
-          value={inputVal()}
-          onInput={(e) => setInputVal(e.currentTarget.value)}
-        />
-
-        <button
-          type="submit"
-          class="jv-send"
-          aria-label="Send"
-          disabled={!inputVal().trim()}
-        >
-          <Send size={16} />
-        </button>
-      </form>
+      </div>
 
       {/* Overlays, Drawers & Modals */}
       <Show when={ultronStore.visionOpen()}>

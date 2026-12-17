@@ -1,73 +1,117 @@
 ; ============================================================================
-;  installer.iss  —  Inno Setup script -> NovaAssistant-Setup.exe
+;  installer.iss  —  Professional Windows Installer -> NovaAssistant-Setup.exe
 ; ----------------------------------------------------------------------------
-;  Build order:
-;     1) run  build.bat   (produces  dist\NovaAssistant\NovaAssistant.exe)
-;     2) open THIS file in Inno Setup (https://jrsoftware.org/isdl.php)
-;        and click Build,  OR from a terminal:
-;          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" nova_ui\installer.iss
-;  Output:  output\NovaAssistant-Setup.exe
-;
-;  The installed app writes its Chrome profile + logs to
-;  %LOCALAPPDATA%\NovaAssistant, never into Program Files, so a standard
-;  Program Files install works without runtime write issues.
+;  Build via:
+;     nova_ui\build_installer.bat
+;  or:
+;     "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" nova_ui\installer.iss
+;  Output:
+;     output\NovaAssistant-Setup.exe
 ; ============================================================================
 
-#define MyAppName      "Nova Assistant"
-#define MyAppVersion   "5.0"
+#define MyAppName      "Nova Voice Assistant"
+#define MyAppShortName "Nova Assistant"
+#define MyAppVersion   "5.0.0"
 #define MyAppPublisher "Nova"
+#define MyAppURL       "https://github.com/Sachinxcode-01"
 #define MyAppExeName   "NovaAssistant.exe"
 
 [Setup]
-; A unique AppId keeps upgrades/uninstalls consistent. Keep this GUID stable.
+; Keep AppId stable across upgrades.
 AppId={{7F3A9C21-5E4D-4B8A-9C2F-A1B2C3D4E5F6}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}
+AppUpdatesURL={#MyAppURL}
+
+; Version metadata stamped onto Setup EXE
+VersionInfoVersion=5.0.0.0
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}
+VersionInfoDescription={#MyAppName} Windows Installer
+
+; Modern dual-mode install: per-user (no UAC needed) OR all-users admin dialog
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 DefaultDirName={autopf}\NovaAssistant
-DefaultGroupName={#MyAppName}
+DefaultGroupName={#MyAppShortName}
+AllowNoIcons=yes
 DisableProgramGroupPage=yes
+DisableWelcomePage=no
+
+; Safe running-instance detection & upgrades
+AppMutex=NovaAssistantAppMutex
+SetupMutex=NovaAssistantSetupMutex
+CloseApplications=yes
+CloseApplicationsFilter=*.exe
+RestartApplications=yes
+MinVersion=10.0
+
+; Output & compression
 OutputDir=..\output
 OutputBaseFilename=NovaAssistant-Setup
-Compression=lzma2
+Compression=lzma2/ultra64
 SolidCompression=yes
+LZMAUseSeparateProcess=yes
+
+; Modern visual presentation & security disclosure
 WizardStyle=modern
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
-PrivilegesRequired=admin
+WizardSizePercent=115
+SetupIconFile=..\assets\icon_nova.ico
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-; Installer/uninstaller icon (the exe itself already carries this icon via nova.spec).
-SetupIconFile=..\assets\icon_nova.ico
+InfoBeforeFile=SECURITY_NOTICE.txt
+
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"
-Name: "autostart";  Description: "Start Nova automatically when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
+Name: "autostart";   Description: "Start Nova automatically when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-; The entire one-folder PyInstaller output.
 Source: "..\dist\NovaAssistant\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}";              Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Uninstall {#MyAppName}";    Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}";        Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}";             Filename: "{app}\{#MyAppExeName}"; Comment: "Launch Nova Voice Assistant"
+Name: "{group}\User Data & Security Logs"; Filename: "{localappdata}\NovaAssistant"; Comment: "Open encrypted vault, logs, and profile folder"
+Name: "{group}\Uninstall {#MyAppShortName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppShortName}";  Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Launch Nova Voice Assistant"
 
 [Registry]
-; Optional auto-start at login (per-user Run key).
+; Optional per-user auto-start at sign-in (no admin elevation required)
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
     ValueType: string; ValueName: "NovaAssistant"; \
     ValueData: """{app}\{#MyAppExeName}"""; \
     Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
-; Offer to launch immediately after install finishes.
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch Nova now"; \
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; \
     Flags: nowait postinstall skipifsilent
 
-[UninstallDelete]
-; Remove per-user data (chrome profile + logs) on uninstall.
-Type: filesandordirs; Name: "{localappdata}\NovaAssistant"
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: string;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    DataDir := ExpandConstant('{localappdata}\NovaAssistant');
+    if DirExists(DataDir) then
+    begin
+      if UninstallSilent or
+         (MsgBox('Do you also want to remove your encrypted API key vault, voiceprints, conversation memory, and logs from:' + #13#10 + DataDir + '?',
+                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+      begin
+        DelTree(DataDir, True, True, True);
+      end;
+    end;
+  end;
+end;

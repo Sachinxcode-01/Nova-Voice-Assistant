@@ -12,11 +12,6 @@ const LANG_ENV_MAP: Record<string, string> = {
 };
 
 export function WorkspacePages() {
-  const [googleKey, setGoogleKey] = createSignal('');
-  const [groqKey, setGroqKey] = createSignal('');
-  const [lkUrl, setLkUrl] = createSignal('');
-  const [lkKey, setLkKey] = createSignal('');
-  const [lkSecret, setLkSecret] = createSignal('');
   const [geminiModel, setGeminiModel] = createSignal('gemini-2.5-flash-native-audio-preview-12-2025');
   const [visionProvider, setVisionProvider] = createSignal('auto');
   const [ollamaHost, setOllamaHost] = createSignal('http://localhost:11434');
@@ -24,6 +19,7 @@ export function WorkspacePages() {
   const [screenUi, setScreenUi] = createSignal(false);
   const [notifications, setNotifications] = createSignal(true);
   const [hydratedFromHealth, setHydratedFromHealth] = createSignal(false);
+  const [envActionMsg, setEnvActionMsg] = createSignal('');
   const [saveMsg, setSaveMsg] = createSignal('');
   const [screenOut, setScreenOut] = createSignal('');
 
@@ -41,7 +37,6 @@ export function WorkspacePages() {
     const info = h();
     const cfg = info.config;
     if (hydratedFromHealth() || !cfg) return;
-    if (info.url) setLkUrl(info.url);
     if (cfg.geminiModel) setGeminiModel(cfg.geminiModel);
     if (cfg.visionProvider) setVisionProvider(cfg.visionProvider);
     if (cfg.ollamaHost) setOllamaHost(cfg.ollamaHost);
@@ -50,6 +45,29 @@ export function WorkspacePages() {
     if (cfg.notifications !== undefined) setNotifications(cfg.notifications !== '0' && cfg.notifications !== 'false');
     setHydratedFromHealth(true);
   });
+
+  const handleRefreshWindowsEnv = async () => {
+    setEnvActionMsg('Re-checking Windows Environment Variables...');
+    const updated = await ultronStore.refreshWindowsEnv();
+    if (!updated) {
+      setEnvActionMsg('Could not reach local Nova bridge.');
+      return;
+    }
+    setEnvActionMsg(
+      updated.hasGoogleKey
+        ? `GOOGLE_API_KEY detected (${updated.envSources?.google || 'env'}). Agent status: ${updated.agentStatus}.`
+        : 'GOOGLE_API_KEY not found in Windows Environment Variables yet.',
+    );
+  };
+
+  const handleOpenWindowsEnv = async () => {
+    const ok = await ultronStore.openWindowsEnvSettings();
+    setEnvActionMsg(
+      ok
+        ? 'Opened Windows Environment Variables. Add GOOGLE_API_KEY, click OK, then click Re-check.'
+        : 'Press Win + search "Edit the system environment variables" -> Environment Variables -> New -> GOOGLE_API_KEY.',
+    );
+  };
 
   const saveNovaConfig = async () => {
     setSaveMsg('Saving & applying...');
@@ -77,11 +95,6 @@ export function WorkspacePages() {
         NOVA_OWNER_LOCK: cur.ownerLock ? '1' : '0',
       };
       if (cur.ownerLock && cur.ownerKey) body.NOVA_OWNER_KEY = cur.ownerKey;
-      if (googleKey().trim()) body.GOOGLE_API_KEY = googleKey().trim();
-      if (groqKey().trim()) body.GROQ_API_KEY = groqKey().trim();
-      if (lkUrl().trim()) body.LIVEKIT_URL = lkUrl().trim();
-      if (lkKey().trim()) body.LIVEKIT_API_KEY = lkKey().trim();
-      if (lkSecret().trim()) body.LIVEKIT_API_SECRET = lkSecret().trim();
 
       const res = await fetch(`${base}/config`, {
         method: 'POST',
@@ -93,10 +106,6 @@ export function WorkspacePages() {
       });
       const data = await res.json();
       if (data.ok) {
-        setGoogleKey('');
-        setGroqKey('');
-        setLkKey('');
-        setLkSecret('');
         await ultronStore.fetchHealth();
         setSaveMsg(data.restarted ? 'Saved & agent restarted.' : 'Saved & synced.');
       } else {
@@ -426,34 +435,57 @@ export function WorkspacePages() {
               </div>
             </div>
 
-            {/* 3. API Keys, LiveKit & Vision */}
+            {/* 3. Windows Environment Variables (AI Model Keys) & LiveKit Backbone */}
             <div style={cardStyle}>
               <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>
-                BACKEND API, LIVEKIT & VISION
+                AI MODEL KEYS (WINDOWS ENVIRONMENT VARIABLES) & LIVEKIT
               </div>
-              <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                <span>{`GOOGLE_API_KEY ${h().hasGoogleKey ? '(Configured ✓ — leave blank to keep)' : '(Not set)'}`}</span>
-                <input type="password" placeholder={h().hasGoogleKey ? '•••••• (configured)' : 'AIza...'} value={googleKey()} onInput={(e) => setGoogleKey(e.currentTarget.value)} style={inputStyle} />
-              </label>
-              <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                <span>{`GROQ_API_KEY ${h().hasGroqKey ? '(Configured ✓ — leave blank to keep)' : '(optional)'}`}</span>
-                <input type="password" placeholder={h().hasGroqKey ? '•••••• (configured)' : 'gsk_...'} value={groqKey()} onInput={(e) => setGroqKey(e.currentTarget.value)} style={inputStyle} />
-              </label>
-              <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                <span>LIVEKIT_URL</span>
-                <input type="text" placeholder="wss://..." value={lkUrl()} onInput={(e) => setLkUrl(e.currentTarget.value)} style={inputStyle} />
-              </label>
-              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                  <span>{`LIVEKIT_API_KEY ${h().hasLiveKit ? '(Configured ✓)' : ''}`}</span>
-                  <input type="password" placeholder={h().hasLiveKit ? '••••••' : 'AP...'} value={lkKey()} onInput={(e) => setLkKey(e.currentTarget.value)} style={inputStyle} />
-                </label>
-                <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                  <span>{`LIVEKIT_API_SECRET ${h().hasLiveKit ? '(Configured ✓)' : ''}`}</span>
-                  <input type="password" placeholder={h().hasLiveKit ? '••••••' : 'Secret'} value={lkSecret()} onInput={(e) => setLkSecret(e.currentTarget.value)} style={inputStyle} />
-                </label>
+              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px', 'font-size': '13px' }}>
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GOOGLE_API_KEY</div>
+                  <div style={{ 'font-weight': 700, 'margin-top': '4px', color: h().hasGoogleKey ? '#5fe08a' : '#f5a524' }}>
+                    {h().hasGoogleKey ? `Detected ✓ (${h().envSources?.google || 'Env'})` : 'Missing — Add in Windows Env'}
+                  </div>
+                </div>
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GROQ_API_KEY (Optional)</div>
+                  <div style={{ 'font-weight': 700, 'margin-top': '4px', color: h().hasGroqKey ? '#5fe08a' : 'var(--color-text-secondary)' }}>
+                    {h().hasGroqKey ? `Detected ✓ (${h().envSources?.groq || 'Env'})` : 'Not set'}
+                  </div>
+                </div>
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>LIVEKIT BACKBONE</div>
+                  <div style={{ 'font-weight': 700, 'margin-top': '4px', color: h().hasLiveKit ? '#5fe08a' : '#f5a524' }}>
+                    {h().hasLiveKit ? `Ready ✓ (${h().roomName || 'nova-room'})` : 'Not configured in livekit.env'}
+                  </div>
+                </div>
               </div>
-              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+
+              <div style={{ 'font-size': '12.5px', color: 'var(--color-text-secondary)', 'line-height': 1.55 }}>
+                To use your own AI model key: open Windows Search → <strong>Edit the system environment variables</strong> → <strong>Environment Variables…</strong> → add <code>GOOGLE_API_KEY</code> (and optional <code>GROQ_API_KEY</code>) → click <strong>Re-check & Start Agent</strong>.
+              </div>
+
+              <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '10px', 'align-items': 'center' }}>
+                <button
+                  type="button"
+                  onClick={handleOpenWindowsEnv}
+                  style={{ padding: '8px 14px', 'border-radius': '8px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', color: 'var(--color-text)', 'font-weight': 600, cursor: 'pointer' }}
+                >
+                  Open Windows Environment Variables
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRefreshWindowsEnv}
+                  style={{ padding: '8px 14px', 'border-radius': '8px', border: 'none', background: 'var(--color-accent)', color: '#070203', 'font-weight': 600, cursor: 'pointer' }}
+                >
+                  Re-check & Start Agent
+                </button>
+                <Show when={envActionMsg()}>
+                  <span style={{ 'font-size': '12px', color: 'var(--color-text-secondary)' }}>{envActionMsg()}</span>
+                </Show>
+              </div>
+
+              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', 'margin-top': '4px' }}>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>NOVA_GEMINI_MODEL</span>
                   <input type="text" value={geminiModel()} onInput={(e) => setGeminiModel(e.currentTarget.value)} style={inputStyle} />

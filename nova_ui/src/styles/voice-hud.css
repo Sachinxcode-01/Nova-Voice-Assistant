@@ -847,28 +847,28 @@
   box-shadow: 0 0 8px currentColor;
 }
 
-/* ---- Bottom Command Bar ---- */
+/* ---- Bottom Centered Mic Control ---- */
 .jv-bar {
   position: relative;
   z-index: 6;
-  width: min(760px, calc(100% - 32px));
-  margin: 0 auto 22px;
-  border-radius: 16px;
+  width: fit-content;
+  margin: 0 auto 24px;
+  border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--panel);
   backdrop-filter: blur(12px);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px 6px 6px;
+  justify-content: center;
+  padding: 6px;
 }
 
 .jv-mic {
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
-  border-radius: 12px;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
+  border-radius: 999px;
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text);
@@ -876,7 +876,15 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.18s, border-color 0.18s, color 0.18s;
+  transition: background 0.18s, border-color 0.18s, color 0.18s, transform 0.12s;
+}
+
+.jv-mic:hover {
+  border-color: var(--acc);
+}
+
+.jv-mic:active {
+  transform: scale(0.96);
 }
 
 .jv-mic.on {
@@ -884,38 +892,6 @@
   border-color: var(--acc);
   color: #070203;
   box-shadow: 0 0 24px color-mix(in srgb, var(--acc) 55%, transparent);
-}
-
-.jv-input {
-  flex: 1 1 auto;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font-size: 15px;
-  padding: 8px 4px;
-}
-
-.jv-input::placeholder {
-  color: var(--muted);
-}
-
-.jv-send {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.jv-send:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 
 /* ---- Vision Mode ---- */
