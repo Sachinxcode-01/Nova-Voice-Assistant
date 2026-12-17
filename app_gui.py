@@ -51,7 +51,14 @@ def run_agent_worker() -> None:
     from livekit import agents
     from agent import entrypoint
 
-    agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint))
+    agents.cli.run_app(
+        agents.WorkerOptions(
+            entrypoint_fnc=entrypoint,
+            load_threshold=float("inf"),
+            num_idle_processes=1,
+            port=0,
+        )
+    )
 
 
 class AssistantWindow(QMainWindow):

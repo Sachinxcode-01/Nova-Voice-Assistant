@@ -18,7 +18,12 @@
 # =============================================================================
 
 import os
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import (
+    collect_all,
+    collect_data_files,
+    collect_dynamic_libs,
+    collect_submodules,
+)
 
 # --- console vs silent -------------------------------------------------------
 # Default is True so your FIRST build shows a console and you can see any
@@ -51,11 +56,16 @@ def _find_icon():
 datas, binaries, hiddenimports = [], [], []
 
 def pull(pkg):
-    """collect_all a package but don't fail the build if it isn't installed."""
+    """collect_all a package (skipping test suites) without failing if absent."""
     global datas, binaries, hiddenimports
     try:
-        d, b, h = collect_all(pkg)
-        datas += d; binaries += b; hiddenimports += h
+        if pkg in ("pandas", "numpy", "google.genai", "openpyxl"):
+            datas += collect_data_files(pkg, excludes=["**/tests/**", "**/test/**"])
+            binaries += collect_dynamic_libs(pkg)
+            hiddenimports += collect_submodules(pkg, filter=lambda name: ".tests" not in name and not name.endswith(".test"))
+        else:
+            d, b, h = collect_all(pkg)
+            datas += d; binaries += b; hiddenimports += h
         print("nova.spec: collected", pkg)
     except Exception as exc:
         print("nova.spec: skip", pkg, "->", exc)
@@ -63,7 +73,7 @@ def pull(pkg):
 for pkg in [
     # --- LiveKit voice stack + Google realtime model + GenAI ---
     "livekit", "livekit.agents", "livekit.plugins.google",
-    "google.genai", "google",
+    "google.genai", "google.auth", "google.api_core",
     # --- media / vision / docs used across Tools/ ---
     "cv2", "numpy", "PIL", "pandas", "reportlab", "pdfplumber", "pdfminer",
     "docx", "feedparser", "mss", "openpyxl",
@@ -77,16 +87,14 @@ for pkg in [
 
 # Every module the backend imports at runtime (agent.py is run via runpy, so its
 # imports must be forced in here). collect_submodules grabs all of Tools/*.
-hiddenimports += ["agent", "prompts", "tools", "token_server"]
+hiddenimports += ["agent", "prompts", "tools", "token_server", "win32_overlay"]
 hiddenimports += collect_submodules("Tools")
-hiddenimports += collect_submodules("livekit")
-hiddenimports += collect_submodules("winrt")
 hiddenimports += [
     # pywin32 bits commonly missed by static analysis
     "win32api", "win32con", "win32gui", "win32process", "win32clipboard",
     "win32com", "pythoncom", "pywintypes",
     # misc
-    "google.auth", "encodings.idna",
+    "encodings.idna",
 ]
 
 # Ship the backend sources + UI as data so the launcher can run/serve them
@@ -97,9 +105,11 @@ def data(src, dst="."):
     else:
         print("nova.spec: WARNING missing data path:", src)
 
+data(os.path.join(NOVA_UI, "dist"), "dist")
 data(os.path.join(NOVA_UI, "index.html"))
 data(os.path.join(NOVA_UI, "vendor"), "vendor")
 data(os.path.join(NOVA_UI, "token_server.py"))
+data(os.path.join(NOVA_UI, "win32_overlay.py"))
 data(os.path.join(ROOT,    "agent.py"))
 data(os.path.join(ROOT,    "prompts.py"))
 data(os.path.join(ROOT,    "tools.py"))
@@ -126,7 +136,12 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        "PyQt5", "PyQt6", "PySide2", "PySide6",
+        "matplotlib", "scipy", "IPython", "jupyter", "notebook",
+        "torch", "tensorflow", "pyarrow", "pytest", "sphinx",
+        "pandas.tests", "numpy.tests", "numpy.f2py.tests", "google.genai.tests",
+    ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

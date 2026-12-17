@@ -776,6 +776,15 @@ class UltimateAdvancedNova(Agent):
                 logger.debug(f"Failed to run scheduled task {task_id}: {e}")
         await self._log_conversation("System", f"Scheduled task [{task_id}]: {desc}")
 
+    async def _emit_bridge_event(self, payload: Dict[str, Any]) -> None:
+        bridge = os.getenv("NOVA_BRIDGE_URL", "http://127.0.0.1:8787").rstrip("/")
+        try:
+            import aiohttp
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1.0)) as s:
+                await s.post(f"{bridge}/agent/event", json=payload)
+        except Exception:
+            pass
+
     async def _log_conversation(self, sender: str, message: str) -> None:
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         try:
@@ -805,6 +814,40 @@ async def entrypoint(ctx: agents.JobContext):
         user_away_timeout=None,
     )
 
+    @session.on("agent_state_changed")
+    def _on_state_changed(ev):
+        try:
+            st = str(getattr(ev, "new_state", "") or "").lower()
+            if st in ("listening", "thinking", "speaking", "idle"):
+                asyncio.create_task(agent._emit_bridge_event({"type": "agent_state", "state": st}))
+        except Exception:
+            pass
+
+    @session.on("function_tools_executed")
+    def _on_tools_executed(ev):
+        try:
+            calls = getattr(ev, "function_calls", None) or []
+            outputs = getattr(ev, "function_call_outputs", None) or []
+            for idx, call in enumerate(calls):
+                name = str(getattr(call, "name", "tool"))
+                args = str(getattr(call, "arguments", "{}"))
+                out_obj = outputs[idx] if idx < len(outputs) else None
+                res_txt = str(getattr(out_obj, "output", "") or "Done")[:400]
+                asyncio.create_task(agent._emit_bridge_event({
+                    "type": "tool_event",
+                    "item": {
+                        "id": f"tool-{int(time.time()*1000)}-{idx}",
+                        "name": name,
+                        "args": args,
+                        "result": res_txt,
+                        "ts": int(time.time() * 1000),
+                        "channel": "voice",
+                        "status": "done",
+                    },
+                }))
+        except Exception:
+            pass
+
     @session.on("conversation_item_added")
     def _on_item_added(ev):
         try:
@@ -823,6 +866,15 @@ async def entrypoint(ctx: agents.JobContext):
                     text = c
             if role in ("user", "assistant") and text:
                 agent.append_memory_turn(role, str(text))
+                asyncio.create_task(agent._emit_bridge_event({
+                    "type": "transcript",
+                    "item": {
+                        "id": f"lk-{int(time.time()*1000)}",
+                        "who": "user" if role == "user" else "ultron",
+                        "text": str(text),
+                        "ts": int(time.time() * 1000),
+                    },
+                }))
         except Exception:
             pass
 
@@ -860,4 +912,11 @@ async def entrypoint(ctx: agents.JobContext):
 # RUNNER
 # =========================
 if __name__ == "__main__":
-    agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint))
+    agents.cli.run_app(
+        agents.WorkerOptions(
+            entrypoint_fnc=entrypoint,
+            load_threshold=float("inf"),
+            num_idle_processes=1,
+            port=0,
+        )
+    )

@@ -144,10 +144,12 @@ class AgentSupervisor:
             cwd = PROJECT_DIR
 
         log(f"starting Nova agent worker (logs -> {log_path})")
+        proc_env = os.environ.copy()
+        proc_env["PYTHONUNBUFFERED"] = "1"
         self._proc = subprocess.Popen(
             cmd,
             cwd=cwd,
-            env=os.environ.copy(),
+            env=proc_env,
             stdout=self._logf,
             stderr=subprocess.STDOUT,
             creationflags=creationflags,
@@ -214,17 +216,14 @@ def start_server(host: str, port: int, supervisor: AgentSupervisor):
     os.environ["HOST"] = host
     os.environ["PORT"] = str(port)
     os.environ["NO_BROWSER"] = "1"
+    os.environ["NOVA_BRIDGE_URL"] = f"http://{host}:{port}"
     import token_server as ts
-    from http.server import ThreadingHTTPServer
 
     ts.HOST = host
     ts.PORT = port
     ts.set_agent_hooks(status_fn=supervisor.status, restart_fn=supervisor.start_or_restart)
-
-    httpd = ThreadingHTTPServer((host, port), ts.Handler)
-    t = threading.Thread(target=httpd.serve_forever, daemon=True)
-    t.start()
-    return httpd
+    ts.run_in_thread(host, port)
+    return ts
 
 
 def wait_for_server(host: str, port: int, timeout: float = 8.0) -> bool:
@@ -289,7 +288,7 @@ def find_app_browser() -> tuple[str | None, str]:
 
 def launch_desktop_window(host: str, port: int, room: str, identity: str):
     url = (
-        f"http://{host}:{port}/?autoconnect=1"
+        f"http://{host}:{port}/ultron?autoconnect=1"
         f"&room={quote(room, safe='')}&identity={quote(identity, safe='')}"
     )
     browser_exe, browser_name = find_app_browser()
@@ -332,21 +331,26 @@ def orchestrate() -> None:
 
     supervisor = AgentSupervisor()
     browser_proc = None
-    httpd = None
+    ts_mod = None
+    win32_shell = None
+    quit_event = threading.Event()
+
+    def reopen_window():
+        nonlocal browser_proc
+        if browser_proc is None or browser_proc.poll() is not None:
+            browser_proc = launch_desktop_window(host, port, room, identity)
 
     def shutdown(*_):
         log("shutting down…")
+        quit_event.set()
+        if win32_shell:
+            win32_shell.stop()
         if browser_proc and browser_proc.poll() is None:
             try:
                 browser_proc.terminate()
             except Exception:
                 pass
         supervisor.shutdown()
-        if httpd:
-            try:
-                httpd.shutdown()
-            except Exception:
-                pass
 
     signal.signal(signal.SIGINT, lambda *_: (shutdown(), sys.exit(0)))
     try:
@@ -355,18 +359,38 @@ def orchestrate() -> None:
         pass
 
     try:
-        httpd = start_server(host, port, supervisor)
+        ts_mod = start_server(host, port, supervisor)
         wait_for_server(host, port)
+
+        try:
+            from win32_overlay import NativeWin32Shell
+
+            icon_cand = os.path.join(PROJECT_DIR, "assets", "icon_nova.ico")
+            win32_shell = NativeWin32Shell(
+                icon_path=icon_cand if os.path.isfile(icon_cand) else None,
+                on_open_ultron=reopen_window,
+                on_toggle_wake=lambda v: ts_mod.HUB.broadcast_sync({"type": "tray_toggle", "key": "wakeWord", "value": v}),
+                on_toggle_private_voice=lambda v: ts_mod.HUB.broadcast_sync({"type": "tray_toggle", "key": "privateVoice", "value": v}),
+                on_toggle_pilot=lambda v: ts_mod.HUB.broadcast_sync({"type": "tray_toggle", "key": "pilot", "value": v}),
+                on_support=lambda: (reopen_window(), ts_mod.HUB.broadcast_sync({"type": "open_support"})),
+                on_quit=shutdown,
+            )
+            ts_mod.set_agent_hooks(win32_shell=win32_shell, open_window_fn=reopen_window, quit_fn=shutdown)
+            win32_shell.start()
+        except Exception as exc:
+            log(f"Native Win32 overlay skipped: {exc}")
+
         supervisor.start_or_restart()
         browser_proc = launch_desktop_window(host, port, room, identity)
 
         if browser_proc is not None:
-            log("running. Close the Nova window to quit.")
-            browser_proc.wait()
+            log("running. Close the Nova window or use tray -> Quit Ultron.")
+            while not quit_event.is_set() and browser_proc.poll() is None:
+                time.sleep(0.35)
         else:
             log("running. Press Ctrl+C to quit.")
-            while True:
-                time.sleep(1)
+            while not quit_event.is_set():
+                time.sleep(0.5)
     except KeyboardInterrupt:
         pass
     finally:
