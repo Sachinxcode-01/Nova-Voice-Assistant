@@ -326,7 +326,7 @@ def orchestrate() -> None:
     identity = os.environ.get("NOVA_IDENTITY", os.environ.get("USER_NAME", "operator") or "operator")
 
     print("=" * 62)
-    print("  NOVA · VADRYK  —  desktop launcher")
+    print("  NOVA VOICE ASSISTANT  —  Built by Sachin (Desktop Launcher)")
     print("=" * 62)
 
     supervisor = AgentSupervisor()
@@ -384,7 +384,7 @@ def orchestrate() -> None:
         browser_proc = launch_desktop_window(host, port, room, identity)
 
         if browser_proc is not None:
-            log("running. Close the Nova window or use tray -> Quit Ultron.")
+            log("running. Close the Nova window or use tray -> Quit Nova.")
             while not quit_event.is_set() and browser_proc.poll() is None:
                 time.sleep(0.35)
         else:

@@ -27,6 +27,9 @@ dist/
 output/
 *.exe
 *.msi
+nova_ui/node_modules/
+nova_ui/src-tauri/target/
+nova_ui/.vite-temp/
 
 # OS / IDE
 .DS_Store

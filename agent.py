@@ -534,6 +534,12 @@ class UltimateAdvancedNova(Agent):
         model_name = os.getenv("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025").strip()
         voice_name = os.getenv("NOVA_VOICE", "Charon").strip() or "Charon"
 
+        try:
+            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "320").strip() or "320")
+        except ValueError:
+            pause_ms = 320
+        silence_ms = max(250, min(2500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 320))
+
         return RealtimeModel(
             model=model_name,
             api_key=api_key,
@@ -554,7 +560,7 @@ class UltimateAdvancedNova(Agent):
                     start_of_speech_sensitivity=genai_types.StartSensitivity.START_SENSITIVITY_HIGH,
                     end_of_speech_sensitivity=genai_types.EndSensitivity.END_SENSITIVITY_HIGH,
                     prefix_padding_ms=80,
-                    silence_duration_ms=320,
+                    silence_duration_ms=silence_ms,
                 )
             ),
         )
@@ -807,12 +813,29 @@ async def entrypoint(ctx: agents.JobContext):
             "Set GOOGLE_API_KEY in Nova settings or .env."
         )
 
+    allow_barge_in = os.getenv("NOVA_BARGE_IN", "1").strip().lower() not in ("0", "false", "no")
+    try:
+        endpoint_delay = max(0.25, min(2.5, int(os.getenv("NOVA_PAUSE_MS", "350")) / 1000.0)) if os.getenv("NOVA_PAUSE_MS") else 0.35
+    except ValueError:
+        endpoint_delay = 0.35
+
     session = AgentSession(
-        allow_interruptions=True,
-        min_interruption_duration=0.25,
-        min_endpointing_delay=0.35,
+        turn_handling={
+            "endpointing": {"min_delay": endpoint_delay},
+            "interruption": {"enabled": allow_barge_in, "min_duration": 0.25},
+        },
         user_away_timeout=None,
     )
+
+    stop_event = asyncio.Event()
+
+    @session.on("close")
+    def _on_session_close(_ev):
+        stop_event.set()
+
+    @ctx.room.on("disconnected")
+    def _on_room_disconnected(*_args):
+        stop_event.set()
 
     @session.on("agent_state_changed")
     def _on_state_changed(ev):
@@ -896,8 +919,10 @@ async def entrypoint(ctx: agents.JobContext):
     print("Nova is LIVE & READY", flush=True)
 
     try:
-        await asyncio.Future()
+        await stop_event.wait()
     except asyncio.CancelledError:
+        pass
+    finally:
         print("Nova stopped", flush=True)
         for task in (agent._notification_task, agent._reminder_task, agent._scheduler_task):
             if task and not task.done():
@@ -906,6 +931,10 @@ async def entrypoint(ctx: agents.JobContext):
                     await task
                 except asyncio.CancelledError:
                     pass
+        try:
+            await session.aclose()
+        except Exception:
+            pass
 
 
 # =========================

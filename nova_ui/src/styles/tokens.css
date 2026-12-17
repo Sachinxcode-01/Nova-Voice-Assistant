@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+:root {
+  --acc: #ff2a1f;
+  --bg: #070203;
+  --panel: rgba(18, 4, 6, 0.42);
+  --line: color-mix(in srgb, var(--acc) 28%, transparent);
+  --text: #ffe8e4;
+  --muted: #c49a95;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  /* Workspace light mode defaults */
+  --color-bg: #f9f9f9;
+  --color-bg-secondary: #f2f2f3;
+  --color-bg-tertiary: #e6e6e8;
+  --color-surface: #ffffff;
+  --color-text: #18181b;
+  --color-text-secondary: #52525b;
+  --color-text-tertiary: #a1a1aa;
+  --color-accent: #0891b2;
+  --color-accent-amber: #f5a524;
+  --color-accent-purple: #b794ff;
+  --color-border: rgba(24, 24, 27, 0.1);
+  --font-display: 'Chakra Petch', 'Space Grotesk', system-ui, sans-serif;
+  --font-hud-mono: 'IBM Plex Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+}
+
+:root[data-workspace-theme="dark"],
+.dark {
+  --color-bg: #0a0a0b;
+  --color-bg-secondary: #121214;
+  --color-bg-tertiary: #1c1c1f;
+  --color-surface: #141416;
+  --color-text: #f4f4f5;
+  --color-text-secondary: #a1a1aa;
+  --color-text-tertiary: #52525b;
+  --color-accent: #22d3ee;
+  --color-accent-amber: #f5a524;
+  --color-accent-purple: #b794ff;
+  --color-border: rgba(255, 255, 255, 0.08);
+}
+
+/* 7 exact Voice HUD accent themes */
+.jv[data-theme="ultron"]  { --acc: #ff2a1f; }
+.jv[data-theme="neon"]    { --acc: #2f9bff; }
+.jv[data-theme="arc"]     { --acc: #3ee6ff; }
+.jv[data-theme="crimson"] { --acc: #ff4d5e; }
+.jv[data-theme="gold"]    { --acc: #ffc247; }
+.jv[data-theme="emerald"] { --acc: #3dffa8; }
+.jv[data-theme="violet"]  { --acc: #b388ff; }
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: #070203;
+  color: #ffe8e4;
+  -webkit-font-smoothing: antialiased;
+}

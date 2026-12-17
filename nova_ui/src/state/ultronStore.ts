@@ -1,0 +1,1228 @@
+import { createMemo, createSignal } from 'solid-js';
+import {
+  Room,
+  RoomEvent,
+  ParticipantKind,
+  type RemoteParticipant,
+  type RemoteTrack,
+  type TrackPublication,
+} from 'livekit-client';
+import { extractOrbFrames } from '../lib/orbFrames';
+import { DEMO_TOUR, resolveOrbState } from '../orb/orbParams';
+import {
+  DEFAULT_SETTINGS,
+  type ApprovalItem,
+  type BountyState,
+  type ChatThread,
+  type EffortLevel,
+  type ModelOption,
+  type OrbState,
+  type Phase,
+  type PilotState,
+  type RoutePath,
+  type SelfTestState,
+  type SystemStats,
+  type ToolFeedItem,
+  type TranscriptMessage,
+  type UltronSettings,
+  type WorkspaceTheme,
+} from '../types/ultron';
+
+const SETTINGS_KEY = 'ultron.nova.settings.v1';
+const CHATS_KEY = 'ultron.nova.chats.v1';
+const WS_THEME_KEY = 'ultron.nova.workspaceTheme.v1';
+
+function loadSavedSettings(): UltronSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<UltronSettings>;
+    const merged: UltronSettings = { ...DEFAULT_SETTINGS, ...parsed };
+    if (!merged.assistantName?.trim()) merged.assistantName = DEFAULT_SETTINGS.assistantName;
+    if (!merged.createdBy?.trim()) merged.createdBy = DEFAULT_SETTINGS.createdBy;
+    if (!merged.ownerName?.trim()) merged.ownerName = DEFAULT_SETTINGS.ownerName;
+    if (!merged.voiceId?.trim()) merged.voiceId = DEFAULT_SETTINGS.voiceId;
+    if (merged.ownerLock && !merged.ownerKey) {
+      merged.ownerKey = generateOwnerKey();
+    }
+    return merged;
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function generateOwnerKey(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // ignore
+  }
+  return `nova-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function loadSavedChats(): ChatThread[] {
+  try {
+    const raw = localStorage.getItem(CHATS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [
+    {
+      id: 'thread-1',
+      title: 'New Chat',
+      updatedAt: Date.now(),
+      messages: [],
+    },
+  ];
+}
+
+function loadWsTheme(): WorkspaceTheme {
+  const v = localStorage.getItem(WS_THEME_KEY);
+  return v === 'light' || v === 'dark' || v === 'system' ? v : 'dark';
+}
+
+export interface BackendConfigInfo {
+  assistantName?: string;
+  creatorName?: string;
+  ownerName?: string;
+  userName?: string;
+  callUser?: string;
+  language?: string;
+  voice?: string;
+  geminiModel?: string;
+  visionProvider?: string;
+  ollamaHost?: string;
+  ollamaModel?: string;
+  screenUi?: string;
+  notifications?: string;
+  replies?: string;
+  wakeWord?: boolean;
+  bargeIn?: boolean;
+  pauseMs?: number;
+  ownerLock?: boolean;
+  voiceprintEnrolled?: boolean;
+}
+
+export interface VoiceprintInfo {
+  enrolled: boolean;
+  sampleCount: number;
+  files: { name: string; bytes: number }[];
+  dir: string;
+  enrolledAt?: string | null;
+  actualName?: string;
+  callUser?: string;
+}
+
+export interface HealthInfo {
+  ok: boolean;
+  hasLiveKit: boolean;
+  url?: string;
+  hasGoogleKey: boolean;
+  hasGroqKey: boolean;
+  agentRunning: boolean | null;
+  agentStatus: string;
+  agentError: string | null;
+  envPath: string;
+  modelName: string;
+  uptimeStart: number;
+  deviceMode: 'pc' | 'phone-linked' | 'phone-standalone';
+  voiceprint?: VoiceprintInfo;
+  config?: BackendConfigInfo;
+}
+
+const DEFAULT_HEALTH: HealthInfo = {
+  ok: false,
+  hasLiveKit: false,
+  hasGoogleKey: false,
+  hasGroqKey: false,
+  agentRunning: null,
+  agentStatus: 'connecting',
+  agentError: null,
+  envPath: '',
+  modelName: 'gemini-2.5-flash',
+  uptimeStart: Date.now(),
+  deviceMode: 'pc',
+};
+
+const VALID_ROUTES: RoutePath[] = [
+  '/',
+  '/ultron',
+  '/dashboard',
+  '/data-sources',
+  '/agents',
+  '/logs',
+  '/settings',
+  '/get-started',
+];
+
+function resolveInitialRoute(): RoutePath {
+  const p = window.location.pathname as RoutePath;
+  return VALID_ROUTES.includes(p) ? p : '/ultron';
+}
+
+// Signals
+const [route, setRouteSignal] = createSignal<RoutePath>(resolveInitialRoute());
+const [settings, setSettingsSignal] = createSignal<UltronSettings>(loadSavedSettings());
+const [workspaceTheme, setWorkspaceThemeSignal] = createSignal<WorkspaceTheme>(loadWsTheme());
+const [phase, setPhase] = createSignal<Phase>('idle');
+const [micOn, setMicOn] = createSignal<boolean>(false);
+const [followUpSec, setFollowUpSec] = createSignal<number>(0);
+const [heardLive, setHeardLive] = createSignal<string>('');
+const [visionOpen, setVisionOpen] = createSignal<boolean>(false);
+const [activityOpen, setActivityOpen] = createSignal<boolean>(false);
+const [settingsOpen, setSettingsOpen] = createSignal<boolean>(false);
+const [tourOpen, setTourOpen] = createSignal<boolean>(!loadSavedSettings().tourDone);
+const [tourStep, setTourStep] = createSignal<number>(1);
+const [supportOpen, setSupportOpen] = createSignal<boolean>(false);
+const [commandPaletteOpen, setCommandPaletteOpen] = createSignal<boolean>(false);
+const [systemModalOpen, setSystemModalOpen] = createSignal<boolean>(false);
+
+const [amp, setAmp] = createSignal<number>(0);
+const [agentBands, setAgentBands] = createSignal<[number, number, number, number]>([0, 0, 0, 0]);
+const [listenLevel, setListenLevel] = createSignal<number>(0);
+const [effort, setEffort] = createSignal<EffortLevel>('normal');
+const [toolsActive, setToolsActive] = createSignal<number>(0);
+const [errorAt, setErrorAt] = createSignal<number>(0);
+const [wakeAt, setWakeAt] = createSignal<number>(0);
+const [successAt, setSuccessAt] = createSignal<number>(0);
+const [demoStateOverride, setDemoStateOverride] = createSignal<OrbState | null>(null);
+const [nowTick, setNowTick] = createSignal<number>(Date.now());
+
+const [transcript, setTranscript] = createSignal<TranscriptMessage[]>([]);
+const [toolFeed, setToolFeed] = createSignal<ToolFeedItem[]>([]);
+const [activeTaskText, setActiveTaskText] = createSignal<string>('');
+const [stats, setStats] = createSignal<SystemStats>({
+  ts: Date.now(),
+  psutil: false,
+  cpu: null,
+  cpu_history: [],
+  ram_pct: null,
+  ram_used: null,
+  ram_total: null,
+  uptime_s: null,
+  gpu: null,
+  health: { overall: 98, brain: 98, voice: 96, tools: 100 },
+  first_word_s: null,
+});
+const [health, setHealth] = createSignal<HealthInfo>(DEFAULT_HEALTH);
+const [selfTest, setSelfTest] = createSignal<SelfTestState>({
+  visible: false,
+  running: false,
+  state: 'idle',
+  section: '',
+  done: 0,
+  total: 0,
+  took_s: 0,
+  finished_at: 0,
+  checks: [],
+});
+const [bounty, setBounty] = createSignal<BountyState>({
+  active: false,
+  target: '',
+  findings: [],
+});
+const [pilot, setPilot] = createSignal<PilotState>({
+  active: false,
+  task: '',
+  step: 0,
+  statusText: 'ready',
+  state: 'ready',
+  elapsed_s: 0,
+});
+const [approvals, setApprovals] = createSignal<ApprovalItem[]>([]);
+
+const [chats, setChats] = createSignal<ChatThread[]>(loadSavedChats());
+const [activeChatId, setActiveChatId] = createSignal<string>(loadSavedChats()[0]?.id ?? 'thread-1');
+const [deepResearch, setDeepResearch] = createSignal<boolean>(false);
+const [selectedModel, setSelectedModel] = createSignal<ModelOption>({
+  id: 'gemini-2.5-flash-native-audio-preview-12-2025',
+  name: 'Gemini 2.5 Flash Native Audio',
+  provider: 'Google',
+  kind: 'cloud',
+  badge: 'Realtime',
+});
+const [availableModels] = createSignal<ModelOption[]>([
+  { id: 'gemini-2.5-flash-native-audio-preview-12-2025', name: 'Gemini 2.5 Flash Native Audio', provider: 'Google', kind: 'cloud', badge: 'Realtime' },
+  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash Vision', provider: 'Google', kind: 'cloud', badge: 'Fast' },
+  { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B (Groq)', provider: 'Groq', kind: 'cloud', badge: 'Code' },
+  { id: 'qwen3.5:2b', name: 'Qwen 3.5 2B (Ollama)', provider: 'Ollama', kind: 'installed', badge: 'Local' },
+  { id: 'llava:latest', name: 'LLaVA Vision (Ollama)', provider: 'Ollama', kind: 'catalogue', badge: 'Local Vision' },
+]);
+
+const [wsConnected, setWsConnected] = createSignal<boolean>(false);
+const [livekitConnected, setLivekitConnected] = createSignal<boolean>(false);
+const [availableVoices, setAvailableVoices] = createSignal<SpeechSynthesisVoice[]>([]);
+const [wrappedStats, setWrappedStats] = createSignal<{ actions: number; days: number }>({
+  actions: 0,
+  days: 1,
+});
+
+// Derived OrbState
+const orbState = createMemo<OrbState>(() => {
+  const demo = demoStateOverride();
+  if (demo) return demo;
+  return resolveOrbState({
+    now: nowTick(),
+    phase: phase(),
+    effort: effort(),
+    toolsActive: toolsActive(),
+    errorAt: errorAt(),
+    wakeAt: wakeAt(),
+    successAt: successAt(),
+  });
+});
+
+// Live WebSocket & Audio objects
+let ws: WebSocket | null = null;
+let wsReconnectTimer: number | null = null;
+let lkRoom: Room | null = null;
+let audioCtx: AudioContext | null = null;
+let micWorklet: AudioWorkletNode | null = null;
+let agentWorklet: AudioWorkletNode | null = null;
+let agentAnalyser: AnalyserNode | null = null;
+let agentFreqBuf: Uint8Array<ArrayBuffer> | null = null;
+let micStream: MediaStream | null = null;
+let workletLoaded = false;
+let localMicLevel = 0;
+let localAgentLevel = 0;
+let initialized = false;
+let activeAgentAudioEl: HTMLAudioElement | null = null;
+let speechRec: { stop?: () => void; abort?: () => void } | null = null;
+let speechDebounceTimer: number | null = null;
+let followUpUntil = 0;
+let followUpTimer: number | null = null;
+
+function getBackendHttpBase(): string {
+  if (window.location.protocol === 'tauri:' || window.location.origin === 'null') {
+    return 'http://127.0.0.1:8787';
+  }
+  if (window.location.port === '5173') return '';
+  return '';
+}
+
+export async function fetchHealth(): Promise<HealthInfo | null> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/health`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<HealthInfo>;
+    setHealth((prev) => ({ ...prev, ...data }));
+    const cfg = data.config;
+    if (cfg) {
+      const cur = settings();
+      const patch: Partial<UltronSettings> = {};
+      if (!cur.actualName && cfg.userName) patch.actualName = cfg.userName;
+      if (cur.callUser === DEFAULT_SETTINGS.callUser && cfg.callUser) patch.callUser = cfg.callUser;
+      if (typeof cfg.voiceprintEnrolled === 'boolean' && cfg.voiceprintEnrolled !== cur.voiceprintEnrolled) {
+        patch.voiceprintEnrolled = cfg.voiceprintEnrolled;
+      }
+      if (Object.keys(patch).length > 0) {
+        setSettingsSignal((prev) => {
+          const next = { ...prev, ...patch };
+          try {
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+      }
+    }
+    return health();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchStats(): Promise<SystemStats | null> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/stats`);
+    if (!res.ok) return null;
+    const s = (await res.json()) as SystemStats;
+    setStats((prev) => {
+      const hist = [...(prev.cpu_history ?? []), ...(s.cpu !== null ? [s.cpu] : [])].slice(-20);
+      return { ...prev, ...s, cpu_history: s.cpu_history ?? hist };
+    });
+    return stats();
+  } catch {
+    return null;
+  }
+}
+
+export function openTourAtStep(step = 1) {
+  setTourStep(step);
+  setTourOpen(true);
+}
+
+function speakBrowserTts(rawText: string) {
+  const s = settings();
+  if (s.ttsEngine !== 'browser' || !('speechSynthesis' in window)) return;
+  const text = rawText.trim();
+  if (!text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = s.lang || 'en-IN';
+    utter.rate = Math.max(0.7, Math.min(1.5, s.speakingSpeed || 1.05));
+    const voices = availableVoices();
+    if (s.voiceId) {
+      const match = voices.find((v) => v.name === s.voiceId);
+      if (match) utter.voice = match;
+    } else if (voices.length > 0) {
+      const langPrefix = (s.lang || 'en').split('-')[0].toLowerCase();
+      const preferred =
+        voices.find((v) => v.lang.toLowerCase() === (s.lang || '').toLowerCase()) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+      if (preferred) utter.voice = preferred;
+    }
+    utter.onstart = () => setPhase('speaking');
+    utter.onend = () => {
+      setAmp(0);
+      setPhase(micOn() ? 'listening' : 'idle');
+    };
+    utter.onerror = () => {
+      setAmp(0);
+      setPhase(micOn() ? 'listening' : 'idle');
+    };
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore speechSynthesis errors
+  }
+}
+
+function stopBrowserSpeechRec() {
+  if (speechDebounceTimer) {
+    window.clearTimeout(speechDebounceTimer);
+    speechDebounceTimer = null;
+  }
+  if (speechRec) {
+    try {
+      speechRec.stop?.();
+    } catch {
+      // ignore
+    }
+    speechRec = null;
+  }
+}
+
+function startBrowserSpeechRec() {
+  stopBrowserSpeechRec();
+  if (!micOn() || livekitConnected() || settings().stt !== 'browser') return;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => any;
+    webkitSpeechRecognition?: new () => any;
+  };
+  const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
+  if (!Rec) return;
+
+  try {
+    const rec = new Rec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = settings().lang || 'en-IN';
+
+    rec.onresult = (event: any) => {
+      let interim = '';
+      let finalChunk = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const txt = String(event.results[i][0]?.transcript || '');
+        if (event.results[i].isFinal) {
+          finalChunk += `${txt} `;
+        } else {
+          interim += txt;
+        }
+      }
+
+      if (interim.trim()) {
+        setHeardLive(interim.trim());
+        if (settings().bargeIn && phase() === 'speaking') {
+          interruptAssistant();
+        }
+      }
+
+      const combinedFinal = finalChunk.trim();
+      if (!combinedFinal) return;
+
+      if (speechDebounceTimer) window.clearTimeout(speechDebounceTimer);
+      const waitMs = Math.max(400, Math.min(3000, settings().pauseMs || 1600));
+      speechDebounceTimer = window.setTimeout(() => {
+        setHeardLive('');
+        let command = combinedFinal;
+        const assistantWord = (settings().assistantName || 'Nova').trim().toLowerCase();
+        const lower = command.toLowerCase();
+        const inFollowUp = Date.now() < followUpUntil;
+
+        if (settings().wakeWord && !inFollowUp) {
+          const wakeRegex = new RegExp(`^(?:hey\\s+|ok\\s+)?${assistantWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[,\\s:;-]*`, 'i');
+          if (!wakeRegex.test(lower) && !lower.includes(assistantWord)) {
+            return;
+          }
+          command = command.replace(wakeRegex, '').trim() || command;
+        }
+
+        setWakeAt(Date.now());
+        followUpUntil = Date.now() + 30_000;
+        setFollowUpSec(30);
+        if (followUpTimer) window.clearInterval(followUpTimer);
+        followUpTimer = window.setInterval(() => {
+          const rem = Math.max(0, Math.ceil((followUpUntil - Date.now()) / 1000));
+          setFollowUpSec(rem);
+          if (rem <= 0 && followUpTimer) {
+            window.clearInterval(followUpTimer);
+            followUpTimer = null;
+          }
+        }, 1000);
+
+        sendCommand(command);
+      }, Math.min(waitMs, 1800));
+    };
+
+    rec.onend = () => {
+      speechRec = null;
+      if (micOn() && !livekitConnected() && settings().stt === 'browser') {
+        window.setTimeout(() => startBrowserSpeechRec(), 250);
+      }
+    };
+
+    rec.onerror = () => {
+      speechRec = null;
+    };
+
+    rec.start();
+    speechRec = rec;
+  } catch {
+    speechRec = null;
+  }
+}
+
+function getWsUrl(): string {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (window.location.protocol === 'tauri:' || window.location.origin === 'null') {
+    return 'ws://127.0.0.1:8787/ws';
+  }
+  if (window.location.port === '5173') {
+    return `${proto}//${window.location.host}/ws`;
+  }
+  return `${proto}//${window.location.host}/ws`;
+}
+
+export function sendWs(type: string, payload: Record<string, unknown> = {}) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    const s = settings();
+    ws.send(
+      JSON.stringify({
+        type,
+        ...(s.ownerLock && s.ownerKey ? { ownerKey: s.ownerKey } : {}),
+        ...payload,
+      }),
+    );
+  }
+}
+
+function connectWebSocket() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  try {
+    ws = new WebSocket(getWsUrl());
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = () => {
+      setWsConnected(true);
+      sendWs('hello', { settings: settings(), route: route() });
+    };
+
+    ws.onclose = () => {
+      setWsConnected(false);
+      if (wsReconnectTimer) window.clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = window.setTimeout(connectWebSocket, 1500);
+    };
+
+    ws.onerror = () => {
+      setWsConnected(false);
+    };
+
+    ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) {
+        const view = new DataView(ev.data);
+        if (view.byteLength >= 5) {
+          const kind = view.getUint8(0);
+          const val = view.getFloat32(1, true);
+          if (kind === 0x01) setListenLevel(Math.max(localMicLevel, val));
+          if (kind === 0x02) setAmp(Math.max(localAgentLevel, val));
+        }
+        return;
+      }
+
+      try {
+        const msg = JSON.parse(String(ev.data)) as Record<string, any>;
+        handleBackendMessage(msg);
+      } catch {
+        // ignore invalid json
+      }
+    };
+  } catch {
+    // ignore
+  }
+}
+
+function handleBackendMessage(msg: Record<string, any>) {
+  switch (msg.type) {
+    case 'stats': {
+      const s = msg.data as SystemStats;
+      setStats((prev) => {
+        const hist = [...(prev.cpu_history ?? []), ...(s.cpu !== null ? [s.cpu] : [])].slice(-20);
+        return { ...prev, ...s, cpu_history: s.cpu_history ?? hist };
+      });
+      break;
+    }
+    case 'health': {
+      setHealth((prev) => ({ ...prev, ...(msg.data as Partial<HealthInfo>) }));
+      break;
+    }
+    case 'agent_state': {
+      const st = msg.state as Phase;
+      if (st) setPhase(st);
+      if (msg.effort) setEffort(msg.effort as EffortLevel);
+      if (typeof msg.followUpSec === 'number') setFollowUpSec(msg.followUpSec);
+      if (typeof msg.heardLive === 'string') setHeardLive(msg.heardLive);
+      break;
+    }
+    case 'wake': {
+      setWakeAt(Date.now());
+      break;
+    }
+    case 'transcript': {
+      const item = msg.item as TranscriptMessage;
+      if (item) pushTranscript(item.who, item.text, item.streaming, item.id);
+      break;
+    }
+    case 'transcript_delta': {
+      const id = String(msg.id || '');
+      const raw = String(msg.delta || '');
+      const clean = extractOrbFrames(raw, (frame) => {
+        if (frame.effort) setEffort(frame.effort);
+        if (frame.tool === 'start') setToolsActive((n) => n + 1);
+        if (frame.tool === 'end') setToolsActive((n) => Math.max(0, n - 1));
+        if (frame.error) setErrorAt(Date.now());
+      });
+      if (clean) {
+        appendTranscriptDelta(id, clean, Boolean(msg.done));
+        if (msg.done && !livekitConnected()) {
+          const item = transcript().find((m) => m.id === id);
+          if (item?.text) speakBrowserTts(item.text);
+        }
+      }
+      break;
+    }
+    case 'tool_event': {
+      const item = msg.item as ToolFeedItem;
+      if (item) {
+        setToolFeed((prev) => {
+          const idx = prev.findIndex((p) => p.id === item.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = item;
+            return next;
+          }
+          return [item, ...prev].slice(0, 120);
+        });
+        if (item.status === 'running') {
+          setToolsActive((n) => n + 1);
+          setActiveTaskText(`${item.name.replace(/_/g, ' ')}…`);
+        } else {
+          setToolsActive((n) => Math.max(0, n - 1));
+          setActiveTaskText('');
+          setSuccessAt(Date.now());
+          setWrappedStats((w) => ({ ...w, actions: w.actions + 1 }));
+        }
+      }
+      break;
+    }
+    case 'self_test': {
+      setSelfTest(msg.data as SelfTestState);
+      break;
+    }
+    case 'bounty': {
+      setBounty(msg.data as BountyState);
+      break;
+    }
+    case 'pilot': {
+      setPilot(msg.data as PilotState);
+      break;
+    }
+    case 'approvals': {
+      setApprovals((msg.items as ApprovalItem[]) || []);
+      break;
+    }
+    case 'wrapped': {
+      if (msg.data) setWrappedStats(msg.data as { actions: number; days: number });
+      break;
+    }
+    case 'open_support': {
+      setSupportOpen(true);
+      break;
+    }
+    case 'navigate': {
+      if (msg.route) navigate(msg.route as RoutePath);
+      break;
+    }
+    case 'tray_toggle': {
+      if (msg.key === 'wakeWord') updateSettings({ wakeWord: Boolean(msg.value) });
+      if (msg.key === 'privateVoice') {
+        updateSettings({ ttsEngine: msg.value ? 'kokoro' : 'ultron' });
+      }
+      if (msg.key === 'pilot') {
+        if (msg.value) startPilot('Interactive desktop control');
+        else stopPilot();
+      }
+      break;
+    }
+    case 'chat_reply': {
+      const threadId = String(msg.threadId || activeChatId());
+      const text = String(msg.text || '');
+      appendChatMessage(threadId, 'assistant', text);
+      if (settings().ttsEngine === 'browser' && !livekitConnected()) {
+        speakBrowserTts(text);
+      }
+      break;
+    }
+    case 'error': {
+      setErrorAt(Date.now());
+      if (msg.message) pushTranscript('system', String(msg.message));
+      break;
+    }
+  }
+}
+
+export function pushTranscript(
+  who: 'user' | 'ultron' | 'system',
+  rawText: string,
+  streaming = false,
+  customId?: string,
+) {
+  const clean = extractOrbFrames(rawText, (frame) => {
+    if (frame.effort) setEffort(frame.effort);
+    if (frame.tool === 'start') setToolsActive((n) => n + 1);
+    if (frame.tool === 'end') setToolsActive((n) => Math.max(0, n - 1));
+    if (frame.error) setErrorAt(Date.now());
+  });
+  const id = customId || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  setTranscript((prev) => {
+    const existing = prev.findIndex((m) => m.id === id);
+    if (existing >= 0) {
+      const next = [...prev];
+      next[existing] = { ...next[existing], text: clean, streaming };
+      return next;
+    }
+    return [...prev.slice(-80), { id, who, text: clean, ts: Date.now(), streaming }];
+  });
+}
+
+function appendTranscriptDelta(id: string, delta: string, done: boolean) {
+  setTranscript((prev) => {
+    const idx = prev.findIndex((m) => m.id === id);
+    if (idx >= 0) {
+      const next = [...prev];
+      next[idx] = { ...next[idx], text: next[idx].text + delta, streaming: !done };
+      return next;
+    }
+    return [...prev.slice(-80), { id, who: 'ultron', text: delta, ts: Date.now(), streaming: !done }];
+  });
+}
+
+async function ensureAudioWorklet(): Promise<AudioContext | null> {
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return null;
+    audioCtx = new Ctx();
+  }
+  if (audioCtx.state === 'suspended') {
+    await audioCtx.resume().catch(() => {});
+  }
+  if (!workletLoaded && audioCtx.audioWorklet) {
+    try {
+      await audioCtx.audioWorklet.addModule('/audio/rms-worklet.js');
+      workletLoaded = true;
+    } catch {
+      workletLoaded = false;
+    }
+  }
+  return audioCtx;
+}
+
+async function attachMicStream(stream: MediaStream) {
+  const ctx = await ensureAudioWorklet();
+  if (!ctx) return;
+  const src = ctx.createMediaStreamSource(stream);
+  if (workletLoaded) {
+    if (micWorklet) micWorklet.disconnect();
+    micWorklet = new AudioWorkletNode(ctx, 'rms-meter');
+    micWorklet.port.onmessage = (ev) => {
+      const rms = Number(ev.data?.rms || 0);
+      const gain = 2.4 + settings().micSensitivity * 0.6;
+      localMicLevel = Math.min(1, rms * gain);
+      setListenLevel(localMicLevel);
+    };
+    src.connect(micWorklet);
+  }
+}
+
+async function attachAgentTrack(track: MediaStreamTrack) {
+  const ctx = await ensureAudioWorklet();
+  if (!ctx) return;
+  const stream = new MediaStream([track]);
+  const audioEl = new Audio();
+  audioEl.srcObject = stream;
+  audioEl.autoplay = true;
+  audioEl.playbackRate = settings().speakingSpeed || 1.05;
+  activeAgentAudioEl = audioEl;
+  audioEl.play().catch(() => {});
+
+  const src = ctx.createMediaStreamSource(stream);
+  if (agentAnalyser) agentAnalyser.disconnect();
+  agentAnalyser = ctx.createAnalyser();
+  agentAnalyser.fftSize = 256;
+  agentAnalyser.smoothingTimeConstant = 0.65;
+  agentFreqBuf = new Uint8Array(agentAnalyser.frequencyBinCount);
+  src.connect(agentAnalyser);
+
+  if (workletLoaded) {
+    if (agentWorklet) agentWorklet.disconnect();
+    agentWorklet = new AudioWorkletNode(ctx, 'rms-meter');
+    agentWorklet.port.onmessage = (ev) => {
+      const rms = Number(ev.data?.rms || 0);
+      localAgentLevel = Math.min(1, rms * 4.0);
+      setAmp(localAgentLevel);
+      if (agentAnalyser && agentFreqBuf) {
+        agentAnalyser.getByteFrequencyData(agentFreqBuf);
+        const avg = (a: number, b: number) => {
+          let s = 0;
+          for (let i = a; i < b; i++) s += agentFreqBuf![i];
+          return Math.min(1, s / ((b - a) * 255) * 1.45);
+        };
+        setAgentBands([avg(1, 6), avg(6, 16), avg(16, 36), avg(36, 72)]);
+      }
+      if (localAgentLevel > 0.04 && phase() !== 'speaking') {
+        setPhase('speaking');
+      }
+    };
+    src.connect(agentWorklet);
+  }
+}
+
+function isAgentParticipant(p: RemoteParticipant): boolean {
+  return p.kind === ParticipantKind.AGENT || Boolean((p as unknown as { isAgent?: boolean }).isAgent);
+}
+
+export async function connectLiveKit(): Promise<boolean> {
+  if (lkRoom && lkRoom.state === 'connected') return true;
+  try {
+    const base = getBackendHttpBase();
+    const identity = `operator-${Math.random().toString(36).slice(2, 6)}`;
+    const res = await fetch(`${base}/token?room=nova-room&identity=${encodeURIComponent(identity)}`);
+    if (!res.ok) return false;
+    const data = (await res.json()) as { token?: string; url?: string; error?: string };
+    if (!data.token || !data.url) return false;
+
+    const room = new Room({ adaptiveStream: true, dynacast: true });
+    lkRoom = room;
+
+    room.on(RoomEvent.ParticipantAttributesChanged, (changed, participant) => {
+      if (participant instanceof Object && 'kind' in participant && isAgentParticipant(participant as RemoteParticipant)) {
+        if ('lk.agent.state' in changed) {
+          const st = changed['lk.agent.state'];
+          if (st === 'listening' || st === 'thinking' || st === 'speaking' || st === 'idle') {
+            setPhase(st);
+            if (st === 'listening' && phase() === 'speaking') setSuccessAt(Date.now());
+          }
+        }
+      }
+    });
+
+    room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _pub: TrackPublication, participant: RemoteParticipant) => {
+      if (track.kind === 'audio' && isAgentParticipant(participant)) {
+        attachAgentTrack(track.mediaStreamTrack);
+      }
+    });
+
+    room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+      const text = segments.map((s) => s.text).join(' ').trim();
+      const isFinal = segments.some((s) => s.final);
+      if (!text) return;
+      const who = participant && !participant.isLocal ? 'ultron' : 'user';
+      if (who === 'user' && !isFinal) {
+        setHeardLive(text);
+      } else {
+        if (who === 'user') setHeardLive('');
+        pushTranscript(who, text, !isFinal, segments[0]?.id);
+      }
+    });
+
+    room.on(RoomEvent.Disconnected, () => {
+      setLivekitConnected(false);
+    });
+
+    await room.connect(data.url, data.token);
+    setLivekitConnected(true);
+    room.remoteParticipants.forEach((p) => {
+      if (isAgentParticipant(p)) {
+        const st = p.attributes?.['lk.agent.state'];
+        if (st === 'listening' || st === 'thinking' || st === 'speaking') setPhase(st);
+        p.audioTrackPublications.forEach((pub) => {
+          if (pub.track) attachAgentTrack(pub.track.mediaStreamTrack);
+        });
+      }
+    });
+    return true;
+  } catch {
+    setLivekitConnected(false);
+    return false;
+  }
+}
+
+export async function toggleMic() {
+  const curPhase = phase();
+  if (curPhase === 'thinking' || curPhase === 'speaking') {
+    interruptAssistant();
+    return;
+  }
+
+  if (micOn()) {
+    setMicOn(false);
+    setPhase('idle');
+    setListenLevel(0);
+    localMicLevel = 0;
+    stopBrowserSpeechRec();
+    if (lkRoom?.localParticipant) {
+      await lkRoom.localParticipant.setMicrophoneEnabled(false).catch(() => {});
+    }
+    if (micStream) {
+      micStream.getTracks().forEach((t) => t.stop());
+      micStream = null;
+    }
+    sendWs('mic_toggle', { enabled: false });
+    return;
+  }
+
+  setMicOn(true);
+  setPhase('listening');
+  setWakeAt(Date.now());
+  sendWs('mic_toggle', { enabled: true });
+
+  const lkOk = await connectLiveKit();
+  if (!lkOk && settings().stt === 'browser') {
+    startBrowserSpeechRec();
+  }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    await attachMicStream(micStream);
+    if (lkOk && lkRoom?.localParticipant) {
+      await lkRoom.localParticipant.setMicrophoneEnabled(true);
+    }
+  } catch (err) {
+    setErrorAt(Date.now());
+    pushTranscript('system', `Microphone access unavailable: ${String(err)}`);
+  }
+}
+
+export function interruptAssistant() {
+  setPhase(micOn() ? 'listening' : 'idle');
+  setAmp(0);
+  localAgentLevel = 0;
+  sendWs('interrupt');
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+}
+
+export async function sendCommand(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  pushTranscript('user', trimmed);
+  setPhase('thinking');
+  sendWs('chat_send', { text: trimmed, settings: settings() });
+
+  if (lkRoom && lkRoom.state === 'connected') {
+    try {
+      const lp = lkRoom.localParticipant as unknown as {
+        sendText?: (t: string, o: { topic: string }) => Promise<void>;
+        publishData?: (d: Uint8Array, o: { reliable: boolean; topic: string }) => Promise<void>;
+      };
+      if (typeof lp.sendText === 'function') {
+        await lp.sendText(trimmed, { topic: 'lk.chat' });
+      } else if (typeof lp.publishData === 'function') {
+        await lp.publishData(new TextEncoder().encode(JSON.stringify({ type: 'chat', text: trimmed })), {
+          reliable: true,
+          topic: 'lk.chat',
+        });
+      }
+    } catch {
+      // fallback handled by WebSocket chat_send
+    }
+  }
+}
+
+export function startPilot(task: string) {
+  const clean = task.trim() || 'Drive desktop UI';
+  setPilot({
+    active: true,
+    task: clean,
+    step: 1,
+    statusText: clean.slice(0, 32),
+    state: 'busy',
+    elapsed_s: 0,
+  });
+  sendWs('pilot_start', { task: clean });
+}
+
+export function stopPilot() {
+  setPilot((p) => ({ ...p, active: false, state: 'halt', statusText: 'halted' }));
+  sendWs('pilot_stop');
+}
+
+export function runSelfTest() {
+  sendWs('self_test_run');
+}
+
+export function decideApproval(id: string, approved: boolean) {
+  setApprovals((prev) => prev.filter((a) => a.id !== id));
+  sendWs('approval_decide', { id, approved });
+}
+
+export function updateSettings(patch: Partial<UltronSettings>) {
+  setSettingsSignal((prev) => {
+    const next = { ...prev, ...patch };
+    if (next.ownerLock && !next.ownerKey) {
+      next.ownerKey = generateOwnerKey();
+    }
+    if (activeAgentAudioEl && typeof patch.speakingSpeed === 'number') {
+      activeAgentAudioEl.playbackRate = next.speakingSpeed || 1.05;
+    }
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    sendWs('set_settings', { settings: next });
+    syncNativeWindow(next);
+    if (micOn() && !livekitConnected()) {
+      if (next.stt === 'browser') startBrowserSpeechRec();
+      else stopBrowserSpeechRec();
+    }
+    return next;
+  });
+}
+
+export function resetSettings() {
+  const next = { ...DEFAULT_SETTINGS, tourDone: settings().tourDone };
+  setSettingsSignal(next);
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  sendWs('set_settings', { settings: next });
+  syncNativeWindow(next);
+}
+
+export function setWorkspaceTheme(theme: WorkspaceTheme) {
+  setWorkspaceThemeSignal(theme);
+  try {
+    localStorage.setItem(WS_THEME_KEY, theme);
+  } catch {
+    // ignore
+  }
+  applyWorkspaceTheme(theme);
+}
+
+export function applyWorkspaceTheme(theme: WorkspaceTheme) {
+  const resolved =
+    theme === 'system'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light'
+      : theme;
+  document.documentElement.setAttribute('data-workspace-theme', resolved);
+  document.documentElement.classList.toggle('dark', resolved === 'dark');
+}
+
+export function navigate(nextRoute: RoutePath) {
+  setRouteSignal(nextRoute);
+  if (window.location.pathname !== nextRoute) {
+    window.history.pushState({}, '', nextRoute);
+  }
+}
+
+export function exitVoiceMode() {
+  if (micOn()) toggleMic();
+  setVisionOpen(false);
+  navigate('/');
+}
+
+export function createChatThread() {
+  const id = `thread-${Date.now()}`;
+  const thread: ChatThread = {
+    id,
+    title: 'New Chat',
+    updatedAt: Date.now(),
+    messages: [],
+  };
+  setChats((prev) => {
+    const next = [thread, ...prev];
+    try { localStorage.setItem(CHATS_KEY, JSON.stringify(next)); } catch {}
+    return next;
+  });
+  setActiveChatId(id);
+}
+
+export function appendChatMessage(threadId: string, role: 'user' | 'assistant', text: string) {
+  setChats((prev) => {
+    const next = prev.map((t) => {
+      if (t.id !== threadId) return t;
+      const title = t.messages.length === 0 && role === 'user' ? text.slice(0, 36) : t.title;
+      return {
+        ...t,
+        title,
+        updatedAt: Date.now(),
+        messages: [...t.messages, { id: `m-${Date.now()}`, role, text, ts: Date.now() }],
+      };
+    });
+    try { localStorage.setItem(CHATS_KEY, JSON.stringify(next)); } catch {}
+    return next;
+  });
+}
+
+async function syncNativeWindow(s: UltronSettings) {
+  try {
+    const w = window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> } };
+    if (w.__TAURI_INTERNALS__?.invoke) {
+      await w.__TAURI_INTERNALS__.invoke('sync_ui_state', {
+        theme: s.theme,
+        wakeWord: s.wakeWord,
+        pilotActive: pilot().active,
+        phase: phase(),
+      });
+    }
+  } catch {
+    // running in browser/WebView bridge mode
+  }
+}
+
+export function initUltronApp() {
+  if (initialized) return;
+  initialized = true;
+
+  applyWorkspaceTheme(workspaceTheme());
+  connectWebSocket();
+  fetchHealth();
+
+  // Periodic clock / priority expiration tick
+  window.setInterval(() => setNowTick(Date.now()), 250);
+
+  // Sync SpeechSynthesis voices
+  if ('speechSynthesis' in window) {
+    const loadVoices = () => {
+      const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en') || v.lang.startsWith('hi'));
+      setAvailableVoices(voices);
+    };
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  // ?orbdemo mode cycling through all 10 states
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('orbdemo')) {
+    let idx = 0;
+    const advance = () => {
+      const step = DEMO_TOUR[idx % DEMO_TOUR.length];
+      setDemoStateOverride(step.state);
+      idx++;
+      window.setTimeout(advance, step.durationMs);
+    };
+    advance();
+  }
+
+  // ?autoconnect=1 auto-joins LiveKit room
+  if (params.get('autoconnect') === '1') {
+    connectLiveKit();
+  }
+
+  // Browser history back/forward
+  window.addEventListener('popstate', () => {
+    const p = window.location.pathname;
+    setRouteSignal((p === '/' ? '/' : p) as RoutePath);
+  });
+}
+
+export const ultronStore = {
+  route,
+  navigate,
+  exitVoiceMode,
+  settings,
+  updateSettings,
+  resetSettings,
+  workspaceTheme,
+  setWorkspaceTheme,
+  phase,
+  setPhase,
+  micOn,
+  toggleMic,
+  interruptAssistant,
+  followUpSec,
+  heardLive,
+  visionOpen,
+  setVisionOpen,
+  activityOpen,
+  setActivityOpen,
+  settingsOpen,
+  setSettingsOpen,
+  tourOpen,
+  setTourOpen,
+  tourStep,
+  setTourStep,
+  openTourAtStep,
+  supportOpen,
+  setSupportOpen,
+  commandPaletteOpen,
+  setCommandPaletteOpen,
+  systemModalOpen,
+  setSystemModalOpen,
+  amp,
+  agentBands,
+  listenLevel,
+  orbState,
+  transcript,
+  pushTranscript,
+  toolFeed,
+  activeTaskText,
+  stats,
+  health,
+  selfTest,
+  runSelfTest,
+  bounty,
+  pilot,
+  startPilot,
+  stopPilot,
+  approvals,
+  decideApproval,
+  chats,
+  activeChatId,
+  setActiveChatId,
+  createChatThread,
+  appendChatMessage,
+  deepResearch,
+  setDeepResearch,
+  selectedModel,
+  setSelectedModel,
+  availableModels,
+  wsConnected,
+  livekitConnected,
+  availableVoices,
+  wrappedStats,
+  sendCommand,
+  sendWs,
+  connectLiveKit,
+  fetchHealth,
+  fetchStats,
+  getBackendHttpBase,
+};

@@ -48,6 +48,19 @@ if errorlevel 1 ( echo [ERROR] dependency install failed. & popd & exit /b 1 )
 python -m pip install pyinstaller
 if errorlevel 1 ( echo [ERROR] pyinstaller install failed. & popd & exit /b 1 )
 
+REM --- build frontend (if npm is available) -----------------------------------
+if exist "%NOVA_UI%package.json" (
+    where npm >nul 2>nul
+    if not errorlevel 1 (
+        echo Building SolidJS UI in nova_ui\dist ...
+        pushd "%NOVA_UI%"
+        if not exist "node_modules" call npm ci
+        call npm run build
+        if errorlevel 1 ( popd & popd & exit /b 1 )
+        popd
+    )
+)
+
 REM --- clean any previous (possibly broken) build so nothing stale ships -----
 if exist "%ROOT%\dist\NovaAssistant" (
     echo Removing previous build at %ROOT%\dist\NovaAssistant ...

@@ -651,7 +651,7 @@ async def move_item(
     item_name: str,
     destination: str,
     source_path: Optional[str] = None,
-    copy: bool = False,
+    copy_mode: bool = False,
 ) -> str:
     """
     Move (or copy) a file or folder to a destination directory.
@@ -661,7 +661,7 @@ async def move_item(
         item_name (str):        Name of the file/folder to move.
         destination (str):      Destination directory path.
         source_path (str|None): Source directory. Defaults to active Explorer path.
-        copy (bool):            If True, copies instead of moving.
+        copy_mode (bool):       If True, copies instead of moving.
 
     Returns:
         str: Status with source → destination details.
@@ -685,9 +685,9 @@ async def move_item(
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         dst = dst_dir / f"{src.stem}_{ts}{src.suffix}"
 
-    action = "Copied" if copy else "Moved"
+    action = "Copied" if copy_mode else "Moved"
     try:
-        if copy:
+        if copy_mode:
             if src.is_dir():
                 shutil.copytree(str(src), str(dst))
             else:
@@ -695,7 +695,7 @@ async def move_item(
         else:
             shutil.move(str(src), str(dst))
     except PermissionError:
-        return f"❌ Permission denied while {'copying' if copy else 'moving'} '{item_name}'"
+        return f"❌ Permission denied while {'copying' if copy_mode else 'moving'} '{item_name}'"
     except Exception as e:
         return f"❌ Operation failed: {e}"
 

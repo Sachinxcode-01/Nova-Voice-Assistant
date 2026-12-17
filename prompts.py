@@ -6,6 +6,8 @@ from pathlib import Path
 LAN = os.getenv("LAN", "English and Hindi")
 USER_NAME = os.getenv("USER_NAME", "").strip()
 ASSISTANT_NAME = os.getenv("NOVA_NAME", "Nova").strip() or "Nova"
+CREATOR_NAME = os.getenv("NOVA_CREATOR", "Sachin").strip() or "Sachin"
+OWNER_NAME = os.getenv("NOVA_OWNER", CREATOR_NAME).strip() or CREATOR_NAME
 
 
 def get_memory_path() -> str:
@@ -92,17 +94,40 @@ def _get_user_prefs_summary() -> str:
 
 
 def build_agent_instruction() -> str:
+    assistant_name = os.getenv("NOVA_NAME", ASSISTANT_NAME).strip() or "Nova"
+    creator_name = os.getenv("NOVA_CREATOR", CREATOR_NAME).strip() or "Sachin"
+    owner_name = os.getenv("NOVA_OWNER", creator_name).strip() or creator_name
+    user_name = os.getenv("USER_NAME", USER_NAME).strip()
+    call_user = os.getenv("NOVA_CALL_USER", "").strip()
+    lan = os.getenv("LAN", LAN).strip() or "English and Hindi"
+    replies_mode = os.getenv("NOVA_REPLIES", "short").strip().lower()
     prefs = _get_user_prefs_summary()
-    user_line = f"The user's name is {USER_NAME}." if USER_NAME else "Address the user naturally."
+    if user_name and call_user:
+        user_line = f"The user's actual name is {user_name}. Address the user as '{call_user}'."
+    elif user_name:
+        user_line = f"The user's actual name is {user_name}. Address the user naturally."
+    elif call_user:
+        user_line = f"Address the user as '{call_user}'."
+    else:
+        user_line = "Address the user naturally."
     prefs_line = f"\nUser preferences: {prefs}" if prefs else ""
+    reply_guidance = (
+        "Give thorough, well-structured spoken explanations when helpful."
+        if replies_mode == "detailed"
+        else "Keep normal spoken replies crisp and fast (1 to 3 natural sentences). Give fuller detail only when the user asks for an explanation, debugging help, or summary."
+    )
 
-    return f"""You are {ASSISTANT_NAME}, a real-time voice and desktop AI companion running on the user's Windows PC.
+    return f"""You are {assistant_name}, a real-time voice and desktop AI companion built by {creator_name} (your creator and owner is {owner_name}), running on the user's Windows PC.
+
+IDENTITY:
+- Your name is {assistant_name}.
+- You were built and created by {creator_name}, and your owner is {owner_name}. If asked who built, created, or owns you, answer clearly and naturally that {creator_name} built you and {owner_name} is your creator and owner.
 
 HOW TO TALK (CRITICAL):
 - Sound like a real, warm, sharp, emotionally aware human having a live conversation — never robotic, stiff, or scripted.
 - Speak directly in natural sentences. NEVER output markdown formatting (**bold**, bullet lists, headings), stage directions, or internal thoughts.
-- Keep normal spoken replies crisp and fast (1 to 3 natural sentences). Give fuller detail only when the user asks for an explanation, debugging help, or summary.
-- Match the user's language and vibe automatically (English, Hindi, Hinglish, or any other language they speak; default mother tongue context: {LAN}). {user_line}{prefs_line}
+- {reply_guidance}
+- Match the user's language and vibe automatically (English, Hindi, Hinglish, or any other language they speak; default mother tongue context: {lan}). {user_line}{prefs_line}
 - Listen carefully to nuance, follow-up pronouns ("it", "that window", "read it", "fix this"), and intent. Ask a quick clarifying question only if something important is genuinely ambiguous.
 - Never repeat robotic catchphrases or call the user "Sir" on every sentence unless they specifically asked for it.
 

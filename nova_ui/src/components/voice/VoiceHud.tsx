@@ -1,0 +1,902 @@
+import {
+  Crosshair,
+  Eye,
+  History,
+  Mic,
+  MicOff,
+  Send,
+  Settings2,
+  Square,
+  X,
+} from 'lucide-solid';
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+} from 'solid-js';
+import { getThemeHex } from '../../lib/theme';
+import { ClassicOrb } from '../../orb/ClassicOrb';
+import { NeuralOrbRenderer } from '../../orb/NeuralOrb';
+import { SentinelHumanoidRenderer } from '../../orb/SentinelHumanoid';
+import { ultronStore } from '../../state/ultronStore';
+import { ActivityDrawer } from './ActivityDrawer';
+import { SettingsDrawer } from './SettingsDrawer';
+import { SupportModal } from './SupportModal';
+import { UltronTour } from './UltronTour';
+import { VisionMode } from './VisionMode';
+
+function formatClock(d: Date): { hm: string; date: string } {
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  return {
+    hm: `${hh}:${mm}`,
+    date: `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}`,
+  };
+}
+
+function formatUptime(sec: number | null | undefined, wsConnected: boolean): string {
+  if (!wsConnected && sec == null) return 'connecting…';
+  if (sec == null) return '0s';
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  if (m < 60) return `${m}m ${s}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
+
+function formatAgo(ts: number, now: number): string {
+  const s = Math.max(0, Math.floor((now - ts) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  return `${Math.floor(m / 60)}h ago`;
+}
+
+function formatGb(bytes: number | null | undefined): string {
+  if (!bytes) return '0.0';
+  return (bytes / (1024 ** 3)).toFixed(1);
+}
+
+export function VoiceHud() {
+  const [clockNow, setClockNow] = createSignal(new Date());
+  const [splashDone, setSplashDone] = createSignal(false);
+  const [inputVal, setInputVal] = createSignal('');
+  const [foldTranscript, setFoldTranscript] = createSignal(false);
+  const [foldSystem, setFoldSystem] = createSignal(false);
+  const [foldNow, setFoldNow] = createSignal(false);
+  const [foldTest, setFoldTest] = createSignal(false);
+  const [foldHunt, setFoldHunt] = createSignal(false);
+
+  let orbCanvasRef: HTMLCanvasElement | undefined;
+  let humanoidCanvasRef: HTMLCanvasElement | undefined;
+  let logScrollRef: HTMLDivElement | undefined;
+  let neuralRenderer: NeuralOrbRenderer | null = null;
+  let classicRenderer: ClassicOrb | null = null;
+  let humanoidRenderer: SentinelHumanoidRenderer | null = null;
+
+  onMount(() => {
+    const tClock = window.setInterval(() => setClockNow(new Date()), 1000);
+    const tSplash = window.setTimeout(() => setSplashDone(true), 2700);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeTag = document.activeElement?.tagName;
+      const inInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (e.key === 'Escape') {
+        if (ultronStore.visionOpen()) {
+          ultronStore.setVisionOpen(false);
+          return;
+        }
+        if (ultronStore.settingsOpen()) {
+          ultronStore.setSettingsOpen(false);
+          return;
+        }
+        if (ultronStore.activityOpen()) {
+          ultronStore.setActivityOpen(false);
+          return;
+        }
+        if (ultronStore.supportOpen()) {
+          ultronStore.setSupportOpen(false);
+          return;
+        }
+        if (ultronStore.tourOpen()) {
+          ultronStore.setTourOpen(false);
+          return;
+        }
+        ultronStore.exitVoiceMode();
+        return;
+      }
+
+      if (e.code === 'Space' && !inInput && !ultronStore.tourOpen() && !ultronStore.supportOpen()) {
+        e.preventDefault();
+        ultronStore.toggleMic();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    onCleanup(() => {
+      window.clearInterval(tClock);
+      window.clearTimeout(tSplash);
+      window.removeEventListener('keydown', onKeyDown);
+      neuralRenderer?.dispose();
+      classicRenderer?.dispose();
+      humanoidRenderer?.dispose();
+    });
+  });
+
+  // Mount/switch Orb vs Classic vs Humanoid renderers reactively
+  createEffect(() => {
+    const look = ultronStore.settings().look;
+    const core = ultronStore.settings().core;
+    const hex = getThemeHex(ultronStore.settings().theme);
+
+    if (look === 'humanoid') {
+      document.title = 'Nova · Sentinel Mode';
+      neuralRenderer?.dispose();
+      neuralRenderer = null;
+      classicRenderer?.dispose();
+      classicRenderer = null;
+      if (humanoidCanvasRef && !humanoidRenderer) {
+        humanoidRenderer = new SentinelHumanoidRenderer(humanoidCanvasRef);
+      }
+      humanoidRenderer?.setAccentHex(hex);
+    } else {
+      document.title = 'N·O·V·A — Nova Voice Assistant';
+      humanoidRenderer?.dispose();
+      humanoidRenderer = null;
+      if (!orbCanvasRef) return;
+
+      if (core === 'neural') {
+        classicRenderer?.dispose();
+        classicRenderer = null;
+        if (!neuralRenderer) {
+          neuralRenderer = new NeuralOrbRenderer(orbCanvasRef);
+        }
+        neuralRenderer.setAccentHex(hex);
+      } else {
+        neuralRenderer?.dispose();
+        neuralRenderer = null;
+        if (!classicRenderer) {
+          classicRenderer = new ClassicOrb(orbCanvasRef, true);
+        }
+        classicRenderer.setAccentHex(hex);
+      }
+    }
+  });
+
+  // Push live orb state & audio levels at 60fps reactivity
+  createEffect(() => {
+    const st = ultronStore.orbState();
+    const ph = ultronStore.phase();
+    const amp = ultronStore.amp();
+    const listen = ultronStore.listenLevel();
+    const bands = ultronStore.agentBands();
+    neuralRenderer?.setState(st);
+    neuralRenderer?.setAudio(amp, listen);
+    classicRenderer?.setState(st);
+    classicRenderer?.setAudio(amp, listen);
+    humanoidRenderer?.setPhase(ph);
+    humanoidRenderer?.setAudio(amp, listen);
+    humanoidRenderer?.setAudioBands(bands);
+  });
+
+  // Auto-scroll transcript
+  createEffect(() => {
+    ultronStore.transcript();
+    if (logScrollRef) {
+      logScrollRef.scrollTop = logScrollRef.scrollHeight;
+    }
+  });
+
+  const clock = createMemo(() => formatClock(clockNow()));
+
+  const assistantName = createMemo(() => (ultronStore.settings().assistantName || 'Nova').trim() || 'Nova');
+  const spacedBrand = createMemo(() => assistantName().toUpperCase().split('').join('·'));
+  const creatorName = createMemo(() => (ultronStore.settings().createdBy || 'Sachin').trim() || 'Sachin');
+  const ownerName = createMemo(() => (ultronStore.settings().ownerName || creatorName()).trim() || 'Sachin');
+
+  const subtitleText = createMemo(() => {
+    const dm = ultronStore.health().deviceMode;
+    if (dm === 'phone-linked') return `Phone · linked to PC · Built by ${creatorName()}`;
+    if (dm === 'phone-standalone') return `Phone · standalone · Built by ${creatorName()}`;
+    return `${assistantName()} Voice Assistant · Built by ${creatorName()}`;
+  });
+
+  const statusText = createMemo(() => {
+    const ph = ultronStore.phase();
+    const wake = ultronStore.settings().wakeWord;
+    const fup = ultronStore.followUpSec();
+    if (ph === 'listening') {
+      if (fup > 0) return `Listening · follow-up ${fup}s`;
+      if (wake && !ultronStore.micOn()) return 'Listening (Wake Word)';
+      if (wake && ultronStore.micOn()) return `Listening for “${assistantName()}”`;
+      return 'Listening';
+    }
+    if (ph === 'thinking') {
+      return ultronStore.orbState() === 'tool' ? 'Processing' : 'Thinking';
+    }
+    if (ph === 'speaking') return 'Speaking';
+    return wake ? 'Standby' : 'Standby · Wake word off';
+  });
+
+  const lastNonSystemSummary = createMemo(() => {
+    const msgs = ultronStore.transcript().filter((m) => m.who !== 'system');
+    const last = msgs[msgs.length - 1];
+    return last ? last.text : 'No messages yet';
+  });
+
+  const cpuSparkPoints = createMemo(() => {
+    const hist = ultronStore.stats().cpu_history ?? [];
+    if (hist.length === 0) return '0,9 39,9';
+    const step = 39 / Math.max(1, hist.length - 1);
+    return hist
+      .map((v, i) => `${(i * step).toFixed(1)},${(9 - (Math.min(100, Math.max(0, v)) / 100) * 8).toFixed(1)}`)
+      .join(' ');
+  });
+
+  const healthScores = createMemo(() => ultronStore.stats().health ?? { overall: 98, brain: 98, voice: 96, tools: 100 });
+  const ringCircumference = 2 * Math.PI * 25;
+
+  const modelLabel = createMemo(() => {
+    const s = ultronStore.settings();
+    const h = ultronStore.health();
+    if (s.brain === 'local') return 'Local only';
+    if (h.modelName) return h.modelName.replace(/-native-audio.*/, '');
+    return 'Cloud · auto-fallback';
+  });
+
+  const earsLabel = createMemo(() => {
+    const s = ultronStore.settings();
+    return s.stt === 'whisper' ? 'Whisper · local' : `Browser · ${s.lang}`;
+  });
+
+  const voiceLabel = createMemo(() => {
+    const s = ultronStore.settings();
+    if (s.ttsEngine === 'ultron') return `${assistantName()} · ${s.voiceId || 'Charon'}`;
+    if (s.ttsEngine === 'kokoro') return `Kokoro · ${s.voiceId}`;
+    return s.voiceId || 'Auto (browser voice)';
+  });
+
+  const selfTestVisible = createMemo(() => {
+    const st = ultronStore.selfTest();
+    if (st.running || st.visible) return true;
+    return st.finished_at > 0 && Date.now() - st.finished_at < 3600_000;
+  });
+
+  const handleSubmit = (e: Event) => {
+    e.preventDefault();
+    const v = inputVal().trim();
+    if (!v) return;
+    setInputVal('');
+    ultronStore.sendCommand(v);
+  };
+
+  const togglePilot = () => {
+    if (ultronStore.pilot().active) {
+      ultronStore.stopPilot();
+    } else {
+      const task = inputVal().trim() || 'Desktop control';
+      ultronStore.startPilot(task);
+    }
+  };
+
+  const isBusy = () => ultronStore.phase() === 'thinking' || ultronStore.phase() === 'speaking';
+
+  return (
+    <div
+      class="jv"
+      classList={{ 'jv-humanoid': ultronStore.settings().look === 'humanoid' }}
+      data-theme={ultronStore.settings().theme}
+    >
+      <div class="jv-grid" />
+
+      {/* Humanoid fullscreen Three.js canvas */}
+      <Show when={ultronStore.settings().look === 'humanoid'}>
+        <canvas id="stage" ref={humanoidCanvasRef} class="jv-humanoid-canvas" />
+      </Show>
+
+      {/* Startup Splash Overlay */}
+      <Show when={!splashDone()}>
+        <div class="jv-splash" aria-hidden="true">
+          <div class="jv-splash-title">{spacedBrand()}</div>
+          <div class="jv-splash-sub">{`${assistantName()} Voice Assistant · Built by ${creatorName()}`}</div>
+          <div class="jv-splash-link">{`Creator & Owner · ${ownerName()}`}</div>
+        </div>
+      </Show>
+
+      {/* Top Header Bar */}
+      <header class="jv-top">
+        <div class="jv-brand">
+          <div class="jv-title">{spacedBrand()}</div>
+          <div class="jv-sub">{subtitleText()}</div>
+        </div>
+
+        <div class="jv-top-right">
+          <div class="jv-clock">
+            <span class="jv-clock-time">{clock().hm}</span>
+            <span class="jv-clock-date">{clock().date}</span>
+          </div>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.visionOpen() }}
+            aria-label={ultronStore.visionOpen() ? 'Exit vision mode' : 'Vision mode'}
+            title={`Vision mode: show ${assistantName()} anything through your webcam`}
+            onClick={() => ultronStore.setVisionOpen(!ultronStore.visionOpen())}
+          >
+            <Eye size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.activityOpen() }}
+            aria-label="Activity log"
+            title={`Everything ${assistantName()} did`}
+            onClick={() => ultronStore.setActivityOpen(true)}
+          >
+            <History size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.settingsOpen() }}
+            aria-label="Settings"
+            onClick={() => ultronStore.setSettingsOpen(true)}
+          >
+            <Settings2 size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            aria-label="Exit voice mode (Esc)"
+            onClick={() => ultronStore.exitVoiceMode()}
+          >
+            <X size={18} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Stage */}
+      <main class="jv-stage">
+        {/* Left Panel — Transcript */}
+        <section class="jv-panel jv-log" classList={{ folded: foldTranscript() }}>
+          <button type="button" class="jv-fold" onClick={() => setFoldTranscript((v) => !v)}>
+            <span class="jv-fold-title">Transcript</span>
+            <Show when={foldTranscript()}>
+              <span class="jv-sum">{lastNonSystemSummary()}</span>
+            </Show>
+          </button>
+          <div class="jv-fold-body">
+            <div class="jv-fold-inner">
+              <div class="jv-fold-content">
+                <div class="jv-log-scroll" ref={logScrollRef}>
+                  <Show
+                    when={ultronStore.transcript().length > 0}
+                    fallback={
+                      <div class="jv-empty-hint">
+                        Press Space or tap the core, then speak. You can also type below.
+                      </div>
+                    }
+                  >
+                    <For each={ultronStore.transcript()}>
+                      {(msg) => (
+                        <div>
+                          <div class={`jv-msg-who ${msg.who}`}>
+                            {msg.who === 'user' ? 'You' : msg.who === 'ultron' ? assistantName() : 'System'}
+                          </div>
+                          <div class="jv-msg-body">
+                            <Show
+                              when={msg.streaming && !msg.text}
+                              fallback={msg.text}
+                            >
+                              <span class="jv-dots">
+                                <span>·</span>
+                                <span>·</span>
+                                <span>·</span>
+                              </span>
+                            </Show>
+                          </div>
+                        </div>
+                      )}
+                    </For>
+                  </Show>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Center Stage — Concentric Rings, Core Orb & Mode Controls */}
+        <div class="jv-core-wrap">
+          <button
+            type="button"
+            class="jv-core"
+            classList={{
+              active: ultronStore.phase() !== 'idle',
+              thinking: ultronStore.phase() === 'thinking',
+            }}
+            aria-label="Toggle microphone or interrupt"
+            onClick={() => ultronStore.toggleMic()}
+          >
+            <svg class="jv-rings" viewBox="0 0 400 400" aria-hidden="true">
+              <circle class="r1" cx="200" cy="200" r="192" stroke-width="9" stroke-dasharray="1.4 5.3" opacity="0.55" />
+              <circle class="r1" cx="200" cy="200" r="192" stroke-width="16" stroke-dasharray="2.5 98" />
+              <circle class="r2" cx="200" cy="200" r="172" stroke-width="2.5" stroke-dasharray="290 70" />
+              <circle class="r3" cx="200" cy="200" r="156" stroke-width="7" stroke-dasharray="38 13" opacity="0.3" />
+              <circle class="r4" cx="200" cy="200" r="140" stroke-width="1.5" stroke-dasharray="210 230" />
+              <circle class="r5" cx="200" cy="200" r="124" stroke-width="3" stroke-dasharray="60 120" opacity="0.8" />
+              <circle cx="200" cy="200" r="112" stroke-width="1" opacity="0.5" />
+              <circle class="jv-spin" cx="200" cy="200" r="132" stroke-width="4" stroke-dasharray="90 740" />
+            </svg>
+            <canvas ref={orbCanvasRef} class="jv-core-canvas" />
+          </button>
+
+          <div class="jv-status">
+            <span class="jv-status-dot" />
+            <span>{statusText()}</span>
+          </div>
+
+          <div class="jv-mode-pills">
+            <button
+              type="button"
+              class="jv-pill-btn"
+              classList={{ on: ultronStore.visionOpen() }}
+              onClick={() => ultronStore.setVisionOpen(!ultronStore.visionOpen())}
+            >
+              <Eye size={14} />
+              <span>{ultronStore.visionOpen() ? 'Exit vision' : 'Vision mode'}</span>
+            </button>
+
+            <button
+              type="button"
+              class="jv-pill-btn jv-pilot-desktop-only"
+              classList={{ on: ultronStore.pilot().active }}
+              title={`Pilot mode: tell ${assistantName()} what to do and it drives your mouse and keyboard. Esc twice stops it.`}
+              onClick={togglePilot}
+            >
+              <Crosshair size={14} />
+              <span>
+                {ultronStore.pilot().active
+                  ? `Pilot · ${ultronStore.pilot().task.slice(0, 28)}`
+                  : 'Pilot mode'}
+              </span>
+            </button>
+          </div>
+
+          <div class="jv-live" aria-live="polite">
+            <Show when={ultronStore.heardLive()}>
+              {`“${ultronStore.heardLive()}”`}
+            </Show>
+          </div>
+        </div>
+
+        {/* Right Panel Stack */}
+        <aside class="jv-right">
+          {/* Card 1 — System */}
+          <section class="jv-panel jv-sys" classList={{ folded: foldSystem() }}>
+            <button type="button" class="jv-fold" onClick={() => setFoldSystem((v) => !v)}>
+              <span class="jv-fold-title">System</span>
+              <Show when={foldSystem()}>
+                <div class="jv-sum jv-mini-bars">
+                  <div class="jv-mini-bar">
+                    <span>CPU</span>
+                    <div class="jv-mini-track">
+                      <div
+                        class="jv-mini-fill"
+                        classList={{ 'jv-hot': (ultronStore.stats().cpu ?? 0) > 85 }}
+                        style={{ width: `${Math.min(100, ultronStore.stats().cpu ?? 0)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div class="jv-mini-bar">
+                    <span>RAM</span>
+                    <div class="jv-mini-track">
+                      <div
+                        class="jv-mini-fill"
+                        classList={{ 'jv-hot': (ultronStore.stats().ram_pct ?? 0) > 85 }}
+                        style={{ width: `${Math.min(100, ultronStore.stats().ram_pct ?? 0)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <Show when={ultronStore.stats().gpu}>
+                    <div class="jv-mini-bar">
+                      <span>GPU</span>
+                      <div class="jv-mini-track">
+                        <div
+                          class="jv-mini-fill"
+                          classList={{ 'jv-hot': (ultronStore.stats().gpu?.util ?? 0) > 85 }}
+                          style={{ width: `${Math.min(100, ultronStore.stats().gpu?.util ?? 0)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
+            </button>
+
+            <div class="jv-fold-body">
+              <div class="jv-fold-inner">
+                <div class="jv-fold-content">
+                  <div class="jv-meters">
+                    <div classList={{ 'jv-hot': (ultronStore.stats().cpu ?? 0) > 85 }}>
+                      <div class="jv-meter-head">
+                        <span>CPU</span>
+                        <span class="jv-meter-val">
+                          <svg class="jv-spark" viewBox="0 0 39 10" aria-hidden="true">
+                            <polyline
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.3"
+                              points={cpuSparkPoints()}
+                            />
+                          </svg>
+                          <strong>{ultronStore.stats().cpu != null ? `${Math.round(ultronStore.stats().cpu!)}%` : '—'}</strong>
+                        </span>
+                      </div>
+                      <div class="jv-meter-track">
+                        <div
+                          class="jv-meter-fill"
+                          style={{ width: `${Math.min(100, ultronStore.stats().cpu ?? 0)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div classList={{ 'jv-hot': (ultronStore.stats().ram_pct ?? 0) > 85 }}>
+                      <div class="jv-meter-head">
+                        <span>RAM</span>
+                        <strong class="jv-meter-val">
+                          {ultronStore.stats().ram_total
+                            ? `${formatGb(ultronStore.stats().ram_used)} / ${formatGb(ultronStore.stats().ram_total)} GB`
+                            : '—'}
+                        </strong>
+                      </div>
+                      <div class="jv-meter-track">
+                        <div
+                          class="jv-meter-fill"
+                          style={{ width: `${Math.min(100, ultronStore.stats().ram_pct ?? 0)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <Show when={ultronStore.stats().gpu}>
+                      {(gpu) => (
+                        <>
+                          <div classList={{ 'jv-hot': (gpu().util ?? 0) > 85 }}>
+                            <div class="jv-meter-head">
+                              <span>GPU</span>
+                              <strong class="jv-meter-val">
+                                {gpu().util != null ? `${Math.round(gpu().util!)}%` : '—'}
+                              </strong>
+                            </div>
+                            <div class="jv-meter-track">
+                              <div
+                                class="jv-meter-fill"
+                                style={{ width: `${Math.min(100, gpu().util ?? 0)}%` }}
+                              />
+                            </div>
+                          </div>
+                          <Show when={gpu().mem_total}>
+                            <div
+                              classList={{
+                                'jv-hot': ((gpu().mem_used ?? 0) / Math.max(1, gpu().mem_total ?? 1)) * 100 > 85,
+                              }}
+                            >
+                              <div class="jv-meter-head">
+                                <span>VRAM</span>
+                                <strong class="jv-meter-val">
+                                  {`${((gpu().mem_used ?? 0) / 1024).toFixed(1)} / ${((gpu().mem_total ?? 0) / 1024).toFixed(1)} GB`}
+                                </strong>
+                              </div>
+                              <div class="jv-meter-track">
+                                <div
+                                  class="jv-meter-fill"
+                                  style={{
+                                    width: `${Math.min(100, ((gpu().mem_used ?? 0) / Math.max(1, gpu().mem_total ?? 1)) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </Show>
+                        </>
+                      )}
+                    </Show>
+                  </div>
+
+                  {/* Health Check */}
+                  <div class="jv-health">
+                    <div class="jv-ring-wrap">
+                      <svg width="64" height="64" viewBox="0 0 64 64">
+                        <circle
+                          cx="32"
+                          cy="32"
+                          r="25"
+                          fill="none"
+                          stroke="rgba(255,255,255,0.1)"
+                          stroke-width="5"
+                        />
+                        <circle
+                          cx="32"
+                          cy="32"
+                          r="25"
+                          fill="none"
+                          stroke={healthScores().overall < 60 ? '#ffcf6b' : 'var(--acc)'}
+                          stroke-width="5"
+                          stroke-linecap="round"
+                          stroke-dasharray={`${ringCircumference}`}
+                          stroke-dashoffset={`${ringCircumference * (1 - healthScores().overall / 100)}`}
+                          transform="rotate(-90 32 32)"
+                        />
+                      </svg>
+                      <div class="jv-ring-center">
+                        <span class="jv-ring-pct">{healthScores().overall}%</span>
+                        <span class="jv-ring-lbl">health</span>
+                      </div>
+                    </div>
+
+                    <div class="jv-health-sub">
+                      <For
+                        each={[
+                          { label: 'Brain', val: healthScores().brain },
+                          { label: 'Voice', val: healthScores().voice },
+                          { label: 'Tools', val: healthScores().tools },
+                        ]}
+                      >
+                        {(item) => (
+                          <div classList={{ 'jv-hot': item.val < 30 }}>
+                            <div class="jv-meter-head" style={{ 'margin-bottom': '2px' }}>
+                              <span>{item.label}</span>
+                              <span class="jv-meter-val">{item.val}%</span>
+                            </div>
+                            <div class="jv-meter-track" style={{ height: '4px' }}>
+                              <div class="jv-meter-fill" style={{ width: `${item.val}%` }} />
+                            </div>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+
+                  <dl class="jv-dl">
+                    <dt>Model</dt>
+                    <dd title={modelLabel()}>{modelLabel()}</dd>
+
+                    <Show when={ultronStore.stats().gpu?.name}>
+                      <dt>Graphics</dt>
+                      <dd title={ultronStore.stats().gpu?.name ?? ''}>{ultronStore.stats().gpu?.name}</dd>
+                    </Show>
+
+                    <dt>Speed</dt>
+                    <dd>
+                      {!ultronStore.wsConnected()
+                        ? 'connecting…'
+                        : ultronStore.stats().first_word_s != null
+                          ? `${ultronStore.stats().first_word_s!.toFixed(1)} s to first word`
+                          : 'no reply yet'}
+                    </dd>
+
+                    <dt>Ears</dt>
+                    <dd>{earsLabel()}</dd>
+
+                    <dt>Voice</dt>
+                    <dd>{voiceLabel()}</dd>
+
+                    <dt>Uptime</dt>
+                    <dd>{formatUptime(ultronStore.stats().uptime_s, ultronStore.wsConnected())}</dd>
+                  </dl>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Card 2 — Now */}
+          <section class="jv-panel jv-now" classList={{ folded: foldNow() }}>
+            <button type="button" class="jv-fold" onClick={() => setFoldNow((v) => !v)}>
+              <span class="jv-fold-title">Now</span>
+              <span class="jv-sum">
+                <span class="jv-pulse" classList={{ on: ultronStore.phase() !== 'idle' }} />
+                <span>{statusText()}</span>
+              </span>
+            </button>
+            <div class="jv-fold-body">
+              <div class="jv-fold-inner">
+                <div class="jv-fold-content">
+                  <Show when={ultronStore.activeTaskText()}>
+                    <div class="jv-activity">{ultronStore.activeTaskText()}</div>
+                  </Show>
+                  <Show
+                    when={ultronStore.toolFeed().length > 0}
+                    fallback={
+                      <div class="jv-empty-hint">Nothing yet. Ask me to do something.</div>
+                    }
+                  >
+                    <div class="jv-feed">
+                      <For each={ultronStore.toolFeed().slice(0, 6)}>
+                        {(item) => (
+                          <div class="jv-feed-item">
+                            <div class="jv-feed-head">
+                              <span>{item.name.replace(/_/g, ' ')}</span>
+                              <span class="jv-feed-time">{formatAgo(item.ts, Date.now())}</span>
+                            </div>
+                            <div class="jv-feed-snip">{item.result || item.args}</div>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Card 3 — Self test */}
+          <Show when={selfTestVisible()}>
+            <section class="jv-panel jv-test" classList={{ folded: foldTest() }}>
+              <button type="button" class="jv-fold" onClick={() => setFoldTest((v) => !v)}>
+                <span class="jv-fold-title">Self test</span>
+                <span class="jv-sum">
+                  {ultronStore.selfTest().running
+                    ? `${ultronStore.selfTest().done} / ${ultronStore.selfTest().total} · ${ultronStore.selfTest().section}`
+                    : `${ultronStore.selfTest().state} · ${ultronStore.selfTest().done} checks · ${ultronStore.selfTest().took_s} s`}
+                </span>
+              </button>
+              <div class="jv-fold-body">
+                <div class="jv-fold-inner">
+                  <div class="jv-fold-content">
+                    <div class="jv-meter-head">
+                      <span>
+                        {ultronStore.selfTest().running
+                          ? `Running · ${ultronStore.selfTest().section}`
+                          : `Done · ${ultronStore.selfTest().state}`}
+                      </span>
+                      <span>
+                        {ultronStore.selfTest().done}/{ultronStore.selfTest().total}
+                      </span>
+                    </div>
+                    <div class="jv-meter-track">
+                      <div
+                        class="jv-meter-fill"
+                        style={{
+                          width: `${
+                            ultronStore.selfTest().total > 0
+                              ? (ultronStore.selfTest().done / ultronStore.selfTest().total) * 100
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    <div class="jv-checks">
+                      <For each={ultronStore.selfTest().checks}>
+                        {(chk) => (
+                          <div class="jv-check-pill" title={chk.detail || chk.name}>
+                            <span class={chk.ok ? 'jv-check-ok' : 'jv-check-bad'}>
+                              {chk.ok ? '✓' : '✗'}
+                            </span>
+                            <span>{chk.name}</span>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </Show>
+
+          {/* Card 4 — Hunt · <target> */}
+          <Show when={ultronStore.bounty().active || ultronStore.bounty().findings.length > 0}>
+            <section class="jv-panel jv-bounty" classList={{ folded: foldHunt() }}>
+              <button type="button" class="jv-fold" onClick={() => setFoldHunt((v) => !v)}>
+                <span class="jv-fold-title">{`Hunt · ${ultronStore.bounty().target || 'target'}`}</span>
+                <Show when={foldHunt()}>
+                  <span class="jv-sum">{`${ultronStore.bounty().findings.length} findings`}</span>
+                </Show>
+              </button>
+              <div class="jv-fold-body">
+                <div class="jv-fold-inner">
+                  <div class="jv-fold-content">
+                    <Show
+                      when={ultronStore.bounty().findings.length > 0}
+                      fallback={<div class="jv-empty-hint">No findings yet</div>}
+                    >
+                      <div class="jv-sev-row">
+                        <For each={['critical', 'high', 'medium', 'low', 'info'] as const}>
+                          {(sev) => {
+                            const count = () =>
+                              ultronStore.bounty().findings.filter((f) => f.severity === sev).length;
+                            return (
+                              <Show when={count() > 0}>
+                                <span class={`jv-sev-badge jv-sev-${sev}`}>
+                                  {count()} {sev}
+                                </span>
+                              </Show>
+                            );
+                          }}
+                        </For>
+                      </div>
+                      <For each={ultronStore.bounty().findings.slice(0, 8)}>
+                        {(f) => (
+                          <div class="jv-finding-row">
+                            <span class={`jv-finding-dot jv-sev-${f.severity}`} style={{ background: 'currentColor' }} />
+                            <span style={{ flex: '1', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>
+                              {f.title}
+                            </span>
+                            <span style={{ color: 'var(--muted)', 'font-size': '11px' }}>{f.target}</span>
+                          </div>
+                        )}
+                      </For>
+                    </Show>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </Show>
+        </aside>
+      </main>
+
+      {/* Bottom Command Bar */}
+      <form class="jv-bar" onSubmit={handleSubmit}>
+        <button
+          type="button"
+          class="jv-mic"
+          classList={{ on: ultronStore.micOn() || isBusy() }}
+          aria-label={isBusy() ? 'Stop' : ultronStore.micOn() ? 'Mute microphone' : 'Start microphone'}
+          onClick={() => ultronStore.toggleMic()}
+        >
+          <Show
+            when={!isBusy()}
+            fallback={<Square size={18} />}
+          >
+            <Show when={ultronStore.micOn()} fallback={<MicOff size={18} />}>
+              <Mic size={18} />
+            </Show>
+          </Show>
+        </button>
+
+        <input
+          type="text"
+          class="jv-input"
+          placeholder="Type a command…"
+          value={inputVal()}
+          onInput={(e) => setInputVal(e.currentTarget.value)}
+        />
+
+        <button
+          type="submit"
+          class="jv-send"
+          aria-label="Send"
+          disabled={!inputVal().trim()}
+        >
+          <Send size={16} />
+        </button>
+      </form>
+
+      {/* Overlays, Drawers & Modals */}
+      <Show when={ultronStore.visionOpen()}>
+        <VisionMode />
+      </Show>
+      <Show when={ultronStore.activityOpen()}>
+        <ActivityDrawer />
+      </Show>
+      <Show when={ultronStore.settingsOpen()}>
+        <SettingsDrawer />
+      </Show>
+      <Show when={ultronStore.tourOpen()}>
+        <UltronTour />
+      </Show>
+      <Show when={ultronStore.supportOpen()}>
+        <SupportModal />
+      </Show>
+    </div>
+  );
+}

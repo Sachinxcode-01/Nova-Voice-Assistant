@@ -1,0 +1,614 @@
+import { X } from 'lucide-solid';
+import { For, Show, createSignal } from 'solid-js';
+import { ultronStore } from '../../state/ultronStore';
+import { THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
+
+const GEMINI_VOICES = [
+  { id: 'Charon', label: 'Charon — Deep, steady' },
+  { id: 'Puck', label: 'Puck — Upbeat, lively' },
+  { id: 'Kore', label: 'Kore — Clear, warm' },
+  { id: 'Fenrir', label: 'Fenrir — Bold, expressive' },
+  { id: 'Aoede', label: 'Aoede — Smooth, conversational' },
+  { id: 'Zephyr', label: 'Zephyr — Bright, natural' },
+  { id: 'Leda', label: 'Leda — Calm, articulate' },
+  { id: 'Orus', label: 'Orus — Crisp, focused' },
+];
+
+const KOKORO_VOICES = [
+  { id: 'george', label: 'George — British male' },
+  { id: 'lewis', label: 'Lewis — British male' },
+  { id: 'emma', label: 'Emma — British female' },
+  { id: 'isabella', label: 'Isabella — British female' },
+  { id: 'adam', label: 'Adam — American male' },
+  { id: 'michael', label: 'Michael — American male' },
+  { id: 'heart', label: 'Heart — American female' },
+  { id: 'bella', label: 'Bella — American female' },
+];
+
+const MIC_LABELS = ['Noisy room', 'Low', 'Normal', 'High', 'Quiet room'];
+
+export function SettingsDrawer() {
+  const [phonePairedOpen, setPhonePairedOpen] = createSignal(false);
+  const [supporterInput, setSupporterInput] = createSignal('');
+  const [syncStatus, setSyncStatus] = createSignal('');
+
+  const s = () => ultronStore.settings();
+  const name = () => (s().assistantName || 'Nova').trim() || 'Nova';
+  const isPhone = () => ultronStore.health().deviceMode !== 'pc';
+
+  const handleTtsEngineChange = (engine: 'ultron' | 'browser' | 'kokoro') => {
+    let nextVoice = s().voiceId;
+    if (engine === 'ultron' && !GEMINI_VOICES.some((v) => v.id === nextVoice)) {
+      nextVoice = 'Charon';
+    } else if (engine === 'kokoro' && !KOKORO_VOICES.some((v) => v.id === nextVoice)) {
+      nextVoice = 'george';
+    } else if (engine === 'browser' && !ultronStore.availableVoices().some((v) => v.name === nextVoice)) {
+      nextVoice = '';
+    }
+    ultronStore.updateSettings({ ttsEngine: engine, voiceId: nextVoice });
+  };
+
+  const handleSyncToBackend = async () => {
+    setSyncStatus('Saving & syncing...');
+    try {
+      const cur = s();
+      const base = ultronStore.getBackendHttpBase();
+      const langMap: Record<string, string> = {
+        'en-IN': 'English and Hindi',
+        'en-GB': 'English (UK)',
+        'en-US': 'English (US)',
+        'hi-IN': 'Hindi',
+      };
+      const body: Record<string, string> = {
+        NOVA_NAME: name(),
+        NOVA_CREATOR: (cur.createdBy || 'Sachin').trim() || 'Sachin',
+        NOVA_OWNER: (cur.ownerName || cur.createdBy || 'Sachin').trim() || 'Sachin',
+        USER_NAME: cur.actualName.trim(),
+        NOVA_CALL_USER: cur.callUser.trim(),
+        LAN: langMap[cur.lang] || cur.lang,
+        NOVA_REPLIES: cur.replies,
+        NOVA_WAKE_WORD: cur.wakeWord ? '1' : '0',
+        NOVA_BARGE_IN: cur.bargeIn ? '1' : '0',
+        NOVA_PAUSE_MS: String(cur.pauseMs),
+        NOVA_OWNER_LOCK: cur.ownerLock ? '1' : '0',
+      };
+      if (cur.ownerLock && cur.ownerKey) {
+        body.NOVA_OWNER_KEY = cur.ownerKey;
+      }
+      if (cur.ttsEngine === 'ultron' && GEMINI_VOICES.some((v) => v.id === cur.voiceId)) {
+        body.NOVA_VOICE = cur.voiceId;
+      }
+      const res = await fetch(`${base}/config`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(cur.ownerLock && cur.ownerKey ? { 'X-Nova-Owner-Key': cur.ownerKey } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        await ultronStore.fetchHealth();
+        setSyncStatus(data.restarted ? 'Saved & agent restarted.' : 'Saved & synced.');
+      } else {
+        setSyncStatus(data.error || 'Could not save.');
+      }
+    } catch (err) {
+      setSyncStatus(`Saved locally (${String(err)})`);
+    }
+  };
+
+  const handleReplayTour = () => {
+    ultronStore.setSettingsOpen(false);
+    ultronStore.openTourAtStep(1);
+  };
+
+  const handleRecordVoice = () => {
+    ultronStore.setSettingsOpen(false);
+    ultronStore.openTourAtStep(5);
+    ultronStore.sendWs('voiceprint_open');
+  };
+
+  const handleResetVoice = () => {
+    ultronStore.updateSettings({ voiceprintEnrolled: false });
+    ultronStore.sendWs('voiceprint_reset');
+  };
+
+  const handlePairPhone = () => {
+    setPhonePairedOpen(true);
+    if (!s().phonePairingKey) {
+      const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+      ultronStore.updateSettings({
+        phonePairingKey: code,
+        phonePcAddress: s().phonePcAddress || 'https://nova-pc.tailnet.ts.net',
+      });
+    }
+  };
+
+  const handleUnpairPhones = () => {
+    setPhonePairedOpen(false);
+    ultronStore.updateSettings({ phonePairingKey: '', phoneLinked: false });
+    ultronStore.sendWs('phone_unpair_all');
+  };
+
+  const handleAddSupporterKey = () => {
+    const key = supporterInput().trim();
+    if (!key) return;
+    ultronStore.updateSettings({
+      supporterKey: key,
+      supporterName: s().createdBy || 'Supporter',
+    });
+    setSupporterInput('');
+  };
+
+  return (
+    <>
+      <div class="jv-drawer-backdrop" onClick={() => ultronStore.setSettingsOpen(false)} />
+      <aside class="jv-drawer" aria-label="Settings">
+        <div class="jv-drawer-head">
+          <h2>Settings</h2>
+          <button
+            type="button"
+            class="jv-icon"
+            aria-label="Close settings"
+            onClick={() => ultronStore.setSettingsOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Theme Swatches */}
+        <div class="jv-field">
+          <label>Theme</label>
+          <div class="jv-swatches">
+            <For each={THEMES}>
+              {(t) => (
+                <button
+                  type="button"
+                  class="jv-swatch"
+                  classList={{ on: s().theme === t.id }}
+                  style={{ background: t.hex }}
+                  aria-label={t.label}
+                  title={t.label}
+                  onClick={() => ultronStore.updateSettings({ theme: t.id as ThemeId })}
+                />
+              )}
+            </For>
+          </div>
+        </div>
+
+        {/* Look */}
+        <div class="jv-field">
+          <label for="jv-look">Look</label>
+          <select
+            id="jv-look"
+            value={s().look}
+            onChange={(e) => ultronStore.updateSettings({ look: e.currentTarget.value as LookMode })}
+          >
+            <option value="orb">Orb</option>
+            <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
+          </select>
+        </div>
+
+        {/* Core */}
+        <div class="jv-field">
+          <label for="jv-core-sel">Core</label>
+          <select
+            id="jv-core-sel"
+            value={s().core}
+            onChange={(e) => ultronStore.updateSettings({ core: e.currentTarget.value as CoreMode })}
+          >
+            <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
+            <option value="classic">Classic web (lighter, no WebGL)</option>
+          </select>
+        </div>
+
+        {/* Brain */}
+        <div class="jv-field">
+          <label for="jv-brain">Brain</label>
+          <select
+            id="jv-brain"
+            value={s().brain}
+            onChange={(e) => ultronStore.updateSettings({ brain: e.currentTarget.value as 'cloud' | 'local' })}
+          >
+            <option value="cloud">Cloud first (fast, free, auto-fallback)</option>
+            <option value="local">Local only (private, slower)</option>
+          </select>
+        </div>
+
+        {/* Speech recognition */}
+        <div class="jv-field">
+          <label for="jv-stt">Speech recognition</label>
+          <select
+            id="jv-stt"
+            value={s().stt}
+            onChange={(e) => ultronStore.updateSettings({ stt: e.currentTarget.value as 'browser' | 'whisper' })}
+          >
+            <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
+            <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
+          </select>
+        </div>
+
+        {/* Language you speak */}
+        <div class="jv-field">
+          <label for="jv-lang">Language you speak</label>
+          <select
+            id="jv-lang"
+            value={s().lang}
+            onChange={(e) =>
+              ultronStore.updateSettings({
+                lang: e.currentTarget.value as 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN',
+              })
+            }
+          >
+            <option value="en-IN">English (India)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="en-US">English (US)</option>
+            <option value="hi-IN">{`Hindi (${name()} replies in Hindi)`}</option>
+          </select>
+        </div>
+
+        {/* Voice engine */}
+        <div class="jv-field">
+          <label for="jv-tts">Voice engine</label>
+          <select
+            id="jv-tts"
+            value={s().ttsEngine}
+            onChange={(e) =>
+              handleTtsEngineChange(e.currentTarget.value as 'ultron' | 'browser' | 'kokoro')
+            }
+          >
+            <option value="ultron">{`${name()} Realtime (Gemini voice)`}</option>
+            <option value="browser">Instant (browser neural voices)</option>
+            <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
+          </select>
+        </div>
+
+        {/* Voice */}
+        <div class="jv-field">
+          <label for="jv-voice">Voice</label>
+          <select
+            id="jv-voice"
+            value={s().voiceId}
+            onChange={(e) => ultronStore.updateSettings({ voiceId: e.currentTarget.value })}
+          >
+            <Show
+              when={s().ttsEngine === 'browser'}
+              fallback={
+                <For each={s().ttsEngine === 'kokoro' ? KOKORO_VOICES : GEMINI_VOICES}>
+                  {(v) => <option value={v.id}>{v.label}</option>}
+                </For>
+              }
+            >
+              <option value="">Auto (best browser voice)</option>
+              <For each={ultronStore.availableVoices()}>
+                {(v) => <option value={v.name}>{`${v.name} (${v.lang})`}</option>}
+              </For>
+            </Show>
+          </select>
+        </div>
+
+        {/* Speaking speed */}
+        <div class="jv-field">
+          <div style={{ display: 'flex', 'justify-content': 'space-between' }}>
+            <label for="jv-speed">Speaking speed</label>
+            <output style={{ 'font-family': 'var(--mono)', 'font-size': '12px' }}>
+              {`${s().speakingSpeed.toFixed(2)}×`}
+            </output>
+          </div>
+          <input
+            id="jv-speed"
+            type="range"
+            min="0.7"
+            max="1.5"
+            step="0.05"
+            value={s().speakingSpeed}
+            onInput={(e) => ultronStore.updateSettings({ speakingSpeed: parseFloat(e.currentTarget.value) })}
+          />
+        </div>
+
+        {/* Replies */}
+        <div class="jv-field">
+          <label for="jv-replies">Replies</label>
+          <select
+            id="jv-replies"
+            value={s().replies}
+            onChange={(e) => ultronStore.updateSettings({ replies: e.currentTarget.value as 'short' | 'detailed' })}
+          >
+            <option value="short">Short and snappy</option>
+            <option value="detailed">Detailed</option>
+          </select>
+        </div>
+
+        {/* Assistant & Creator Identity */}
+        <fieldset class="jv-fieldset">
+          <legend>Assistant & Creator</legend>
+          <div class="jv-field">
+            <label for="jv-assistant-name">Assistant name</label>
+            <input
+              id="jv-assistant-name"
+              type="text"
+              placeholder="Nova"
+              value={s().assistantName}
+              onInput={(e) => ultronStore.updateSettings({ assistantName: e.currentTarget.value })}
+            />
+          </div>
+
+          <div class="jv-field">
+            <label for="jv-created">Built by / Creator</label>
+            <input
+              id="jv-created"
+              type="text"
+              placeholder="Sachin"
+              value={s().createdBy}
+              onInput={(e) => ultronStore.updateSettings({ createdBy: e.currentTarget.value })}
+            />
+          </div>
+
+          <div class="jv-field">
+            <label for="jv-owner">Owner</label>
+            <input
+              id="jv-owner"
+              type="text"
+              placeholder="Sachin"
+              value={s().ownerName}
+              onInput={(e) => ultronStore.updateSettings({ ownerName: e.currentTarget.value })}
+            />
+          </div>
+
+          <div class="jv-field">
+            <label for="jv-actual-name">Your actual name</label>
+            <input
+              id="jv-actual-name"
+              type="text"
+              placeholder="Your name"
+              value={s().actualName}
+              onInput={(e) => ultronStore.updateSettings({ actualName: e.currentTarget.value })}
+            />
+          </div>
+
+          <div class="jv-field" style={{ 'margin-bottom': 0 }}>
+            <label for="jv-call">{`What ${name()} must call you`}</label>
+            <input
+              id="jv-call"
+              type="text"
+              placeholder="sir"
+              value={s().callUser}
+              onInput={(e) => ultronStore.updateSettings({ callUser: e.currentTarget.value })}
+            />
+          </div>
+        </fieldset>
+
+        {/* Pause before Nova answers */}
+        <div class="jv-field">
+          <div style={{ display: 'flex', 'justify-content': 'space-between' }}>
+            <label for="jv-pause">{`Pause before ${name()} answers`}</label>
+            <output style={{ 'font-family': 'var(--mono)', 'font-size': '12px' }}>
+              {`${(s().pauseMs / 1000).toFixed(1)} s`}
+            </output>
+          </div>
+          <input
+            id="jv-pause"
+            type="range"
+            min="800"
+            max="3000"
+            step="100"
+            value={s().pauseMs}
+            onInput={(e) => ultronStore.updateSettings({ pauseMs: parseInt(e.currentTarget.value, 10) })}
+          />
+        </div>
+
+        {/* Interrupt checkbox */}
+        <label style={{ display: 'flex', 'align-items': 'flex-start', gap: '8px', 'font-size': '13px', 'margin-bottom': '12px', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={s().bargeIn}
+            onChange={(e) => ultronStore.updateSettings({ bargeIn: e.currentTarget.checked })}
+          />
+          <span>{`Interrupt ${name()} by talking over it (best with headphones)`}</span>
+        </label>
+
+        {/* Mic sensitivity */}
+        <div class="jv-field">
+          <div style={{ display: 'flex', 'justify-content': 'space-between' }}>
+            <label for="jv-micsens">Mic sensitivity</label>
+            <output style={{ 'font-family': 'var(--mono)', 'font-size': '12px' }}>
+              {MIC_LABELS[Math.max(0, Math.min(4, s().micSensitivity - 1))]}
+            </output>
+          </div>
+          <input
+            id="jv-micsens"
+            type="range"
+            min="1"
+            max="5"
+            step="1"
+            value={s().micSensitivity}
+            onInput={(e) => ultronStore.updateSettings({ micSensitivity: parseInt(e.currentTarget.value, 10) })}
+          />
+        </div>
+
+        {/* Wake word checkbox */}
+        <label style={{ display: 'flex', 'align-items': 'flex-start', gap: '8px', 'font-size': '13px', 'margin-bottom': '14px', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={s().wakeWord}
+            onChange={(e) => ultronStore.updateSettings({ wakeWord: e.currentTarget.checked })}
+          />
+          <span>{`Say “${name()}” to start (follow-ups within 30 s don’t need it)`}</span>
+        </label>
+
+        {/* Your voice fieldset */}
+        <fieldset class="jv-fieldset">
+          <legend>Your voice</legend>
+          <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
+            <button type="button" class="jv-btn" onClick={handleRecordVoice}>
+              Record my voice
+            </button>
+            <button type="button" class="jv-btn" onClick={handleResetVoice}>
+              Reset my voice and start fresh
+            </button>
+          </div>
+        </fieldset>
+
+        {/* Owner lock fieldset */}
+        <fieldset class="jv-fieldset">
+          <legend>Owner lock</legend>
+          <label style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'font-size': '13px', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={s().ownerLock}
+              onChange={(e) => ultronStore.updateSettings({ ownerLock: e.currentTarget.checked })}
+            />
+            <span>{`Lock this ${name()} to me`}</span>
+          </label>
+          <p style={{ margin: '8px 0 0', 'font-size': '12px', color: 'var(--muted)', 'line-height': '1.45' }}>
+            {`On, only this window can change or restart ${name()}. A copied build has no key, so it can’t claim to be yours. Off, ${name()} runs open for anyone.`}
+          </p>
+        </fieldset>
+
+        {/* Phone fieldset */}
+        <fieldset class="jv-fieldset">
+          <legend>Phone</legend>
+          <Show
+            when={!isPhone()}
+            fallback={
+              <div style={{ display: 'flex', 'flex-direction': 'column', gap: '10px' }}>
+                <div class="jv-field" style={{ margin: 0 }}>
+                  <label>PC address (Tailscale)</label>
+                  <input
+                    type="text"
+                    value={s().phonePcAddress}
+                    onInput={(e) => ultronStore.updateSettings({ phonePcAddress: e.currentTarget.value })}
+                  />
+                </div>
+                <div class="jv-field" style={{ margin: 0 }}>
+                  <label>Pairing key (from the PC)</label>
+                  <input
+                    type="text"
+                    value={s().phonePairingKey}
+                    onInput={(e) => ultronStore.updateSettings({ phonePairingKey: e.currentTarget.value })}
+                  />
+                </div>
+                <div class="jv-field" style={{ margin: 0 }}>
+                  <label>Standalone: cloud API address</label>
+                  <input
+                    type="text"
+                    value={s().phoneCloudUrl}
+                    onInput={(e) => ultronStore.updateSettings({ phoneCloudUrl: e.currentTarget.value })}
+                  />
+                </div>
+                <div class="jv-field" style={{ margin: 0 }}>
+                  <label>Standalone: cloud API key</label>
+                  <input
+                    type="password"
+                    value={s().phoneCloudKey}
+                    onInput={(e) => ultronStore.updateSettings({ phoneCloudKey: e.currentTarget.value })}
+                  />
+                </div>
+                <div class="jv-field" style={{ margin: 0 }}>
+                  <label>Standalone: model</label>
+                  <input
+                    type="text"
+                    value={s().phoneCloudModel}
+                    onInput={(e) => ultronStore.updateSettings({ phoneCloudModel: e.currentTarget.value })}
+                  />
+                </div>
+                <button
+                  type="button"
+                  class="jv-btn jv-btn-primary"
+                  onClick={() => ultronStore.updateSettings({ phoneLinked: true })}
+                >
+                  {`Save and connect (${s().phoneLinked ? 'linked' : 'not linked'})`}
+                </button>
+              </div>
+            }
+          >
+            <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
+              <button type="button" class="jv-btn" onClick={handlePairPhone}>
+                Pair my phone
+              </button>
+              <Show when={phonePairedOpen() || s().phonePairingKey}>
+                <div style={{ 'font-size': '12px', color: 'var(--muted)', display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                  <div>PC address: {s().phonePcAddress || window.location.origin}</div>
+                  <div>
+                    Pairing key: <code>{s().phonePairingKey || 'NOVA-PAIR'}</code>
+                  </div>
+                  <code>tailscale serve --bg 8001</code>
+                </div>
+              </Show>
+              <button type="button" class="jv-btn" onClick={handleUnpairPhones}>
+                Unpair all phones
+              </button>
+            </div>
+          </Show>
+        </fieldset>
+
+        {/* Supporter fieldset */}
+        <fieldset class="jv-fieldset">
+          <legend>Supporter</legend>
+          <Show
+            when={s().supporterKey}
+            fallback={
+              <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
+                <div class="jv-field" style={{ margin: 0 }}>
+                  <label>Supporter key</label>
+                  <input
+                    type="text"
+                    placeholder="PRO1...."
+                    value={supporterInput()}
+                    onInput={(e) => setSupporterInput(e.currentTarget.value)}
+                  />
+                </div>
+                <button type="button" class="jv-btn" onClick={handleAddSupporterKey}>
+                  Add key
+                </button>
+              </div>
+            }
+          >
+            <div style={{ 'font-size': '12.5px', color: 'var(--text)' }}>
+              {`♥ Thank you, ${s().supporterName || 'friend'}. New features reach you first...`}
+            </div>
+          </Show>
+        </fieldset>
+
+        {/* Bottom action buttons */}
+        <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px', 'margin-top': '4px' }}>
+          <button type="button" class="jv-btn jv-btn-primary" onClick={handleSyncToBackend}>
+            Save & Sync to Agent
+          </button>
+          <Show when={syncStatus()}>
+            <div style={{ 'font-size': '12px', color: 'var(--acc)', 'text-align': 'center' }}>
+              {syncStatus()}
+            </div>
+          </Show>
+          <button
+            type="button"
+            class="jv-btn"
+            onClick={() => {
+              ultronStore.setSettingsOpen(false);
+              ultronStore.navigate('/settings');
+            }}
+          >
+            Open Full API & System Settings
+          </button>
+          <button type="button" class="jv-btn" onClick={handleReplayTour}>
+            Replay the setup tour
+          </button>
+          <button type="button" class="jv-btn" onClick={() => ultronStore.resetSettings()}>
+            Reset to defaults
+          </button>
+          <button
+            type="button"
+            class="jv-btn"
+            onClick={() => {
+              ultronStore.setSettingsOpen(false);
+              ultronStore.setSupportOpen(true);
+            }}
+          >
+            {`About ${name()} ♥`}
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}
