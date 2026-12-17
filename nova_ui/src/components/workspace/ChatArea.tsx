@@ -133,7 +133,8 @@ export function ChatArea() {
           <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'margin-bottom': '6px' }}>
             <button
               type="button"
-              onClick={() => ultronStore.setDeepResearch((v) => !v)}
+              aria-pressed={ultronStore.deepResearch()}
+              onClick={() => ultronStore.setDeepResearch(!ultronStore.deepResearch())}
               style={{
                 display: 'inline-flex',
                 'align-items': 'center',
