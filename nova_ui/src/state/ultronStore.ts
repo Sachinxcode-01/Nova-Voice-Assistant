@@ -8,6 +8,8 @@ import {
   type TrackPublication,
 } from 'livekit-client';
 import { extractOrbFrames } from '../lib/orbFrames';
+import { computeSpectrum, silentSpectrum, smoothSpectrum, SPECTRUM_BARS } from '../lib/audioSpectrum';
+import { estimatePitch, neutralTone, VoiceToneAnalyzer, type VoiceToneState } from '../lib/voiceTone';
 import { DEMO_TOUR, resolveOrbState } from '../orb/orbParams';
 import {
   DEFAULT_SETTINGS,
@@ -43,6 +45,11 @@ function loadSavedSettings(): UltronSettings {
     if (!merged.ownerName?.trim()) merged.ownerName = DEFAULT_SETTINGS.ownerName;
     if (!merged.voiceId?.trim()) merged.voiceId = DEFAULT_SETTINGS.voiceId;
     if (!merged.ttsEngine) merged.ttsEngine = 'ultron';
+    if (!merged.pauseMs || merged.pauseMs < 150) merged.pauseMs = DEFAULT_SETTINGS.pauseMs;
+    if (merged.pauseMs > 1500) merged.pauseMs = DEFAULT_SETTINGS.pauseMs;
+    if (!merged.micSensitivity || merged.micSensitivity < 1 || merged.micSensitivity > 5) {
+      merged.micSensitivity = DEFAULT_SETTINGS.micSensitivity;
+    }
     if (!merged.stt || (merged.stt === 'browser' && merged.ttsEngine === 'ultron')) {
       merged.stt = 'livekit';
     }
@@ -199,6 +206,9 @@ const [systemModalOpen, setSystemModalOpen] = createSignal<boolean>(false);
 
 const [amp, setAmp] = createSignal<number>(0);
 const [agentBands, setAgentBands] = createSignal<[number, number, number, number]>([0, 0, 0, 0]);
+const [micSpectrum, setMicSpectrum] = createSignal<number[]>(silentSpectrum());
+const [agentSpectrum, setAgentSpectrum] = createSignal<number[]>(silentSpectrum());
+const [userTone, setUserTone] = createSignal<VoiceToneState>(neutralTone());
 const [listenLevel, setListenLevel] = createSignal<number>(0);
 const [effort, setEffort] = createSignal<EffortLevel>('normal');
 const [toolsActive, setToolsActive] = createSignal<number>(0);
@@ -301,6 +311,14 @@ let micWorklet: AudioWorkletNode | null = null;
 let agentWorklet: AudioWorkletNode | null = null;
 let agentAnalyser: AnalyserNode | null = null;
 let agentFreqBuf: Uint8Array<ArrayBuffer> | null = null;
+let micAnalyser: AnalyserNode | null = null;
+let micFreqBuf: Uint8Array<ArrayBuffer> | null = null;
+let micTimeBuf: Float32Array<ArrayBuffer> | null = null;
+let micSource: MediaStreamAudioSourceNode | null = null;
+let micAnalysisRaf: number | null = null;
+let lastToneEvalAt = 0;
+let lastSentTone = '';
+const toneAnalyzer = new VoiceToneAnalyzer();
 let micStream: MediaStream | null = null;
 let workletLoaded = false;
 let localMicLevel = 0;
@@ -816,12 +834,82 @@ async function ensureAudioWorklet(): Promise<AudioContext | null> {
   return audioCtx;
 }
 
+function stopMicAnalysis() {
+  if (micAnalysisRaf !== null) {
+    cancelAnimationFrame(micAnalysisRaf);
+    micAnalysisRaf = null;
+  }
+  lastToneEvalAt = 0;
+  lastSentTone = '';
+  toneAnalyzer.reset();
+  setMicSpectrum(silentSpectrum());
+  setUserTone(neutralTone());
+}
+
+function startMicAnalysisLoop(sampleRate: number) {
+  if (micAnalysisRaf !== null) cancelAnimationFrame(micAnalysisRaf);
+  let prevSpectrum = silentSpectrum();
+  const tick = () => {
+    const analyser = micAnalyser;
+    const freqBuf = micFreqBuf;
+    const timeBuf = micTimeBuf;
+    if (!analyser || !freqBuf || !timeBuf) {
+      micAnalysisRaf = null;
+      return;
+    }
+
+    analyser.getByteFrequencyData(freqBuf);
+    const nextSpectrum = smoothSpectrum(prevSpectrum, computeSpectrum(freqBuf, SPECTRUM_BARS));
+    prevSpectrum = nextSpectrum;
+    setMicSpectrum(nextSpectrum);
+
+    const now = performance.now();
+    if (now - lastToneEvalAt > 90) {
+      lastToneEvalAt = now;
+      analyser.getFloatTimeDomainData(timeBuf);
+      const len = timeBuf.length;
+      let sumSq = 0;
+      let crossings = 0;
+      let prevSign = 0;
+      for (let i = 0; i < len; i++) {
+        const v = timeBuf[i];
+        sumSq += v * v;
+        const sign = v >= 0 ? 1 : -1;
+        if (prevSign !== 0 && sign !== prevSign) crossings++;
+        prevSign = sign;
+      }
+      const rms = Math.sqrt(sumSq / Math.max(1, len));
+      const { pitchHz, clarity } = estimatePitch(timeBuf, sampleRate);
+      const zcr = crossings / Math.max(1, len);
+      const tone = toneAnalyzer.push({ rms, pitchHz, clarity, zcr }, now);
+      setUserTone(tone);
+      if (tone.speaking && tone.mood !== lastSentTone) {
+        lastSentTone = tone.mood;
+        sendWs('voice_tone', {
+          mood: tone.mood,
+          confidence: Math.round(tone.confidence * 100),
+          pitchHz: Math.round(tone.pitchHz),
+          energy: Math.round(tone.energy * 100),
+        });
+      }
+    }
+    micAnalysisRaf = requestAnimationFrame(tick);
+  };
+  micAnalysisRaf = requestAnimationFrame(tick);
+}
+
 async function attachMicStream(stream: MediaStream) {
   const ctx = await ensureAudioWorklet();
   if (!ctx) return;
+  try { micSource?.disconnect(); } catch { }
+  try { micWorklet?.disconnect(); } catch { }
+  try { micAnalyser?.disconnect(); } catch { }
+  micWorklet = null;
+  micAnalyser = null;
+
   const src = ctx.createMediaStreamSource(stream);
+  micSource = src;
   if (workletLoaded) {
-    if (micWorklet) micWorklet.disconnect();
     micWorklet = new AudioWorkletNode(ctx, 'rms-meter');
     micWorklet.port.onmessage = (ev) => {
       const rms = Number(ev.data?.rms || 0);
@@ -831,6 +919,16 @@ async function attachMicStream(stream: MediaStream) {
     };
     src.connect(micWorklet);
   }
+
+  micAnalyser = ctx.createAnalyser();
+  micAnalyser.fftSize = 512;
+  micAnalyser.smoothingTimeConstant = 0.72;
+  micAnalyser.minDecibels = -90;
+  micAnalyser.maxDecibels = -10;
+  micFreqBuf = new Uint8Array(micAnalyser.frequencyBinCount);
+  micTimeBuf = new Float32Array(micAnalyser.fftSize);
+  src.connect(micAnalyser);
+  startMicAnalysisLoop(ctx.sampleRate);
 }
 
 async function attachAgentTrack(track: MediaStreamTrack) {
@@ -847,8 +945,8 @@ async function attachAgentTrack(track: MediaStreamTrack) {
   const src = ctx.createMediaStreamSource(stream);
   if (agentAnalyser) agentAnalyser.disconnect();
   agentAnalyser = ctx.createAnalyser();
-  agentAnalyser.fftSize = 256;
-  agentAnalyser.smoothingTimeConstant = 0.65;
+  agentAnalyser.fftSize = 512;
+  agentAnalyser.smoothingTimeConstant = 0.68;
   agentFreqBuf = new Uint8Array(agentAnalyser.frequencyBinCount);
   src.connect(agentAnalyser);
 
@@ -859,14 +957,25 @@ async function attachAgentTrack(track: MediaStreamTrack) {
       const rms = Number(ev.data?.rms || 0);
       localAgentLevel = Math.min(1, rms * 4.0);
       setAmp(localAgentLevel);
-      if (agentAnalyser && agentFreqBuf) {
-        agentAnalyser.getByteFrequencyData(agentFreqBuf);
-        const avg = (a: number, b: number) => {
+      const analyser = agentAnalyser;
+      const buf = agentFreqBuf;
+      if (analyser && buf) {
+        analyser.getByteFrequencyData(buf);
+        const total = buf.length;
+        const fastBand = (p0: number, p1: number) => {
+          const a = Math.max(0, Math.floor(total * p0));
+          const b = Math.min(total, Math.max(a + 1, Math.floor(total * p1)));
           let s = 0;
-          for (let i = a; i < b; i++) s += agentFreqBuf![i];
-          return Math.min(1, s / ((b - a) * 255) * 1.45);
+          for (let i = a; i < b; i++) s += buf[i];
+          return Math.min(1, (s / (b - a) / 255) * 1.45);
         };
-        setAgentBands([avg(1, 6), avg(6, 16), avg(16, 36), avg(36, 72)]);
+        setAgentBands([
+          fastBand(0.008, 0.047),
+          fastBand(0.047, 0.125),
+          fastBand(0.125, 0.281),
+          fastBand(0.281, 0.562),
+        ]);
+        setAgentSpectrum(smoothSpectrum(agentSpectrum(), computeSpectrum(buf, SPECTRUM_BARS)));
       }
       if (localAgentLevel > 0.04 && phase() !== 'speaking') {
         setPhase('speaking');
@@ -938,6 +1047,9 @@ export async function connectLiveKit(): Promise<boolean> {
 
     room.on(RoomEvent.Disconnected, () => {
       setLivekitConnected(false);
+      setAmp(0);
+      setAgentSpectrum(silentSpectrum());
+      setAgentBands([0, 0, 0, 0]);
       sendWs('livekit_state', { state: 'disconnected', room: roomName, agentJoined: false });
       sendWs('ui_event', { action: 'LiveKit', detail: 'Disconnected from voice room — retrying in 3s...' });
       window.setTimeout(() => {
@@ -1014,6 +1126,7 @@ export async function toggleMic() {
     setPhase('idle');
     setListenLevel(0);
     localMicLevel = 0;
+    stopMicAnalysis();
     stopBrowserSpeechRec();
     if (lkRoom?.localParticipant) {
       await lkRoom.localParticipant.setMicrophoneEnabled(false).catch(() => { });
@@ -1033,6 +1146,8 @@ export async function toggleMic() {
 export function interruptAssistant() {
   setPhase(micOn() ? 'listening' : 'idle');
   setAmp(0);
+  setAgentSpectrum(silentSpectrum());
+  setAgentBands([0, 0, 0, 0]);
   localAgentLevel = 0;
   sendWs('interrupt');
   if (lkRoom && lkRoom.state === 'connected') {
@@ -1365,6 +1480,9 @@ export const ultronStore = {
   setSystemModalOpen,
   amp,
   agentBands,
+  micSpectrum,
+  agentSpectrum,
+  userTone,
   listenLevel,
   orbState,
   transcript,

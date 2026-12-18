@@ -567,18 +567,22 @@ class UltimateAdvancedNova(Agent):
         voice_name = os.getenv("NOVA_VOICE", "Charon").strip() or "Charon"
 
         try:
-            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "320").strip() or "320")
+            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "300").strip() or "300")
         except ValueError:
-            pause_ms = 320
-        silence_ms = max(250, min(2500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 320))
+            pause_ms = 300
+        # Fast endpointing: shorter pause for quicker human-like response
+        silence_ms = max(150, min(800, pause_ms if os.getenv("NOVA_PAUSE_MS") else 300))
+        proactive = os.getenv("NOVA_PROACTIVE", "0").strip().lower() in ("1", "true", "yes")
 
         return RealtimeModel(
             model=model_name,
             api_key=api_key,
             voice=voice_name,
-            temperature=0.7,
+            temperature=0.75,
             max_output_tokens=1024,
+            # Affective dialog lets Gemini hear the user's tone and match emotion.
             enable_affective_dialog=True,
+            proactivity=proactive,
             thinking_config=genai_types.ThinkingConfig(
                 thinking_budget=0,
                 include_thoughts=False,
@@ -847,14 +851,24 @@ async def entrypoint(ctx: agents.JobContext):
 
     allow_barge_in = os.getenv("NOVA_BARGE_IN", "1").strip().lower() not in ("0", "false", "no")
     try:
-        endpoint_delay = max(0.25, min(2.5, int(os.getenv("NOVA_PAUSE_MS", "350")) / 1000.0)) if os.getenv("NOVA_PAUSE_MS") else 0.35
+        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "300").strip() or "300")
     except ValueError:
-        endpoint_delay = 0.35
+        pause_raw = 300
+    endpoint_delay = max(0.2, min(0.8, pause_raw / 1000.0))
 
     session = AgentSession(
         turn_handling={
-            "endpointing": {"min_delay": endpoint_delay},
-            "interruption": {"enabled": allow_barge_in, "min_duration": 0.25},
+            # Quick back-and-forth like a real conversation, with a safe maximum wait.
+            "endpointing": {
+                "min_delay": endpoint_delay,
+                "max_delay": max(0.8, endpoint_delay * 2.0),
+            },
+            "interruption": {
+                "enabled": allow_barge_in,
+                "min_duration": 0.15,
+                "resume_false_interruption": True,
+            },
+            "preemptive_generation": {"enabled": True},
         },
         user_away_timeout=None,
     )
@@ -950,16 +964,32 @@ async def entrypoint(ctx: agents.JobContext):
         except Exception:
             pass
 
+    room_options = room_io.RoomOptions(
+        audio_input=True,
+        text_input=True,
+        audio_output=True,
+        text_output=True,
+        close_on_disconnect=True,
+    )
+    if noise_cancellation is not None:
+        try:
+            # BVC removes background noise so Nova hears the human voice clearly.
+            room_options = room_io.RoomOptions(
+                audio_input=room_io.AudioInputOptions(
+                    noise_cancellation=noise_cancellation.BVC(),
+                ),
+                text_input=True,
+                audio_output=True,
+                text_output=True,
+                close_on_disconnect=True,
+            )
+        except Exception as _nc_err:
+            logger.debug(f"Noise cancellation unavailable: {_nc_err}")
+
     await session.start(
         room=ctx.room,
         agent=agent,
-        room_options=room_io.RoomOptions(
-            audio_input=True,
-            text_input=True,
-            audio_output=True,
-            text_output=True,
-            close_on_disconnect=True,
-        ),
+        room_options=room_options,
     )
 
     agent.set_session(session)

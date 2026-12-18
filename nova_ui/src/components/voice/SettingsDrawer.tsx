@@ -383,7 +383,7 @@ export function SettingsDrawer() {
         {/* Pause before Nova answers */}
         <div class="jv-field">
           <div style={{ display: 'flex', 'justify-content': 'space-between' }}>
-            <label for="jv-pause">{`Pause before ${name()} answers`}</label>
+            <label for="jv-pause">{`Pause before ${name()} answers (lower = faster)`}</label>
             <output style={{ 'font-family': 'var(--mono)', 'font-size': '12px' }}>
               {`${(s().pauseMs / 1000).toFixed(1)} s`}
             </output>
@@ -391,9 +391,9 @@ export function SettingsDrawer() {
           <input
             id="jv-pause"
             type="range"
-            min="800"
-            max="3000"
-            step="100"
+            min="300"
+            max="1500"
+            step="50"
             value={s().pauseMs}
             onInput={(e) => ultronStore.updateSettings({ pauseMs: parseInt(e.currentTarget.value, 10) })}
           />

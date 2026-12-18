@@ -470,6 +470,21 @@ export function VoiceHud() {
               {`“${ultronStore.heardLive()}”`}
             </Show>
           </div>
+
+          <Show when={ultronStore.userTone().speaking}>
+            <div class="jv-tone-chip">
+              <span
+                class="jv-tone-dot"
+                style={{
+                  background: ultronStore.userTone().color,
+                  'box-shadow': `0 0 10px ${ultronStore.userTone().color}`,
+                }}
+              />
+              <span>
+                {`Voice tone · ${ultronStore.userTone().label} ${Math.round(ultronStore.userTone().confidence * 100)}%`}
+              </span>
+            </div>
+          </Show>
         </div>
 
         {/* Right Panel Stack */}

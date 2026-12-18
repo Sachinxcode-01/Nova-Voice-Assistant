@@ -1,6 +1,7 @@
 import { X } from 'lucide-solid';
 import { For, Show } from 'solid-js';
 import { ultronStore } from '../../state/ultronStore';
+import { AudioMonitor } from './AudioMonitor';
 
 function formatTs(ts: number): string {
   const d = new Date(ts);
@@ -8,72 +9,63 @@ function formatTs(ts: number): string {
 }
 
 export function ActivityDrawer() {
+  const name = () => (ultronStore.settings().assistantName || 'Nova').trim() || 'Nova';
+
   return (
     <>
       <div class="jv-drawer-backdrop" onClick={() => ultronStore.setActivityOpen(false)} />
-      <aside class="jv-drawer jv-actions" aria-label="Activity">
+      <aside class="jv-drawer jv-actions jv-log-panel" aria-label="Agent logs">
         <div class="jv-drawer-head">
-          <h2>Activity</h2>
+          <div>
+            <h2 class="jv-log-title">Agent logs</h2>
+            <div class="jv-log-sub">
+              {`Live voice monitor and every tool ${name()} used · newest first`}
+            </div>
+          </div>
           <button
             type="button"
             class="jv-icon"
-            aria-label="Close activity"
+            aria-label="Close agent logs"
             onClick={() => ultronStore.setActivityOpen(false)}
           >
             <X size={18} />
           </button>
         </div>
 
-        <p style={{ margin: '0 0 16px', 'font-size': '13px', color: 'var(--muted)' }}>
-          {`Every tool ${(ultronStore.settings().assistantName || 'Nova').trim() || 'Nova'} used, newest first. Secrets and codes are hidden.`}
-        </p>
+        <AudioMonitor />
+
+        <div class="jv-log-section">
+          <span class="jv-log-section-title">Tool activity</span>
+          <span class="jv-log-count">{ultronStore.toolFeed().length}</span>
+        </div>
 
         <Show
           when={ultronStore.toolFeed().length > 0}
           fallback={
-            <div style={{ color: 'var(--muted)', 'font-size': '14px', padding: '24px 0' }}>
-              Nothing yet.
+            <div class="jv-log-empty">
+              {`Nothing yet. Ask ${name()} to do something and it will appear here with time, channel and result.`}
             </div>
           }
         >
-          <div style={{ display: 'flex', 'flex-direction': 'column', gap: '10px' }}>
+          <div class="jv-log-list">
             <For each={ultronStore.toolFeed()}>
               {(item) => (
                 <div
-                  style={{
-                    border: '1px solid var(--line)',
-                    'border-radius': '10px',
-                    padding: '12px',
-                    background: 'rgba(255,255,255,0.03)',
-                  }}
+                  class="jv-logcard"
+                  data-channel={item.channel || 'tool'}
+                  data-status={item.status || 'done'}
                 >
-                  <div style={{ display: 'flex', 'justify-content': 'space-between', gap: '8px', 'margin-bottom': '4px' }}>
-                    <strong style={{ 'font-family': 'var(--mono)', 'font-size': '12.5px', color: 'var(--acc)' }}>
-                      {item.name}
-                    </strong>
-                    <span style={{ 'font-family': 'var(--mono)', 'font-size': '11px', color: 'var(--muted)' }}>
-                      {`${formatTs(item.ts)} · ${item.channel}`}
+                  <div class="jv-logcard__top">
+                    <span class="jv-logcard__name">{item.name.replace(/_/g, ' ')}</span>
+                    <span class="jv-logcard__meta">
+                      <i class="jv-logcard__status" />
+                      {`${formatTs(item.ts)} · ${item.channel || 'voice'}`}
                     </span>
                   </div>
                   <Show when={item.args && item.args !== '{}'}>
-                    <pre
-                      style={{
-                        margin: '6px 0',
-                        padding: '6px 8px',
-                        'border-radius': '6px',
-                        background: 'rgba(0,0,0,0.35)',
-                        'font-family': 'var(--mono)',
-                        'font-size': '11.5px',
-                        'white-space': 'pre-wrap',
-                        'word-break': 'break-word',
-                      }}
-                    >
-                      {item.args}
-                    </pre>
+                    <pre class="jv-logcard__args">{item.args}</pre>
                   </Show>
-                  <div style={{ 'font-size': '13px', color: 'var(--text)', 'white-space': 'pre-wrap' }}>
-                    {item.result}
-                  </div>
+                  <div class="jv-logcard__result">{item.result || 'Done'}</div>
                 </div>
               )}
             </For>

@@ -208,7 +208,7 @@ export const DEFAULT_SETTINGS: UltronSettings = {
   callUser: 'sir',
   createdBy: 'Sachin',
   ownerName: 'Sachin',
-  pauseMs: 1600,
+  pauseMs: 300,
   bargeIn: true,
   micSensitivity: 3,
   wakeWord: true,

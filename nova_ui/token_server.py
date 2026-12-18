@@ -686,7 +686,7 @@ def _health_payload() -> dict[str, Any]:
             "wakeWord": os.environ.get("NOVA_WAKE_WORD", "1")
             not in ("0", "false", "no"),
             "bargeIn": os.environ.get("NOVA_BARGE_IN", "1") not in ("0", "false", "no"),
-            "pauseMs": int(os.environ.get("NOVA_PAUSE_MS", "1600") or "1600"),
+            "pauseMs": max(150, min(1500, int(os.environ.get("NOVA_PAUSE_MS", "300") or "300"))),
             "ownerLock": os.environ.get("NOVA_OWNER_LOCK", "0") in ("1", "true", "yes"),
             "voiceprintEnrolled": vp_info["enrolled"],
             "tourDone": (
@@ -760,6 +760,7 @@ _LOG_ICONS = {
     "PILOT": "🧭",
     "UI": "🎨",
     "MIC": "🎙️",
+    "TONE": "🎭",
     "ERROR": "❌",
 }
 
@@ -1240,6 +1241,17 @@ class BridgeHub:
                 win32.set_orb_state("listening" if enabled else "idle")
             return
 
+        if mtype == "voice_tone":
+            mood = str(data.get("mood") or "neutral").strip().lower()
+            if mood != getattr(self, "_last_tone_mood", ""):
+                self._last_tone_mood = mood
+                _tlog(
+                    "TONE",
+                    f"User voice tone: {mood} "
+                    f"({data.get('confidence', '?')}%, energy {data.get('energy', '?')}%)",
+                )
+            return
+
         if mtype == "livekit_state":
             prev_st = (self.livekit_room_state, self.livekit_agent_joined)
             self.livekit_room_state = str(data.get("state") or "disconnected")
@@ -1420,7 +1432,10 @@ class BridgeHub:
         )
         sys_prompt = (
             f"You are {assistant_name} (Nova Voice Assistant on Windows), built and created by {creator_name}. "
-            f"Your creator and owner is {owner_name}. {style_note}{user_note}{lang_note}"
+            f"Your creator and owner is {owner_name}. {style_note} "
+            "Talk like a warm, emotionally aware human friend: natural sentences, contractions, "
+            "brief and never robotic."
+            f"{user_note}{lang_note}"
         )
 
         reply_text = ""

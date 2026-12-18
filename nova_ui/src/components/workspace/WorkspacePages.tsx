@@ -11,6 +11,7 @@ import {
 } from 'lucide-solid';
 import { ALL_201_TOOLS, TOOL_SUITE_CATEGORIES } from '../../data/tools201Data';
 import { ultronStore } from '../../state/ultronStore';
+import { AudioMonitor } from '../voice/AudioMonitor';
 import { THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
 
 const GEMINI_VOICES = ['Charon', 'Puck', 'Kore', 'Fenrir', 'Aoede', 'Zephyr', 'Leda', 'Orus'];
@@ -386,17 +387,41 @@ export function WorkspacePages() {
         </Show>
 
         <Show when={r() === '/logs'}>
-          <h1 class="ws-display" style={{ margin: '0 0 12px', 'font-size': '26px' }}>Logs</h1>
-          <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
-            <For each={ultronStore.toolFeed()}>
-              {(item) => (
-                <div style={{ padding: '10px 14px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-surface)' }}>
-                  <div class="ws-mono" style={{ 'font-size': '12px', color: 'var(--color-accent)' }}>{item.name}</div>
-                  <div style={{ 'font-size': '13px', color: 'var(--color-text-secondary)' }}>{item.result || item.args}</div>
-                </div>
-              )}
-            </For>
+          <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '28px' }}>Agent logs</h1>
+          <p style={{ margin: '0 0 18px', 'font-size': '13.5px', color: 'var(--color-text-secondary)' }}>
+            {`Live microphone spectrum, detected voice tone, ${name()} response animation, and every tool call.`}
+          </p>
+          <div class="nlog-top">
+            <AudioMonitor />
           </div>
+          <Show
+            when={ultronStore.toolFeed().length > 0}
+            fallback={
+              <div class="nlog-empty">
+                {`Nothing yet. Ask ${name()} to do something and each tool call will appear here, newest first.`}
+              </div>
+            }
+          >
+            <div class="nlog-list">
+              <For each={ultronStore.toolFeed()}>
+                {(item) => (
+                  <div class="nlog-card" data-channel={item.channel || 'tool'} data-status={item.status || 'done'}>
+                    <div class="nlog-card__top">
+                      <span class="nlog-card__name">{item.name.replace(/_/g, ' ')}</span>
+                      <span class="nlog-card__meta">
+                        <i class="nlog-card__status" />
+                        {`${new Date(item.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · ${item.channel || 'voice'}`}
+                      </span>
+                    </div>
+                    <Show when={item.args && item.args !== '{}'}>
+                      <pre class="nlog-card__args">{item.args}</pre>
+                    </Show>
+                    <div class="nlog-card__result">{item.result || 'Done'}</div>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
         </Show>
 
         <Show when={r() === '/settings'}>

@@ -1,0 +1,486 @@
+/* ==========================================================================
+   Agent Logs · Live audio monitor (mic spectrum + Nova response animation)
+   Clean, colourful, professional panel shared by the Activity drawer and /logs
+   ========================================================================== */
+
+.nova-audio {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(94, 234, 255, 0.24);
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgba(34, 211, 238, 0.16), transparent 55%),
+    radial-gradient(120% 120% at 100% 100%, rgba(192, 132, 252, 0.16), transparent 55%),
+    linear-gradient(180deg, #081120 0%, #060b16 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 14px 34px rgba(2, 6, 16, 0.45);
+  color: #eaf2ff;
+}
+
+.nova-audio[data-phase="speaking"] {
+  border-color: rgba(251, 113, 133, 0.5);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 38px rgba(251, 113, 133, 0.18);
+}
+
+@media (max-width: 520px) {
+  .nova-audio {
+    grid-template-columns: 1fr;
+  }
+}
+
+.nova-audio__lane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(4, 10, 22, 0.62);
+  min-width: 0;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.nova-audio__lane--mic.active {
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.14);
+}
+
+.nova-audio__lane--nova.active {
+  border-color: rgba(251, 113, 133, 0.55);
+  box-shadow: 0 0 22px rgba(251, 113, 133, 0.16);
+}
+
+.nova-audio__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nova-audio__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-hud-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #a9bcd8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nova-audio__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 7px;
+  background: #64748b;
+}
+
+.nova-audio__lane--mic .nova-audio__dot {
+  background: #22d3ee;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
+}
+
+.nova-audio__lane--nova .nova-audio__dot {
+  background: #fb7185;
+  box-shadow: 0 0 10px rgba(251, 113, 133, 0.9);
+}
+
+.nova-audio__lane:not(.active) .nova-audio__dot {
+  background: #475569;
+  box-shadow: none;
+  opacity: 0.7;
+}
+
+.nova-audio__lane.active .nova-audio__dot {
+  animation: novaAudioPulse 1.15s ease-in-out infinite;
+}
+
+@keyframes novaAudioPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: 0.45; transform: scale(0.78); }
+}
+
+.nova-audio__badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--font-hud-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.nova-audio__lane--mic.active .nova-audio__badge {
+  color: #67e8f9;
+  border-color: rgba(34, 211, 238, 0.45);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.nova-audio__lane--nova.active .nova-audio__badge {
+  color: #fda4af;
+  border-color: rgba(251, 113, 133, 0.5);
+  background: rgba(251, 113, 133, 0.14);
+}
+
+.nova-audio__spec {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 82px;
+  padding: 8px 8px 6px;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.55), rgba(2, 6, 16, 0.85));
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  overflow: hidden;
+  position: relative;
+}
+
+.nova-audio__spec::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0,
+    transparent 18px,
+    rgba(148, 163, 184, 0.07) 19px
+  );
+}
+
+.nova-audio__bar {
+  flex: 1 1 0;
+  height: 100%;
+  min-width: 2px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.nova-audio__bar > i {
+  display: block;
+  width: 100%;
+  height: var(--bar-h, 8%);
+  min-height: 3px;
+  border-radius: 999px;
+  transform-origin: bottom center;
+  transition: height 70ms linear;
+  background: linear-gradient(to top, #22d3ee 0%, #3b82f6 55%, #a855f7 100%);
+}
+
+.nova-audio__lane--nova .nova-audio__bar > i {
+  background: linear-gradient(to top, #fbbf24 0%, #fb7185 55%, #c084fc 100%);
+}
+
+.nova-audio__lane--mic.active .nova-audio__bar > i {
+  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.55));
+}
+
+.nova-audio__lane--nova.active .nova-audio__bar > i {
+  filter: drop-shadow(0 0 4px rgba(251, 113, 133, 0.6));
+}
+
+.nova-audio__lane:not(.active) .nova-audio__bar > i {
+  opacity: 0.5;
+  animation: novaAudioIdle 2.2s ease-in-out infinite;
+}
+
+@keyframes novaAudioIdle {
+  0%, 100% { transform: scaleY(0.4); opacity: 0.4; }
+  50%      { transform: scaleY(1); opacity: 0.75; }
+}
+
+.nova-audio__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 11.5px;
+  color: #8da2c0;
+  min-width: 0;
+}
+
+.nova-audio__foot span {
+  flex: 0 0 auto;
+}
+
+.nova-audio__foot strong {
+  color: #f1f7ff;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+  min-width: 0;
+}
+
+/* ---- Activity drawer shell (Voice HUD) ---- */
+.jv-drawer.jv-actions.jv-log-panel {
+  width: min(560px, 100%);
+  background:
+    radial-gradient(120% 60% at 100% 0%, color-mix(in srgb, var(--acc) 10%, transparent), transparent 60%),
+    #060d17;
+  padding: 20px 20px 26px;
+  gap: 12px;
+}
+
+.jv-log-title {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, #67e8f9, #a78bfa 55%, #fb7185);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.jv-log-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.jv-log-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.jv-log-section-title {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #9fb6d4;
+}
+
+.jv-log-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.jv-log-empty,
+.nlog-empty {
+  padding: 18px 14px;
+  border-radius: 12px;
+  border: 1px dashed rgba(148, 163, 184, 0.3);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #93a6c2;
+  background: rgba(8, 15, 28, 0.5);
+}
+
+.jv-log-list,
+.nlog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.nlog-top {
+  margin-bottom: 14px;
+}
+
+/* ---- Log cards ---- */
+.jv-logcard,
+.nlog-card {
+  --ch: #38bdf8;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-left: 3px solid var(--ch);
+  padding: 11px 12px;
+  display: grid;
+  gap: 6px;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.jv-logcard {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text);
+}
+
+.nlog-card {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.jv-logcard:hover,
+.nlog-card:hover {
+  border-color: rgba(148, 163, 184, 0.3);
+  border-left-color: var(--ch);
+  transform: translateY(-1px);
+}
+
+.jv-logcard[data-channel="voice"],
+.nlog-card[data-channel="voice"] { --ch: #fb7185; }
+
+.jv-logcard[data-channel="text"],
+.nlog-card[data-channel="text"] { --ch: #38bdf8; }
+
+.jv-logcard[data-channel="workspace"],
+.nlog-card[data-channel="workspace"] { --ch: #a78bfa; }
+
+.jv-logcard[data-channel="pilot"],
+.nlog-card[data-channel="pilot"] { --ch: #fbbf24; }
+
+.jv-logcard[data-channel="tool"],
+.nlog-card[data-channel="tool"] { --ch: #34d399; }
+
+.jv-logcard[data-status="error"],
+.nlog-card[data-status="error"] { --ch: #f87171; }
+
+.jv-logcard[data-status="running"],
+.nlog-card[data-status="running"] { --ch: #fbbf24; }
+
+.jv-logcard__top,
+.nlog-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.jv-logcard__name,
+.nlog-card__name {
+  font-family: var(--font-hud-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jv-logcard__meta,
+.nlog-card__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  font-family: var(--font-hud-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: #8da2c0;
+}
+
+.nlog-card__meta {
+  color: var(--color-text-tertiary);
+}
+
+.jv-logcard__status,
+.nlog-card__status {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+  flex: 0 0 7px;
+}
+
+.jv-logcard[data-status="running"] .jv-logcard__status,
+.nlog-card[data-status="running"] .nlog-card__status {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.7);
+  animation: novaAudioPulse 1s ease-in-out infinite;
+}
+
+.jv-logcard[data-status="error"] .jv-logcard__status,
+.nlog-card[data-status="error"] .nlog-card__status {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.7);
+}
+
+.jv-logcard__args,
+.nlog-card__args {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(2, 6, 16, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  font-family: var(--font-hud-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  color: #b9c9e2;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.nlog-card__args {
+  background: var(--color-bg-secondary);
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.jv-logcard__result,
+.nlog-card__result {
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.jv-logcard__result {
+  color: #e6eefc;
+}
+
+.nlog-card__result {
+  color: var(--color-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-audio__lane:not(.active) .nova-audio__bar > i,
+  .nova-audio__lane.active .nova-audio__dot {
+    animation: none !important;
+  }
+}
+
+/* ---- Compact tone chip in the Voice HUD ---- */
+.jv-tone-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(8, 15, 28, 0.65);
+  backdrop-filter: blur(8px);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #e6eefc;
+}
+
+.jv-tone-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 7px;
+}
