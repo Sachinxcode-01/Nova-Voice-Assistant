@@ -1,7 +1,5 @@
 import pyautogui
 import time
-import subprocess
-import os
 from livekit.agents import function_tool
 import pygetwindow as gw
 

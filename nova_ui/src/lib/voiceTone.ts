@@ -8,9 +8,7 @@ export type ToneMood =
   | 'sad'
   | 'confused'
   | 'surprised'
-  | 'bored'
-  | 'anxious'
-  | 'amused';
+  | 'anxious';
 
 export interface VoiceToneState {
   mood: ToneMood;
@@ -35,9 +33,7 @@ const TONE_META: Record<ToneMood, { label: string; color: string }> = {
   sad: { label: 'Sad', color: '#7aa7ff' },
   confused: { label: 'Unsure', color: '#b388ff' },
   surprised: { label: 'Surprised', color: '#f5a9b8' },
-  bored: { label: 'Bored', color: '#a0a4c2' },
   anxious: { label: 'Anxious', color: '#fab387' },
-  amused: { label: 'Amused', color: '#e4b0e5' },
 };
 
 export function neutralTone(): VoiceToneState {
@@ -251,12 +247,8 @@ export class VoiceToneAnalyzer {
       mood = 'confused';
     } else if (highEnergy && pitchHz > 200 && zcrN > 0.6 && energy > 0.6) {
       mood = 'surprised';
-    } else if (lowEnergy && rate < 2.5 && pitchVar < 1.5) {
-      mood = 'bored';
     } else if (mediumEnergy && mediumRate && pitchVar > 2.0 && zcrN > 0.3) {
       mood = 'anxious';
-    } else if (energy > 0.4 && rate > 3.0 && zcrN > 0.4) {
-      mood = 'amused';
     }
 
     const meta = TONE_META[mood];
