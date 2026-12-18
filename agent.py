@@ -210,6 +210,24 @@ from Tools.bytune import (
     bytune_play_liked,
     bytune_search_play_quick,
 )
+from Tools.vlc import (
+    open_vlc,
+    vlc_play,
+    vlc_pause,
+    vlc_next,
+    vlc_previous,
+    vlc_volume_up,
+    vlc_volume_down,
+    vlc_fullscreen,
+    vlc_stop,
+)
+from Tools.discord import (
+    open_discord,
+    discord_mute,
+    discord_deafen,
+    discord_push_to_talk,
+    discord_toggle_screen_share,
+)
 from Tools.set_wallpaper import set_wallpaper
 from Tools.user_choice import (
     add_user_instruction,
@@ -455,6 +473,22 @@ class UltimateAdvancedNova(Agent):
             bytune_play_song,
             bytune_play_liked,
             bytune_search_play_quick,
+            # Media & VLC
+            open_vlc,
+            vlc_play,
+            vlc_pause,
+            vlc_next,
+            vlc_previous,
+            vlc_volume_up,
+            vlc_volume_down,
+            vlc_fullscreen,
+            vlc_stop,
+            # Communication & Discord
+            open_discord,
+            discord_mute,
+            discord_deafen,
+            discord_push_to_talk,
+            discord_toggle_screen_share,
             set_wallpaper,
             # Preferences & student progress
             set_user_preference,
