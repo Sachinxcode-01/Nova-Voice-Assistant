@@ -5,7 +5,15 @@ import {
   TOOL_SUITE_CATEGORIES,
   type AssistantToolItem,
 } from '../data/tools201Data';
-import { NAV_ITEMS } from './Navbar';
+import { NAV_ITEMS, type NavSectionItem } from './Navbar';
+
+const PALETTE_SECTIONS: NavSectionItem[] = [
+  ...NAV_ITEMS,
+  { id: 'setup', label: 'Setup, Process & Usage', hash: '#setup' },
+  { id: 'install', label: 'Download v5.0.0 & SHA-256', hash: '#install' },
+  { id: 'mobile', label: 'Nova for Mobile (Coming Soon)', hash: '#mobile' },
+  { id: 'legal', label: 'GDPR & Legal Suite', hash: '#legal' },
+];
 
 interface CommandPaletteModalProps {
   open: boolean;
@@ -40,8 +48,8 @@ export function CommandPaletteModal({
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matchingSections = NAV_ITEMS.filter(
-      (n) => !q || n.label.toLowerCase().includes(q)
+    const matchingSections = PALETTE_SECTIONS.filter(
+      (n) => !q || n.label.toLowerCase().includes(q) || n.hash.toLowerCase().includes(q)
     ).map((n) => ({ kind: 'section' as const, section: n }));
 
     const matchingTools = (

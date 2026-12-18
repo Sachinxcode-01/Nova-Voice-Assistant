@@ -53,6 +53,8 @@ export interface VoiceProfile {
   character: string;
   languages: string;
   engine: string;
+  audioPath: string;
+  sampleTranscript: string;
 }
 
 export interface SecurityLayer {
@@ -321,14 +323,78 @@ export const WIZARD_STEPS = [
 ];
 
 export const VOICE_PROFILES: VoiceProfile[] = [
-  { name: 'Charon', character: 'Grounded, calm baritone suited for technical console work.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
-  { name: 'Aoede', character: 'Warm, clear cadence tuned for long conversational sessions.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
-  { name: 'Kore', character: 'Crisp, balanced articulation for quick tool feedback.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
-  { name: 'Puck', character: 'Upbeat, agile pacing with rapid turn handoff.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
-  { name: 'Fenrir', character: 'Deep, direct register built for focused desktop control.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
-  { name: 'Zephyr', character: 'Light, measured tone for quiet reading and summaries.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
-  { name: 'Leda', character: 'Even, composed voice for onboarding and guided setup.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
-  { name: 'Orus', character: 'Steady, low-fatigue delivery across extended coding sessions.', languages: 'English, Hindi, Hinglish', engine: 'Gemini 2.5 Flash Native Audio' },
+  {
+    name: 'Charon',
+    character: 'Grounded, calm baritone suited for technical console work.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/charon.mp3',
+    sampleTranscript:
+      'Hello, I am Charon. Tell me what to build or debug, and I will handle your Windows workspace cleanly.',
+  },
+  {
+    name: 'Aoede',
+    character: 'Warm, clear cadence tuned for long conversational sessions.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/aoede.mp3',
+    sampleTranscript:
+      'Hi there, I am Aoede. We can switch smoothly between English, Hindi, and Hinglish whenever you like.',
+  },
+  {
+    name: 'Kore',
+    character: 'Crisp, balanced articulation for quick tool feedback.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/kore.mp3',
+    sampleTranscript:
+      'Hey, I am Kore. VS Code is focused, screen brightness is at forty percent, and your alerts are ready.',
+  },
+  {
+    name: 'Puck',
+    character: 'Upbeat, agile pacing with rapid turn handoff.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/puck.mp3',
+    sampleTranscript:
+      'Hey! I am Puck. Just say the word to open apps, read a PDF, or jump straight into your next task.',
+  },
+  {
+    name: 'Fenrir',
+    character: 'Deep, direct register built for focused desktop control.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/fenrir.mp3',
+    sampleTranscript:
+      'I am Fenrir. Your keys stay in the local DPAPI vault, and every desktop command runs on your mark.',
+  },
+  {
+    name: 'Zephyr',
+    character: 'Light, measured tone for quiet reading and summaries.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/zephyr.mp3',
+    sampleTranscript:
+      'Hello, I am Zephyr. Ready to read through your documents, check schedules, and keep things calm.',
+  },
+  {
+    name: 'Leda',
+    character: 'Even, composed voice for onboarding and guided setup.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/leda.mp3',
+    sampleTranscript:
+      'Welcome, I am Leda. Let us walk through voiceprint calibration and get your Nova HUD ready in moments.',
+  },
+  {
+    name: 'Orus',
+    character: 'Steady, low-fatigue delivery across extended coding sessions.',
+    languages: 'English, Hindi, Hinglish',
+    engine: 'Gemini 2.5 Flash Native Audio',
+    audioPath: 'audio/voices/orus.mp3',
+    sampleTranscript:
+      'Hi, I am Orus. I will stay concise during long coding sessions and chime in whenever you need a hand.',
+  },
 ];
 
 export const SECURITY_LAYERS: SecurityLayer[] = [

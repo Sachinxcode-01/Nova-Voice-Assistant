@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowUpRight, Loader2, Mail, ShieldAlert } from 'lucide-react';
 import {
   CONTACT_EMAIL,
@@ -12,6 +12,7 @@ import { AnimatedHeading } from './AnimatedHeading';
 
 interface ContactSectionProps {
   onNavigate: (route: AppRoute, hash?: string) => void;
+  requestedTopic?: { topic: string; seq: number } | null;
 }
 
 interface FormValues {
@@ -51,12 +52,17 @@ function validateForm(values: FormValues): FormErrors {
   return errors;
 }
 
-export function ContactSection({ onNavigate }: ContactSectionProps) {
+export function ContactSection({ onNavigate, requestedTopic }: ContactSectionProps) {
   const [values, setValues] = useState<FormValues>(INITIAL_VALUES);
   const [touched, setTouched] = useState<Partial<Record<keyof FormValues, boolean>>>({});
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!requestedTopic?.topic) return;
+    setValues((prev) => ({ ...prev, topic: requestedTopic.topic }));
+  }, [requestedTopic]);
 
   const nameRef = useRef<HTMLInputElement | null>(null);
   const emailRef = useRef<HTMLInputElement | null>(null);

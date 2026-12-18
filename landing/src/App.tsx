@@ -8,9 +8,7 @@ import {
   Layers,
   Loader2,
   ShieldCheck,
-  Sparkles,
   Terminal,
-  Volume2,
 } from 'lucide-react';
 import { AnimatedHeading } from './components/AnimatedHeading';
 import { ContactSection } from './components/ContactSection';
@@ -29,6 +27,7 @@ import {
 import { Navbar } from './components/Navbar';
 import { SetupAndUsageSection } from './components/SetupAndUsageSection';
 import { TelemetryDashboard } from './components/TelemetryDashboard';
+import { VoiceProfilesPanel } from './components/VoiceProfilesPanel';
 import { LEGAL_DOCUMENTS } from './data/legalData';
 import type { AssistantToolItem } from './data/tools201Data';
 
@@ -49,7 +48,6 @@ import {
   MANUAL_WORKFLOW_STEPS,
   NOVA_WORKFLOW_STEPS,
   SECURITY_LAYERS,
-  VOICE_PROFILES,
   WIZARD_STEPS,
   type OrbPreviewState,
 } from './data/novaData';
@@ -83,7 +81,6 @@ export function App() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLDivElement | null>(null);
   const comparisonListRef = useRef<HTMLUListElement | null>(null);
-  const voiceDetailRef = useRef<HTMLDivElement | null>(null);
   const simTimersRef = useRef<number[]>([]);
 
   const [route, setRoute] = useState<AppRoute>(() => resolveCurrentRoute());
@@ -94,7 +91,6 @@ export function App() {
   const [orbThemeId, setOrbThemeId] = useState<string>('arc');
   const [orbPaused, setOrbPaused] = useState(false);
   const [comparisonView, setComparisonView] = useState<'nova' | 'manual'>('nova');
-  const [activeVoiceName, setActiveVoiceName] = useState<string>(VOICE_PROFILES[0].name);
   const [bannerLoaded, setBannerLoaded] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   const [downloadTriggerCount, setDownloadTriggerCount] = useState(0);
@@ -110,6 +106,10 @@ export function App() {
     }
     return LEGAL_DOCUMENTS[0].id;
   });
+  const [contactTopicRequest, setContactTopicRequest] = useState<{
+    topic: string;
+    seq: number;
+  } | null>(null);
   const [cookieDialogOpen, setCookieDialogOpen] = useState<boolean>(false);
 
   useEffect(() => {
@@ -123,9 +123,6 @@ export function App() {
     window.addEventListener('scroll', onScrollShowConsent, { passive: true });
     return () => window.removeEventListener('scroll', onScrollShowConsent);
   }, [consent, route]);
-
-  const currentVoice =
-    VOICE_PROFILES.find((v) => v.name === activeVoiceName) ?? VOICE_PROFILES[0];
 
   const comparisonSteps =
     comparisonView === 'nova' ? NOVA_WORKFLOW_STEPS : MANUAL_WORKFLOW_STEPS;
@@ -273,7 +270,7 @@ export function App() {
             clearProps: 'transform,opacity',
             scrollTrigger: {
               trigger: el,
-              start: 'top 86%',
+              start: 'top 96%',
               once: true,
             },
           });
@@ -308,7 +305,7 @@ export function App() {
             clearProps: 'transform,opacity',
             scrollTrigger: {
               trigger: container,
-              start: 'top 84%',
+              start: 'top 96%',
               once: true,
             },
           });
@@ -349,12 +346,6 @@ export function App() {
     setComparisonView(view);
     animatePanelSwap(comparisonListRef.current);
     trackEvent('workflow_comparison_toggle', { view });
-  };
-
-  const handleVoiceChange = (name: string) => {
-    setActiveVoiceName(name);
-    animatePanelSwap(voiceDetailRef.current);
-    trackEvent('voice_profile_select', { profile: name });
   };
 
   const handleDownloadIntent = (source: string) => {
@@ -691,53 +682,7 @@ export function App() {
                   </ol>
                 </div>
 
-                <div className="voice-panel">
-                  <div className="voice-panel__head">
-                    <span className="voice-panel__badge">
-                      <Volume2 size={15} strokeWidth={1.85} aria-hidden="true" />
-                      <span>Gemini Native Audio</span>
-                    </span>
-                    <div className="eq-bars" aria-hidden="true">
-                      <span />
-                      <span />
-                      <span />
-                      <span />
-                    </div>
-                  </div>
-                  <h3>Eight calibrated voice profiles</h3>
-                  <p style={{ color: 'var(--color-muted)' }}>
-                    Switch voices and HUD themes live during onboarding or inside the Settings drawer while keeping English, Hindi, and Hinglish active.
-                  </p>
-
-                  <div className="voice-pills" role="group" aria-label="Gemini voice profiles">
-                    {VOICE_PROFILES.map((profile) => (
-                      <button
-                        key={profile.name}
-                        type="button"
-                        className="chip-btn"
-                        aria-pressed={activeVoiceName === profile.name}
-                        onClick={() => handleVoiceChange(profile.name)}
-                      >
-                        {profile.name}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div ref={voiceDetailRef} className="voice-detail">
-                    <div className="voice-detail__top">
-                      <div className="voice-detail__name">{currentVoice.name}</div>
-                      <span className="voice-detail__tag">
-                        <Sparkles size={13} strokeWidth={1.85} aria-hidden="true" />
-                        <span>Active Profile</span>
-                      </span>
-                    </div>
-                    <p>{currentVoice.character}</p>
-                    <div className="moment-meta" style={{ marginTop: 'var(--space-xs)' }}>
-                      {currentVoice.languages}
-                    </div>
-                    <div className="moment-meta">{currentVoice.engine}</div>
-                  </div>
-                </div>
+                <VoiceProfilesPanel />
               </div>
             </section>
 
@@ -837,10 +782,20 @@ export function App() {
             </section>
 
             {/* 8b. Nova for Mobile (Coming Soon — Scope & Timeline TBD) */}
-            <MobileRoadmapSection />
+            <MobileRoadmapSection
+              onRequestNotify={() =>
+                setContactTopicRequest((prev) => ({
+                  topic: 'Mobile feature request',
+                  seq: (prev?.seq ?? 0) + 1,
+                }))
+              }
+            />
 
             {/* 9. Direct Contact & Support Form */}
-            <ContactSection onNavigate={navigate} />
+            <ContactSection
+              onNavigate={navigate}
+              requestedTopic={contactTopicRequest}
+            />
 
             {/* 10. Legal, GDPR & Compliance Suite (01–15) */}
             <Suspense
