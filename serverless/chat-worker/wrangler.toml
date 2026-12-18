@@ -5,7 +5,7 @@ compatibility_date = "2026-01-01"
 [vars]
 # Comma-separated origins allowed to call this Worker.
 # Add your local dev origin if you test locally.
-ALLOWED_ORIGINS = "https://sachinxcode-01.github.io,http://localhost:5173,http://127.0.0.1:5173"
+ALLOWED_ORIGINS = "https://sachinxcode-01.github.io,https://nova-voice-assistant-ai.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
 # Optional: change the Gemini model.
 GEMINI_MODEL = "gemini-2.5-flash"
 
