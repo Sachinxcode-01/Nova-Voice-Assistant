@@ -117,7 +117,7 @@ async def vlc_volume_up() -> str:
             vlc_windows[0].activate()
             time.sleep(0.5)
 
-        pyautogui.hotkey('ctrl', 'up')
+        pyautogui.press('+')
         return "🔊 Volume up"
 
     except Exception as e:
@@ -133,7 +133,7 @@ async def vlc_volume_down() -> str:
             vlc_windows[0].activate()
             time.sleep(0.5)
 
-        pyautogui.hotkey('ctrl', 'down')
+        pyautogui.press('-')
         return "🔉 Volume down"
 
     except Exception as e:
