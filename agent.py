@@ -200,6 +200,16 @@ from Tools.spotify import (
     spotify_pause,
     spotify_search_play_quick,
 )
+from Tools.bytune import (
+    open_bytune,
+    bytune_play,
+    bytune_pause,
+    bytune_next,
+    bytune_previous,
+    bytune_play_song,
+    bytune_play_liked,
+    bytune_search_play_quick,
+)
 from Tools.set_wallpaper import set_wallpaper
 from Tools.user_choice import (
     add_user_instruction,
@@ -436,6 +446,15 @@ class UltimateAdvancedNova(Agent):
             spotify_play_liked,
             spotify_pause,
             spotify_search_play_quick,
+            # Media & ByTune
+            open_bytune,
+            bytune_play,
+            bytune_pause,
+            bytune_next,
+            bytune_previous,
+            bytune_play_song,
+            bytune_play_liked,
+            bytune_search_play_quick,
             set_wallpaper,
             # Preferences & student progress
             set_user_preference,
