@@ -14,6 +14,7 @@ import { AnimatedHeading } from './components/AnimatedHeading';
 import { ContactSection } from './components/ContactSection';
 import { CookieBanner } from './components/CookieBanner';
 import { DotMatrixHandsCanvas } from './components/DotMatrixHandsCanvas';
+import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
 import { GitHubStarButton } from './components/GitHubStarButton';
 import { InstallerDownloadCard } from './components/InstallerDownloadCard';
@@ -440,6 +441,7 @@ export function App() {
             route={route}
             onNavigate={navigate}
             onSectionClick={handleSectionLink}
+            onOpenSearch={() => setPaletteOpen(true)}
           />
         </header>
       )}
@@ -460,6 +462,7 @@ export function App() {
                 route={route}
                 onNavigate={navigate}
                 onSectionClick={handleSectionLink}
+                onOpenSearch={() => setPaletteOpen(true)}
               />
 
               <div className="copy">
@@ -690,6 +693,9 @@ export function App() {
             <SetupAndUsageSection
               onDownloadStart={(src) => handleDownloadIntent(src)}
             />
+
+            {/* 6.6. Frequently Asked Questions */}
+            <FaqSection />
 
             {/* 7. Security & Privacy Architecture */}
             <section id="security" className="section section--compact" aria-labelledby="security-heading">

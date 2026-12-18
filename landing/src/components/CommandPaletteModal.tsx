@@ -10,6 +10,7 @@ import { NAV_ITEMS, type NavSectionItem } from './Navbar';
 const PALETTE_SECTIONS: NavSectionItem[] = [
   ...NAV_ITEMS,
   { id: 'setup', label: 'Setup, Process & Usage', hash: '#setup' },
+  { id: 'faq', label: 'FAQ', hash: '#faq' },
   { id: 'install', label: 'Download v5.0.0 & SHA-256', hash: '#install' },
   { id: 'mobile', label: 'Nova for Mobile (Coming Soon)', hash: '#mobile' },
   { id: 'legal', label: 'GDPR & Legal Suite', hash: '#legal' },

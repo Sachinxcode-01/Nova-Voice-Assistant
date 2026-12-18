@@ -79,6 +79,11 @@ export function Footer({
                 </a>
               </li>
               <li>
+                <a href="#faq" onClick={() => onSectionLink('#faq')}>
+                  FAQ
+                </a>
+              </li>
+              <li>
                 <a href="#security" onClick={() => onSectionLink('#security')}>
                   DPAPI Vault &amp; Security
                 </a>

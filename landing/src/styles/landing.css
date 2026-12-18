@@ -147,6 +147,45 @@
   margin-left: 10px;
 }
 
+.nav-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--color-rule-2);
+  background: var(--color-paper-2);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out);
+}
+
+.nav-search-btn:hover {
+  border-color: var(--ink);
+  background: var(--bg);
+}
+
+.nav-search-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.nav-search-btn__kbd {
+  font-family: var(--font-outlier);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--color-rule-2);
+  background: var(--bg);
+  color: var(--sub);
+}
+
 /* GitHub Star Pill Button (Kindred Warm Editorial Palette) */
 .gh-star-pill {
   display: inline-flex;
@@ -354,6 +393,15 @@
   .hero-nav .signin {
     padding: 8px 14px;
     font-size: 12.5px;
+  }
+
+  .nav-search-btn {
+    padding: 7px 11px;
+    font-size: 12.5px;
+  }
+
+  .nav-search-btn__kbd {
+    display: none;
   }
 
   .copy {
@@ -3440,6 +3488,78 @@
 }
 
 /* ==========================================================================
+   12b. FAQ
+   ========================================================================== */
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-card);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--color-paper-2);
+  box-shadow: var(--shadow-part);
+  overflow: hidden;
+}
+
+.faq-item + .faq-item {
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.faq-item__heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.faq-item__trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.faq-item__trigger:hover {
+  background: var(--bg);
+}
+
+.faq-item__trigger:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.faq-item__chevron {
+  flex-shrink: 0;
+  color: var(--sub);
+  transition: transform var(--dur-short) var(--ease-out);
+}
+
+.faq-item--open .faq-item__chevron {
+  transform: rotate(180deg);
+  color: var(--ink);
+}
+
+.faq-item__panel {
+  padding: 0 var(--space-lg) var(--space-md);
+}
+
+.faq-item__panel p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--sub);
+  max-width: 72ch;
+}
+
+/* ==========================================================================
    13. SETUP, PROCESS & USAGE GUIDE
    ========================================================================== */
 .guide-grid {
@@ -3888,6 +4008,12 @@
   }
 }
 
+@media (max-width: 480px) {
+  .nav-search-btn__label {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .live-pulse-dot::after,
   .orb-cycle-bar__fill,
@@ -3921,7 +4047,9 @@
   .usage-band,
   .process-card,
   .usage-card,
-  .usage-prompt-btn {
+  .usage-prompt-btn,
+  .faq-item__trigger,
+  .faq-item__chevron {
     transition: none !important;
   }
 }

@@ -1,12 +1,53 @@
-import { ArrowUp, Mic, Search, Sparkles, Square } from 'lucide-solid';
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { ArrowUp, Check, Copy, Mic, Search, Sparkles, Square } from 'lucide-solid';
+import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
+import { copyText } from '../../lib/clipboard';
 import { ultronStore } from '../../state/ultronStore';
+import { MarkdownMessage } from './MarkdownMessage';
 
 function timeGreeting(): string {
   const h = new Date().getHours();
   if (h < 12) return 'Good morning';
   if (h < 17) return 'Good afternoon';
   return 'Good evening';
+}
+
+function MessageBubble(props: { role: 'user' | 'assistant'; text: string }) {
+  const [copied, setCopied] = createSignal(false);
+  let timer: number | undefined;
+
+  onCleanup(() => window.clearTimeout(timer));
+
+  const isUser = () => props.role === 'user';
+
+  const handleCopy = async () => {
+    const ok = await copyText(props.text);
+    if (!ok) return;
+    setCopied(true);
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <div class={`ws-msg ${isUser() ? 'ws-msg--user' : 'ws-msg--assistant'}`}>
+      <div class="ws-msg__bubble">
+        <Show when={!isUser()} fallback={<span class="ws-msg__plain">{props.text}</span>}>
+          <MarkdownMessage text={props.text} />
+        </Show>
+      </div>
+      <button
+        type="button"
+        class="ws-msg__copy"
+        onClick={handleCopy}
+        aria-label={copied() ? 'Message copied' : 'Copy message'}
+        title="Copy message"
+      >
+        <Show when={copied()} fallback={<Copy size={13} />}>
+          <Check size={13} />
+        </Show>
+        <span>{copied() ? 'Copied' : 'Copy'}</span>
+      </button>
+    </div>
+  );
 }
 
 export function ChatArea() {
@@ -97,23 +138,7 @@ export function ChatArea() {
         >
           <div style={{ width: '100%', 'max-width': '760px', display: 'flex', 'flex-direction': 'column', gap: '14px' }}>
             <For each={activeThread()?.messages ?? []}>
-              {(m) => (
-                <div
-                  style={{
-                    'align-self': m.role === 'user' ? 'flex-end' : 'flex-start',
-                    'max-width': '84%',
-                    padding: '11px 15px',
-                    'border-radius': '14px',
-                    background: m.role === 'user' ? 'color-mix(in srgb, var(--color-accent) 18%, var(--color-surface))' : 'var(--color-surface)',
-                    border: '1px solid var(--color-border)',
-                    'font-size': '14.5px',
-                    'white-space': 'pre-wrap',
-                    'line-height': 1.5,
-                  }}
-                >
-                  {m.text}
-                </div>
-              )}
+              {(m) => <MessageBubble role={m.role} text={m.text} />}
             </For>
           </div>
         </Show>
