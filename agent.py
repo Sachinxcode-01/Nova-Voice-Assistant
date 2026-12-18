@@ -228,6 +228,13 @@ from Tools.discord import (
     discord_push_to_talk,
     discord_toggle_screen_share,
 )
+from Tools.loggy3 import (
+    open_loggy3,
+    loggy3_start,
+    loggy3_stop,
+    loggy3_open_sessions,
+    loggy3_open_account,
+)
 from Tools.set_wallpaper import set_wallpaper
 from Tools.user_choice import (
     add_user_instruction,
@@ -489,6 +496,12 @@ class UltimateAdvancedNova(Agent):
             discord_deafen,
             discord_push_to_talk,
             discord_toggle_screen_share,
+            # Loggy3 recording
+            open_loggy3,
+            loggy3_start,
+            loggy3_stop,
+            loggy3_open_sessions,
+            loggy3_open_account,
             set_wallpaper,
             # Preferences & student progress
             set_user_preference,
