@@ -54,6 +54,7 @@ landing/.agents/
 landing/.hallmark/
 landing/.taste-skill/
 landing/skills-lock.json
+.wrangler/
 
 # OS / IDE / temp
 .DS_Store
