@@ -235,6 +235,20 @@ from Tools.loggy3 import (
     loggy3_open_sessions,
     loggy3_open_account,
 )
+from Tools.telegram import (
+    open_telegram,
+    telegram_search,
+    telegram_send_message,
+    telegram_open_saved_messages,
+    telegram_open_archived,
+    telegram_navigate_next,
+    telegram_navigate_prev,
+    telegram_reply_message,
+    telegram_edit_last_message,
+    telegram_attach_file,
+    telegram_mute_chat,
+    telegram_new_chat,
+)
 from Tools.set_wallpaper import set_wallpaper
 from Tools.user_choice import (
     add_user_instruction,
@@ -502,6 +516,19 @@ class UltimateAdvancedNova(Agent):
             loggy3_stop,
             loggy3_open_sessions,
             loggy3_open_account,
+            # Telegram messaging
+            open_telegram,
+            telegram_search,
+            telegram_send_message,
+            telegram_open_saved_messages,
+            telegram_open_archived,
+            telegram_navigate_next,
+            telegram_navigate_prev,
+            telegram_reply_message,
+            telegram_edit_last_message,
+            telegram_attach_file,
+            telegram_mute_chat,
+            telegram_new_chat,
             set_wallpaper,
             # Preferences & student progress
             set_user_preference,
