@@ -8,5 +8,16 @@ export default defineConfig({
     target: 'es2022',
     outDir: 'dist',
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-react', test: /node_modules[\\/]react/ },
+            { name: 'vendor-gsap', test: /node_modules[\\/]gsap|@gsap/ },
+            { name: 'vendor-icons', test: /node_modules[\\/]lucide-react/ },
+          ],
+        },
+      },
+    },
   },
 });

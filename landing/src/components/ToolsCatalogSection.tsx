@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
   Brain,
@@ -14,6 +14,7 @@ import {
   Layers,
   Monitor,
   Music2,
+  Play,
   Radio,
   Search,
   Table2,
@@ -43,13 +44,29 @@ const CATEGORY_ICONS: Record<ToolCategoryIconKey, LucideIcon> = {
   radio: Radio,
 };
 
-export function ToolsCatalogSection() {
+interface ToolsCatalogSectionProps {
+  focusedTool?: AssistantToolItem | null;
+  onSimulateTool?: (tool: AssistantToolItem) => void;
+}
+
+export function ToolsCatalogSection({
+  focusedTool,
+  onSimulateTool,
+}: ToolsCatalogSectionProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedToolName, setCopiedToolName] = useState<string | null>(null);
   const [selectedTool, setSelectedTool] = useState<AssistantToolItem>(ALL_201_TOOLS[0]);
   const [expandedAll, setExpandedAll] = useState(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (focusedTool) {
+      setSelectedCategoryId(focusedTool.categoryId);
+      setSelectedTool(focusedTool);
+      setSearchQuery('');
+    }
+  }, [focusedTool]);
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -168,11 +185,10 @@ export function ToolsCatalogSection() {
                 role="tab"
                 aria-selected={isActive}
                 className={`suite-filter-card ${isActive ? 'suite-filter-card--active' : ''}`}
-                style={{ ['--suite-accent' as string]: cat.accent }}
                 onClick={() => handleSelectCategory(cat.id)}
               >
                 <div className="suite-filter-card__top">
-                  <span className="suite-filter-card__icon" style={{ color: cat.accent }}>
+                  <span className="suite-filter-card__icon">
                     <Icon size={16} strokeWidth={1.85} aria-hidden="true" />
                   </span>
                   <span className="suite-filter-card__count">
@@ -262,18 +278,30 @@ export function ToolsCatalogSection() {
                 <code className="tool-inspector-card__sig">
                   {selectedTool.name}({selectedTool.args.join(', ')})
                 </code>
-                <button
-                  type="button"
-                  className="chip-btn"
-                  onClick={() => handleCopySignature(selectedTool)}
-                >
-                  {copiedToolName === selectedTool.name ? (
-                    <Check size={14} strokeWidth={1.85} aria-hidden="true" />
-                  ) : (
-                    <Copy size={14} strokeWidth={1.85} aria-hidden="true" />
+                <div className="tool-inspector-card__actions">
+                  {onSimulateTool && (
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => onSimulateTool(selectedTool)}
+                    >
+                      <Play size={13} strokeWidth={1.9} aria-hidden="true" />
+                      <span>Simulate in Orb</span>
+                    </button>
                   )}
-                  <span>{copiedToolName === selectedTool.name ? 'Copied' : 'Copy call'}</span>
-                </button>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    onClick={() => handleCopySignature(selectedTool)}
+                  >
+                    {copiedToolName === selectedTool.name ? (
+                      <Check size={14} strokeWidth={1.85} aria-hidden="true" />
+                    ) : (
+                      <Copy size={14} strokeWidth={1.85} aria-hidden="true" />
+                    )}
+                    <span>{copiedToolName === selectedTool.name ? 'Copied' : 'Copy call'}</span>
+                  </button>
+                </div>
               </div>
               <p className="tool-inspector-card__desc">{selectedTool.description}</p>
             </div>
@@ -305,10 +333,7 @@ export function ToolsCatalogSection() {
                   <div key={category.id} className="tool-category-block">
                     <div className="tool-category-header">
                       <div className="tool-category-header__left">
-                        <span
-                          className="tool-category-header__icon"
-                          style={{ color: category.accent }}
-                        >
+                        <span className="tool-category-header__icon">
                           <CatIcon size={18} strokeWidth={1.85} aria-hidden="true" />
                         </span>
                         <div>
@@ -329,7 +354,6 @@ export function ToolsCatalogSection() {
                             key={tool.id}
                             type="button"
                             className={`tool-item-card ${isSelected ? 'tool-item-card--selected' : ''}`}
-                            style={{ ['--card-accent' as string]: category.accent }}
                             onClick={() => setSelectedTool(tool)}
                           >
                             <div className="tool-item-card__head">

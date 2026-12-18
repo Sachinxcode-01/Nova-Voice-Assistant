@@ -1,4 +1,4 @@
-import { ArrowUpRight, Download, GitBranch, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, GitBranch, Mail, ShieldCheck } from 'lucide-react';
 import { LEGAL_DOCUMENTS } from '../data/legalData';
 import {
   CONTACT_EMAIL,
@@ -31,41 +31,35 @@ export function Footer({
           <div className="footer-brand-col">
             <a
               href={buildRouteHref('/')}
-              className="brand-link"
+              className="brand"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate('/');
               }}
             >
-              <NovaBrandLogo size={38} />
-              <span className="brand-wordmark">
-                <span className="brand-name">Nova Voice Assistant</span>
-                <span className="brand-sub">v5.0.0 · Windows Desktop OS</span>
-              </span>
+              <NovaBrandLogo size={18} />
+              <span>Nova Voice Assistant</span>
             </a>
 
             <p className="footer-brand-copy">
-              Real-time Gemini Live audio, hybrid screen &amp; camera vision, and 201 modular Python automation tools secured by a local Windows DPAPI vault.
+              Real-time Gemini Live voice, hybrid screen and camera vision, and 201 Windows desktop automation tools secured by a local DPAPI vault.
             </p>
 
             <div className="footer-quick-actions">
-              <a
-                href={DIRECT_INSTALLER_URL}
-                download={INSTALLER_FILENAME}
-                className="btn btn--primary btn--quiet"
-              >
-                <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>Download Setup</span>
-              </a>
+              <span className="cta cta--sm">
+                <a href={DIRECT_INSTALLER_URL} download={INSTALLER_FILENAME}>
+                  Download Setup v5.0.0
+                </a>
+              </span>
               <a
                 href={REPO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn--quiet"
               >
-                <GitBranch size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>Source Repo</span>
-                <ArrowUpRight size={14} strokeWidth={1.8} aria-hidden="true" />
+                <GitBranch size={15} strokeWidth={1.85} aria-hidden="true" />
+                <span>GitHub Repo</span>
+                <ArrowUpRight size={14} strokeWidth={1.85} aria-hidden="true" />
               </a>
             </div>
           </div>
@@ -75,12 +69,12 @@ export function Footer({
             <ul className="footer-col-list">
               <li>
                 <a href="#workflow" onClick={() => onSectionLink('#workflow')}>
-                  Voice &amp; Manual Workflow
+                  Workflow Comparison
                 </a>
               </li>
               <li>
                 <a href="#telemetry" onClick={() => onSectionLink('#telemetry')}>
-                  Live Telemetry Dashboard
+                  Neural Orb &amp; Architecture
                 </a>
               </li>
               <li>
@@ -111,21 +105,13 @@ export function Footer({
                 </a>
               </li>
               <li>
-                <a
-                  href={CONTACT_ISSUES_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <a href={CONTACT_ISSUES_URL} target="_blank" rel="noopener noreferrer">
                   <span>GitHub Issue Tracker</span>
                   <ArrowUpRight size={13} strokeWidth={1.8} aria-hidden="true" />
                 </a>
               </li>
               <li>
-                <a
-                  href={CONTACT_SECURITY_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <a href={CONTACT_SECURITY_URL} target="_blank" rel="noopener noreferrer">
                   <ShieldCheck size={14} strokeWidth={1.8} aria-hidden="true" />
                   <span>Private Security Advisory</span>
                 </a>
@@ -190,11 +176,7 @@ export function Footer({
             Built by Sachin (Sachinxcode-01) · MIT Licensed · Nova Voice Assistant v5.0.0
           </span>
           <div className="footer-bar-actions">
-            <button
-              type="button"
-              className="footer-link-btn"
-              onClick={onOpenCookies}
-            >
+            <button type="button" className="footer-link-btn" onClick={onOpenCookies}>
               Cookie settings
             </button>
             <a href="#top" onClick={() => onSectionLink('#top')}>

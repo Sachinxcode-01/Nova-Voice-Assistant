@@ -1,5 +1,4 @@
 import {
-  Activity,
   AudioLines,
   Bell,
   Bot,
@@ -22,6 +21,7 @@ import {
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { ultronStore } from '../../state/ultronStore';
 import type { RoutePath, WorkspaceTheme } from '../../types/ultron';
+import { NovaLogoSvg } from './NovaLogoSvg';
 
 const NAV_ITEMS: { label: string; route: RoutePath; icon: typeof MessageSquare }[] = [
   { label: 'Chat', route: '/', icon: MessageSquare },
@@ -218,9 +218,9 @@ export function Sidebar(props: { collapsed: boolean; onToggle: () => void }) {
   return (
     <aside class="ws-sidebar" classList={{ collapsed: props.collapsed }}>
       <div style={{ padding: '14px 14px 10px', display: 'flex', 'align-items': 'center', 'justify-content': 'space-between' }}>
-        <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-          <Activity size={16} style={{ color: 'var(--color-accent)' }} />
-          <span class="ws-display" style={{ 'font-weight': 700, 'letter-spacing': '0.12em', 'font-size': '14px' }}>
+        <div style={{ display: 'flex', 'align-items': 'center', gap: '9px' }}>
+          <NovaLogoSvg size={26} />
+          <span class="ws-display" style={{ 'font-weight': 700, 'letter-spacing': '0.1em', 'font-size': '14px' }}>
             {((ultronStore.settings().assistantName || 'Nova').trim() || 'Nova').toUpperCase()}
           </span>
         </div>

@@ -9,30 +9,30 @@ html, body {
 
 html {
   scrollbar-color: var(--color-rule-2) var(--color-paper);
-  scroll-padding-top: 96px;
+  scroll-padding-top: 84px;
   scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
-  background-color: var(--color-paper);
-  color: var(--color-ink);
+  background-color: var(--bg);
+  color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--text-md);
-  line-height: 1.6;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  caret-color: var(--color-accent);
+  caret-color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--color-accent) 26%, transparent);
-  color: var(--color-ink);
+  background: rgba(17, 17, 17, 0.12);
+  color: var(--ink);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
 
@@ -45,7 +45,7 @@ a {
 h1, h2, h3, h4 {
   margin: 0;
   font-family: var(--font-display);
-  font-weight: var(--display-weight, 600);
+  font-weight: var(--display-weight, 500);
   font-synthesis: none;
   letter-spacing: var(--tracking-display);
   word-spacing: var(--tracking-word-gap);
@@ -57,11 +57,12 @@ h1, h2, h3, h4 {
 
 h1 {
   font-size: var(--text-display);
+  line-height: 1.04;
 }
 
 h2 {
   font-size: var(--text-section);
-  line-height: 1.12;
+  line-height: 1.1;
 }
 
 h3 {
@@ -71,8 +72,8 @@ h3 {
 
 .lead {
   font-size: var(--text-lead);
-  line-height: 1.55;
-  max-width: 56ch;
+  line-height: 1.48;
+  max-width: 54ch;
 }
 
 p {
@@ -121,18 +122,18 @@ button, input, select, textarea {
 @media (max-width: 64rem) {
   :root {
     --gutter: 24px;
-    --section-gap-s: 72px;
-    --section-gap: 88px;
-    --section-gap-l: 108px;
+    --section-gap-s: 68px;
+    --section-gap: 84px;
+    --section-gap-l: 100px;
   }
 }
 
 @media (max-width: 40rem) {
   :root {
-    --gutter: 16px;
+    --gutter: 18px;
     --section-gap-s: 52px;
-    --section-gap: 68px;
-    --section-gap-l: 84px;
+    --section-gap: 64px;
+    --section-gap-l: 80px;
     --gap-columns: 16px;
   }
 }

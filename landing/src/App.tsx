@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import {
-  AudioWaveform,
-  Cpu,
   Download,
   ExternalLink,
   FolderKey,
   Layers,
   Loader2,
-  Pause,
-  Play,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -20,6 +16,7 @@ import {
 import { AnimatedHeading } from './components/AnimatedHeading';
 import { ContactSection } from './components/ContactSection';
 import { CookieBanner } from './components/CookieBanner';
+import { DotMatrixHandsCanvas } from './components/DotMatrixHandsCanvas';
 import { Footer } from './components/Footer';
 import { InstallerDownloadCard } from './components/InstallerDownloadCard';
 import {
@@ -28,20 +25,27 @@ import {
   TermsPage,
   ThankYouPage,
 } from './components/LegalAndSystemPages';
-import { LegalHub } from './components/LegalHub';
-import { Navbar, NAV_ITEMS } from './components/Navbar';
-import { NeuralOrbCanvas } from './components/NeuralOrbCanvas';
+import { Navbar } from './components/Navbar';
 import { TelemetryDashboard } from './components/TelemetryDashboard';
-import { ToolsCatalogSection } from './components/ToolsCatalogSection';
 import { LEGAL_DOCUMENTS } from './data/legalData';
+import type { AssistantToolItem } from './data/tools201Data';
+
+const ToolsCatalogSection = lazy(() =>
+  import('./components/ToolsCatalogSection').then((m) => ({ default: m.ToolsCatalogSection }))
+);
+const LegalHub = lazy(() =>
+  import('./components/LegalHub').then((m) => ({ default: m.LegalHub }))
+);
+const CommandPaletteModal = lazy(() =>
+  import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+);
+
 import {
   DIRECT_INSTALLER_URL,
   INSTALLER_FILENAME,
   INSTALLER_SIZE_LABEL,
   MANUAL_WORKFLOW_STEPS,
-  NOVA_THEMES,
   NOVA_WORKFLOW_STEPS,
-  ORB_STATES,
   REPO_URL,
   SECURITY_LAYERS,
   VOICE_PROFILES,
@@ -79,10 +83,12 @@ export function App() {
   const progressRef = useRef<HTMLDivElement | null>(null);
   const comparisonListRef = useRef<HTMLUListElement | null>(null);
   const voiceDetailRef = useRef<HTMLDivElement | null>(null);
+  const simTimersRef = useRef<number[]>([]);
 
   const [route, setRoute] = useState<AppRoute>(() => resolveCurrentRoute());
-  const [activeSection, setActiveSection] = useState<string>('workflow');
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [focusedTool, setFocusedTool] = useState<AssistantToolItem | null>(null);
+  const [simulatedLabel, setSimulatedLabel] = useState<string>('');
   const [orbState, setOrbState] = useState<OrbPreviewState>('idle');
   const [orbThemeId, setOrbThemeId] = useState<string>('arc');
   const [orbPaused, setOrbPaused] = useState(false);
@@ -103,12 +109,20 @@ export function App() {
     }
     return LEGAL_DOCUMENTS[0].id;
   });
-  const [cookieDialogOpen, setCookieDialogOpen] = useState<boolean>(
-    () => getCookieConsent() === null
-  );
+  const [cookieDialogOpen, setCookieDialogOpen] = useState<boolean>(false);
 
-  const currentOrbSpec = ORB_STATES.find((s) => s.id === orbState) ?? ORB_STATES[0];
-  const currentOrbTheme = NOVA_THEMES.find((t) => t.id === orbThemeId) ?? NOVA_THEMES[3];
+  useEffect(() => {
+    if (consent !== null || route !== '/') return undefined;
+    const onScrollShowConsent = () => {
+      if (window.scrollY > 240) {
+        setCookieDialogOpen(true);
+        window.removeEventListener('scroll', onScrollShowConsent);
+      }
+    };
+    window.addEventListener('scroll', onScrollShowConsent, { passive: true });
+    return () => window.removeEventListener('scroll', onScrollShowConsent);
+  }, [consent, route]);
+
   const currentVoice =
     VOICE_PROFILES.find((v) => v.name === activeVoiceName) ?? VOICE_PROFILES[0];
 
@@ -149,55 +163,68 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (route !== '/') return undefined;
-    const sectionIds = NAV_ITEMS.map((item) => item.id);
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setActiveSection(entry.target.id);
-          }
-        }
-      },
-      { rootMargin: '-35% 0px -50% 0px', threshold: 0.01 }
-    );
-
-    for (const id of sectionIds) {
-      const el = document.getElementById(id);
-      if (el) observer.observe(el);
-    }
-
-    return () => observer.disconnect();
-  }, [route]);
-
-  const navigate = useCallback(
-    (targetRoute: AppRoute, hash?: string) => {
-      setMenuOpen(false);
-      const nextRoute = targetRoute === '404' ? '/' : targetRoute;
-      const href = buildRouteHref(nextRoute) + (hash ?? '');
-      if (window.location.protocol === 'file:') {
-        window.location.hash = nextRoute === '/' && hash ? hash : `#${nextRoute}`;
-      } else {
-        window.history.pushState({}, '', href);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
       }
-      setRoute(targetRoute);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      simTimersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
-      window.requestAnimationFrame(() => {
-        if (hash) {
-          const el = document.querySelector(hash);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth' });
-            return;
-          }
+  const navigate = useCallback((targetRoute: AppRoute, hash?: string) => {
+    const nextRoute = targetRoute === '404' ? '/' : targetRoute;
+    const href = buildRouteHref(nextRoute) + (hash ?? '');
+    if (window.location.protocol === 'file:') {
+      window.location.hash = nextRoute === '/' && hash ? hash : `#${nextRoute}`;
+    } else {
+      window.history.pushState({}, '', href);
+    }
+    setRoute(targetRoute);
+
+    window.requestAnimationFrame(() => {
+      if (hash) {
+        const el = document.querySelector(hash);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth' });
+          return;
         }
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      });
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    });
+  }, []);
+
+  const handleSimulateTool = useCallback((tool: AssistantToolItem) => {
+    simTimersRef.current.forEach((id) => window.clearTimeout(id));
+    simTimersRef.current = [];
+    setOrbPaused(false);
+    setSimulatedLabel(`${tool.name}()`);
+    document.getElementById('telemetry')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setOrbState('listen');
+    const t1 = window.setTimeout(() => setOrbState('hard'), 650);
+    const t2 = window.setTimeout(() => setOrbState('tool'), 1350);
+    const t3 = window.setTimeout(() => setOrbState('speak'), 2250);
+    const t4 = window.setTimeout(() => setSimulatedLabel(''), 4200);
+    simTimersRef.current = [t1, t2, t3, t4];
+  }, []);
+
+  const handleSelectToolFromPalette = useCallback(
+    (tool: AssistantToolItem) => {
+      setFocusedTool(tool);
+      if (route !== '/') {
+        navigate('/', '#tools');
+      } else {
+        document.getElementById('tools')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     },
-    []
+    [navigate, route]
   );
 
   const handleSectionLink = (hash: string) => {
-    setMenuOpen(false);
     if (route !== '/') {
       navigate('/', hash);
     }
@@ -222,21 +249,12 @@ export function App() {
           });
         }
 
-        gsap.from('.js-hero-item', {
-          y: 22,
-          opacity: 0,
-          duration: 0.68,
-          stagger: 0.08,
-          ease: 'power3.out',
-          clearProps: 'transform,opacity',
-        });
-
         const revealSections = gsap.utils.toArray<HTMLElement>('.js-reveal');
         revealSections.forEach((el) => {
           gsap.from(el, {
-            y: 26,
+            y: 22,
             opacity: 0,
-            duration: 0.64,
+            duration: 0.6,
             ease: 'power3.out',
             clearProps: 'transform,opacity',
             scrollTrigger: {
@@ -246,24 +264,6 @@ export function App() {
             },
           });
         });
-
-        const bentoCards = gsap.utils.toArray<HTMLElement>('.js-bento-card');
-        if (bentoCards.length) {
-          gsap.from(bentoCards, {
-            y: 20,
-            scale: 0.97,
-            opacity: 0,
-            duration: 0.5,
-            stagger: 0.07,
-            ease: 'power2.out',
-            clearProps: 'transform,opacity',
-            scrollTrigger: {
-              trigger: bentoCards[0].parentElement,
-              start: 'top 84%',
-              once: true,
-            },
-          });
-        }
       });
 
       return () => mm.revert();
@@ -276,8 +276,8 @@ export function App() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.fromTo(
       el,
-      { opacity: 0.35, y: 8 },
-      { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out', clearProps: 'transform,opacity' }
+      { opacity: 0.4, y: 8 },
+      { opacity: 1, y: 0, duration: 0.25, ease: 'power2.out', clearProps: 'transform,opacity' }
     );
   };
 
@@ -376,14 +376,15 @@ export function App() {
     <div ref={pageRef} className={showStickyMobileCta ? 'has-mobile-cta' : undefined}>
       {route === '/' && <div ref={progressRef} className="scroll-progress" aria-hidden="true" />}
 
-      <Navbar
-        route={route}
-        activeSection={activeSection}
-        menuOpen={menuOpen}
-        onToggleMenu={() => setMenuOpen((prev) => !prev)}
-        onNavigate={navigate}
-        onSectionClick={handleSectionLink}
-      />
+      {route !== '/' && (
+        <header className="subpage-header">
+          <Navbar
+            route={route}
+            onNavigate={navigate}
+            onSectionClick={handleSectionLink}
+          />
+        </header>
+      )}
 
       <main id="top">
         {route === '/privacy' && <PrivacyPage onNavigate={navigate} />}
@@ -393,169 +394,73 @@ export function App() {
 
         {route === '/' && (
           <>
-            {/* 1. Modern Split Studio Hero */}
+            {/* 1. Kindred Dot-Matrix Hands Hero (exact layout, palette, typography & rainbow-underglow CTA with Nova content) */}
             <section className="hero" aria-labelledby="hero-heading">
-              <div className="hero-grid-bg" aria-hidden="true" />
-              <div className="container hero-grid">
-                <div className="hero-copy">
-                  <div className="hero-status-chip js-hero-item">
-                    <span className="live-pulse-dot" aria-hidden="true" />
-                    <AudioWaveform size={14} strokeWidth={1.9} aria-hidden="true" />
-                    <span>Gemini Native Audio · 201 Windows Tools</span>
-                  </div>
+              <DotMatrixHandsCanvas />
 
-                  <AnimatedHeading
-                    as="h1"
-                    id="hero-heading"
-                    text="Speak once. Automate Windows."
-                    highlightWords={['Automate', 'Windows.']}
-                    immediate
-                  />
+              <Navbar
+                route={route}
+                onNavigate={navigate}
+                onSectionClick={handleSectionLink}
+              />
 
-                  <p className="lead js-hero-item">
-                    Real-time LiveKit voice, hybrid screen and camera vision, and 201 modular Python tools secured inside a local DPAPI vault.
-                  </p>
-
-                  <div className="hero-actions js-hero-item">
-                    <a
-                      href={DIRECT_INSTALLER_URL}
-                      download={INSTALLER_FILENAME}
-                      className="btn btn--primary btn--download-pro"
-                      aria-busy={downloadBusy}
-                      onClick={() => handleDownloadIntent('hero')}
-                    >
-                      {downloadBusy ? (
-                        <Loader2 size={18} strokeWidth={1.85} className="icon-spin" aria-hidden="true" />
-                      ) : (
-                        <Download size={18} strokeWidth={1.85} aria-hidden="true" />
-                      )}
-                      <span>
-                        {downloadBusy
-                          ? 'Starting Setup.exe...'
-                          : `Download Setup (${INSTALLER_SIZE_LABEL})`}
-                      </span>
-                    </a>
-
-                    <a href="#tools" className="btn btn--glass">
-                      <Cpu size={17} strokeWidth={1.85} aria-hidden="true" />
-                      <span>Explore 201 tools</span>
-                    </a>
-                  </div>
-
-                  <div className="hero-meta js-hero-item">
-                    <div className="hero-meta__card">
-                      <span className="hero-meta__label">Release</span>
-                      <span className="mono-value">v5.0.0</span>
-                    </div>
-                    <div className="hero-meta__card">
-                      <span className="hero-meta__label">Platform</span>
-                      <span className="mono-value">Win 10 / 11 x64</span>
-                    </div>
-                    <div className="hero-meta__card">
-                      <span className="hero-meta__label">Tool Registry</span>
-                      <span className="mono-value">201 Modules</span>
-                    </div>
-                    <div className="hero-meta__card">
-                      <span className="hero-meta__label">Maintainer</span>
-                      <span className="mono-value">Sachin</span>
-                    </div>
-                  </div>
+              <div className="copy">
+                <h1 id="hero-heading">
+                  <span className="g">Reconnecting</span>
+                  Voice &amp; Windows.
+                </h1>
+                <p>
+                  Real-time Gemini voice, screen vision, and 201 desktop tools built to feel effortless.
+                </p>
+                <div className="cta">
+                  <a
+                    href={DIRECT_INSTALLER_URL}
+                    download={INSTALLER_FILENAME}
+                    aria-busy={downloadBusy}
+                    onClick={() => handleDownloadIntent('hero')}
+                  >
+                    {downloadBusy ? 'Starting Setup...' : 'Download Nova v5.0.0'}
+                  </a>
                 </div>
+              </div>
 
-                {/* Live Interactive Neural Orb Console */}
-                <div
-                  className="orb-instrument js-hero-item"
-                  data-slot="hero-orb"
-                  data-kind="product"
-                  data-alt="Interactive Nova Neural Orb HUD"
-                >
-                  <div className="orb-instrument__header">
-                    <div className="orb-instrument__title-group">
-                      <span className="live-pulse-dot" aria-hidden="true" />
-                      <span className="orb-instrument__title">Neural Orb Studio</span>
-                    </div>
-                    <div className="orb-header-actions">
-                      <div
-                        className={`eq-bars ${orbPaused ? 'eq-bars--paused' : ''}`}
-                        aria-hidden="true"
-                      >
-                        <span />
-                        <span />
-                        <span />
-                        <span />
-                      </div>
-                      <button
-                        type="button"
-                        className="chip-btn"
-                        aria-pressed={orbPaused}
-                        onClick={() => setOrbPaused((prev) => !prev)}
-                      >
-                        {orbPaused ? (
-                          <Play size={14} strokeWidth={1.85} aria-hidden="true" />
-                        ) : (
-                          <Pause size={14} strokeWidth={1.85} aria-hidden="true" />
-                        )}
-                        <span>{orbPaused ? 'Resume' : 'Pause'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="orb-canvas-wrap">
-                    <NeuralOrbCanvas
-                      orbState={orbState}
-                      accentHex={currentOrbTheme.hex}
-                      paused={orbPaused}
-                    />
-                    <div className="orb-readout" role="status" aria-live="polite">
-                      <span>{currentOrbSpec.telemetry}</span>
-                      <span className="orb-readout__theme" style={{ color: currentOrbTheme.hex }}>
-                        {currentOrbTheme.label}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="orb-controls">
-                    <div className="segmented-row" role="group" aria-label="Orb activity states">
-                      {ORB_STATES.map((spec) => (
-                        <button
-                          key={spec.id}
-                          type="button"
-                          className="chip-btn"
-                          aria-pressed={orbState === spec.id}
-                          onClick={() => {
-                            setOrbState(spec.id);
-                            trackEvent('orb_state_change', { state: spec.id });
-                          }}
-                        >
-                          {spec.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="theme-swatches" role="group" aria-label="HUD accent themes">
-                      {NOVA_THEMES.map((theme) => (
-                        <button
-                          key={theme.id}
-                          type="button"
-                          className="swatch-btn"
-                          title={theme.label}
-                          aria-label={`Select ${theme.label} orb theme`}
-                          aria-pressed={orbThemeId === theme.id}
-                          onClick={() => {
-                            setOrbThemeId(theme.id);
-                            trackEvent('orb_theme_change', { theme: theme.id });
-                          }}
-                        >
-                          <span
-                            className="swatch-dot"
-                            style={{ backgroundColor: theme.hex }}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+              <div className="logos" aria-label="Nova core runtime stack">
+                <span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M3 15c0-7 5-12 14-12-1 9-6 14-13 13l-1 2-2-1z" />
+                  </svg>
+                  Gemini Live
+                </span>
+                <span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M10 1l8 4.5v9L10 19l-8-4.5v-9zM10 6l-4 2.3v4.4L10 15l4-2.3V8.3z" />
+                  </svg>
+                  LiveKit WebRTC
+                </span>
+                <span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M1 5q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0zm0 7q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0z" />
+                  </svg>
+                  201 Tools
+                </span>
+                <span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M10 1a9 9 0 110 18 9 9 0 010-18zm0 3a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z" />
+                  </svg>
+                  Screen Vision
+                </span>
+                <span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M1 17L7 6l3 5 3-7 6 13z" />
+                  </svg>
+                  DPAPI Vault
+                </span>
+                <span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M10 1l9 4-9 4-9-4zm-9 8l9 4 9-4v3l-9 4-9-4zm0 5l9 4 9-4v2l-9 4-9-4z" />
+                  </svg>
+                  Ollama Local
+                </span>
               </div>
             </section>
 
@@ -567,10 +472,9 @@ export function App() {
                     as="h2"
                     id="workflow-heading"
                     text="One voice turn replaces window hopping."
-                    highlightWords={['voice', 'turn']}
                   />
                   <p className="lead" style={{ marginTop: 'var(--space-md)', color: 'var(--color-muted)' }}>
-                    Compare switching apps by hand against routing voice, screen vision, and desktop automation directly through agent.py.
+                    Compare switching apps manually against routing voice, screen vision, and desktop control through agent.py.
                   </p>
                 </div>
 
@@ -612,8 +516,16 @@ export function App() {
               </div>
             </section>
 
-            {/* 3. Live Operations & Telemetry Dashboard */}
-            <TelemetryDashboard />
+            {/* 3. Live Neural Orb Studio & Architecture */}
+            <TelemetryDashboard
+              orbState={orbState}
+              orbThemeId={orbThemeId}
+              orbPaused={orbPaused}
+              simulatedLabel={simulatedLabel}
+              onChangeOrbState={setOrbState}
+              onChangeOrbTheme={setOrbThemeId}
+              onToggleOrbPaused={() => setOrbPaused((p) => !p)}
+            />
 
             {/* 4. Product Architecture Banner Showcase */}
             <section className="section section--compact" aria-labelledby="showcase-heading">
@@ -623,7 +535,6 @@ export function App() {
                     as="h2"
                     id="showcase-heading"
                     text="Synchronized browser HUD and diagnostic console."
-                    highlightWords={['browser', 'HUD']}
                     className="section-head__title"
                   />
                   <p className="section-head__lead lead">
@@ -659,15 +570,15 @@ export function App() {
                     </picture>
                   </div>
                   <figcaption className="showcase-caption">
-                    <div className="showcase-caption__item js-bento-card">
+                    <div className="showcase-caption__item">
                       <h3>LiveKit Realtime Voice</h3>
                       <p>Bidirectional WebRTC audio with per-device room isolation via device_id.</p>
                     </div>
-                    <div className="showcase-caption__item js-bento-card">
+                    <div className="showcase-caption__item">
                       <h3>Gemini 2.5 Flash Vision</h3>
                       <p>Primary audio and screen analysis with local Ollama fallback when offline.</p>
                     </div>
-                    <div className="showcase-caption__item js-bento-card">
+                    <div className="showcase-caption__item">
                       <h3>DPAPI Credential Vault</h3>
                       <p>Windows user-SID secret encryption paired with strict loopback bridge rules.</p>
                     </div>
@@ -677,7 +588,20 @@ export function App() {
             </section>
 
             {/* 5. All 201 Tools Category-Wise Explorer */}
-            <ToolsCatalogSection />
+            <Suspense
+              fallback={
+                <section id="tools" className="section section--compact">
+                  <div className="container">
+                    <p className="lead">Loading 201 assistant tools...</p>
+                  </div>
+                </section>
+              }
+            >
+              <ToolsCatalogSection
+                focusedTool={focusedTool}
+                onSimulateTool={handleSimulateTool}
+              />
+            </Suspense>
 
             {/* 6. 6-Step Setup Wizard & 8 Voice Profiles */}
             <section className="section" aria-labelledby="onboarding-heading">
@@ -687,7 +611,6 @@ export function App() {
                     as="h2"
                     id="onboarding-heading"
                     text="Six-step setup and voiceprint calibration."
-                    highlightWords={['voiceprint', 'calibration.']}
                   />
                   <ol className="wizard-ol">
                     {WIZARD_STEPS.map((step) => (
@@ -759,7 +682,6 @@ export function App() {
                     as="h2"
                     id="security-heading"
                     text="Local DPAPI vault and strict loopback isolation."
-                    highlightWords={['DPAPI', 'vault']}
                     className="section-head__title"
                   />
                   <p className="section-head__lead lead">
@@ -771,7 +693,7 @@ export function App() {
                   {SECURITY_LAYERS.map((layer, index) => {
                     const Icon = SECURITY_ICONS[index] ?? ShieldCheck;
                     return (
-                      <div key={layer.title} className="spec-row js-bento-card">
+                      <div key={layer.title} className="spec-row">
                         <div className="spec-row__title">
                           <span className="spec-row__icon-wrap">
                             <Icon size={20} strokeWidth={1.8} className="spec-row__icon" aria-hidden="true" />
@@ -795,7 +717,6 @@ export function App() {
                     as="h2"
                     id="install-heading"
                     text="Install Nova Voice Assistant v5.0.0 on Windows."
-                    highlightWords={['v5.0.0', 'Windows.']}
                   />
                   <p className="lead" style={{ color: 'var(--color-ink-2)' }}>
                     Run the signed setup wizard, store your GOOGLE_API_KEY in the DPAPI vault, and launch hands-free automation immediately.
@@ -821,29 +742,23 @@ export function App() {
                   </dl>
 
                   <div className="hero-actions">
-                    <a
-                      href={DIRECT_INSTALLER_URL}
-                      download={INSTALLER_FILENAME}
-                      className="btn btn--primary btn--download-pro"
-                      aria-busy={downloadBusy}
-                      onClick={() => handleDownloadIntent('install-band')}
-                    >
-                      {downloadBusy ? (
-                        <Loader2 size={18} strokeWidth={1.85} className="icon-spin" aria-hidden="true" />
-                      ) : (
-                        <Download size={18} strokeWidth={1.85} aria-hidden="true" />
-                      )}
-                      <span>
+                    <span className="cta">
+                      <a
+                        href={DIRECT_INSTALLER_URL}
+                        download={INSTALLER_FILENAME}
+                        aria-busy={downloadBusy}
+                        onClick={() => handleDownloadIntent('install-band')}
+                      >
                         {downloadBusy ? 'Downloading v5.0.0...' : `Download ${INSTALLER_FILENAME}`}
-                      </span>
-                    </a>
+                      </a>
+                    </span>
                     <a
                       href={REPO_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn btn--glass"
+                      className="btn"
                     >
-                      <ExternalLink size={18} strokeWidth={1.85} aria-hidden="true" />
+                      <ExternalLink size={17} strokeWidth={1.85} aria-hidden="true" />
                       <span>View source on GitHub</span>
                     </a>
                   </div>
@@ -861,13 +776,23 @@ export function App() {
             <ContactSection onNavigate={navigate} />
 
             {/* 10. Legal, GDPR & Compliance Suite (01–15) */}
-            <LegalHub
-              activeDocId={activeLegalId}
-              onSelectDoc={(id) => handleSelectLegalDoc(id, false)}
-              consent={legalConsentPrefs}
-              onSaveConsent={handleSaveLegalConsent}
-              onClearSiteData={handleClearSiteData}
-            />
+            <Suspense
+              fallback={
+                <section id="legal" className="section section--compact">
+                  <div className="container">
+                    <p className="lead">Loading legal documentation...</p>
+                  </div>
+                </section>
+              }
+            >
+              <LegalHub
+                activeDocId={activeLegalId}
+                onSelectDoc={(id) => handleSelectLegalDoc(id, false)}
+                consent={legalConsentPrefs}
+                onSaveConsent={handleSaveLegalConsent}
+                onClearSiteData={handleClearSiteData}
+              />
+            </Suspense>
           </>
         )}
       </main>
@@ -883,21 +808,21 @@ export function App() {
         <div className="mobile-sticky-cta" role="region" aria-label="Sticky download action">
           <div className="mobile-sticky-cta__meta">
             <span className="mobile-sticky-cta__title">Nova v5.0.0</span>
-            <span className="mobile-sticky-cta__sub">201 Tools · Win x64</span>
+            <span className="mobile-sticky-cta__sub">{INSTALLER_SIZE_LABEL} · Win x64</span>
           </div>
           <a
             href={DIRECT_INSTALLER_URL}
             download={INSTALLER_FILENAME}
-            className="btn btn--primary btn--quiet btn--download-pro"
+            className="btn btn--primary btn--quiet"
             aria-busy={downloadBusy}
             onClick={() => handleDownloadIntent('sticky-mobile')}
           >
             {downloadBusy ? (
-              <Loader2 size={16} strokeWidth={1.85} className="icon-spin" aria-hidden="true" />
+              <Loader2 size={15} strokeWidth={1.85} className="icon-spin" aria-hidden="true" />
             ) : (
-              <Download size={16} strokeWidth={1.85} aria-hidden="true" />
+              <Download size={15} strokeWidth={1.85} aria-hidden="true" />
             )}
-            <span>{downloadBusy ? 'Starting...' : 'Download Setup'}</span>
+            <span>{downloadBusy ? 'Starting...' : 'Download'}</span>
           </a>
         </div>
       )}
@@ -913,6 +838,18 @@ export function App() {
         }}
         onNavigate={navigate}
       />
+
+      <Suspense fallback={null}>
+        <CommandPaletteModal
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          onSelectTool={handleSelectToolFromPalette}
+          onSelectSection={(hash) => {
+            if (route !== '/') navigate('/', hash);
+            else document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth' });
+          }}
+        />
+      </Suspense>
     </div>
   );
 }

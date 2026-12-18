@@ -1,4 +1,15 @@
-import { For, Show, createEffect, createSignal, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onMount } from 'solid-js';
+import {
+  Cpu,
+  Database,
+  FileText,
+  HardDrive,
+  Lock,
+  Search,
+  ShieldCheck,
+  Sliders,
+} from 'lucide-solid';
+import { ALL_201_TOOLS, TOOL_SUITE_CATEGORIES } from '../../data/tools201Data';
 import { ultronStore } from '../../state/ultronStore';
 import { THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
 
@@ -22,6 +33,29 @@ export function WorkspacePages() {
   const [envActionMsg, setEnvActionMsg] = createSignal('');
   const [saveMsg, setSaveMsg] = createSignal('');
   const [screenOut, setScreenOut] = createSignal('');
+  const [toolCat, setToolCat] = createSignal<string>('all');
+  const [toolSearch, setToolSearch] = createSignal('');
+
+  const filteredTools = createMemo(() => {
+    const q = toolSearch().trim().toLowerCase();
+    const cat = toolCat();
+    return ALL_201_TOOLS.filter((t) => {
+      if (cat !== 'all' && t.categoryId !== cat) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.module.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  const toolCounts = createMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of TOOL_SUITE_CATEGORIES) counts[c.id] = 0;
+    for (const t of ALL_201_TOOLS) counts[t.categoryId] = (counts[t.categoryId] ?? 0) + 1;
+    return counts;
+  });
 
   const s = () => ultronStore.settings();
   const h = () => ultronStore.health();
@@ -155,77 +189,197 @@ export function WorkspacePages() {
     <div style={{ flex: 1, 'overflow-y': 'auto', padding: '24px 28px', 'z-index': 2 }}>
       <div style={{ 'max-width': '980px', margin: '0 auto' }}>
         <Show when={r() === '/dashboard'}>
-          <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '26px' }}>{`${name()} Dashboard`}</h1>
-          <p style={{ margin: '0 0 16px', 'font-size': '13px', color: 'var(--color-text-secondary)' }}>
-            {`${name()} Voice Assistant · Built by ${creator()} · Creator & Owner: ${owner()}`}
+          <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '28px' }}>{`${name()} Operations Dashboard`}</h1>
+          <p style={{ margin: '0 0 18px', 'font-size': '13.5px', color: 'var(--color-text-secondary)' }}>
+            {`${name()} Voice Assistant · Built by ${creator()} · 201 registered Windows modules · LiveKit ${ultronStore.livekitConnected() ? 'Connected' : 'Standby'}`}
           </p>
-          <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px', 'margin-bottom': '20px' }}>
-            <div style={{ padding: '16px', 'border-radius': '14px', border: '1px solid var(--color-border)', background: 'var(--color-surface)' }}>
-              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>CPU</div>
-              <div class="ws-display" style={{ 'font-size': '28px', 'font-weight': 700, color: 'var(--color-accent)' }}>
+          <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px', 'margin-bottom': '18px' }}>
+            <div class="ws-card">
+              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>CPU UTILIZATION</div>
+              <div class="ws-display" style={{ 'font-size': '30px', 'font-weight': 700, color: 'var(--color-accent)', 'margin-top': '4px' }}>
                 {ultronStore.stats().cpu != null ? `${Math.round(ultronStore.stats().cpu!)}%` : '—'}
               </div>
+              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-tertiary)', 'margin-top': '4px' }}>
+                {ultronStore.stats().device?.cpuName || 'Host Processor'}
+              </div>
             </div>
-            <div style={{ padding: '16px', 'border-radius': '14px', border: '1px solid var(--color-border)', background: 'var(--color-surface)' }}>
-              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>RAM</div>
-              <div class="ws-display" style={{ 'font-size': '28px', 'font-weight': 700, color: 'var(--color-accent)' }}>
+            <div class="ws-card">
+              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>MEMORY</div>
+              <div class="ws-display" style={{ 'font-size': '30px', 'font-weight': 700, color: 'var(--color-accent)', 'margin-top': '4px' }}>
                 {ultronStore.stats().ram_pct != null ? `${Math.round(ultronStore.stats().ram_pct!)}%` : '—'}
               </div>
-            </div>
-            <div style={{ padding: '16px', 'border-radius': '14px', border: '1px solid var(--color-border)', background: 'var(--color-surface)' }}>
-              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>{`${name().toUpperCase()} AGENT`}</div>
-              <div class="ws-display" style={{ 'font-size': '20px', 'font-weight': 700 }}>
-                {h().agentStatus}
+              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-tertiary)', 'margin-top': '4px' }}>
+                {ultronStore.stats().device?.diskPct != null ? `Disk ${Math.round(ultronStore.stats().device!.diskPct!)}%` : 'System RAM'}
               </div>
             </div>
-            <div style={{ padding: '16px', 'border-radius': '14px', border: '1px solid var(--color-border)', background: 'var(--color-surface)' }}>
+            <div class="ws-card">
+              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>{`${name().toUpperCase()} AGENT`}</div>
+              <div class="ws-display" style={{ 'font-size': '22px', 'font-weight': 700, 'margin-top': '6px' }}>
+                {h().agentStatus}
+              </div>
+              <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-success, #3dffa8)', 'margin-top': '4px' }}>
+                {`${ALL_201_TOOLS.length} tools · ${TOOL_SUITE_CATEGORIES.length} suites`}
+              </div>
+            </div>
+            <div class="ws-card">
               <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>SCREEN VISION</div>
               <button
                 type="button"
                 onClick={runScreenAnalysis}
-                style={{ 'margin-top': '8px', padding: '7px 12px', 'border-radius': '8px', border: 'none', background: 'var(--color-accent)', color: '#070203', 'font-weight': 600, cursor: 'pointer' }}
+                style={{ 'margin-top': '10px', padding: '8px 14px', 'border-radius': '999px', border: 'none', background: 'var(--color-accent)', color: '#041018', 'font-weight': 700, 'font-size': '12.5px', cursor: 'pointer' }}
               >
                 Analyze Screen
               </button>
             </div>
           </div>
           <Show when={screenOut()}>
-            <div style={{ padding: '14px', 'border-radius': '12px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', 'white-space': 'pre-wrap', 'font-size': '13.5px' }}>
+            <div class="ws-card" style={{ 'white-space': 'pre-wrap', 'font-size': '13.5px', 'line-height': 1.55 }}>
               {screenOut()}
             </div>
           </Show>
         </Show>
 
         <Show when={r() === '/data-sources'}>
-          <h1 class="ws-display" style={{ margin: '0 0 12px', 'font-size': '26px' }}>Data Sources</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {`Connected ${name()} knowledge sources: rolling memory (memory.json), local documents (PDF/Excel/Word), and user preferences.`}
+          <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '28px' }}>Data Sources &amp; Security Vault</h1>
+          <p style={{ margin: '0 0 18px', 'font-size': '13.5px', color: 'var(--color-text-secondary)' }}>
+            {`Local-first storage and security layers connected to ${name()} Voice Assistant.`}
           </p>
+          <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+            <div class="ws-card">
+              <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'margin-bottom': '6px' }}>
+                <Lock size={16} style={{ color: 'var(--color-accent)' }} />
+                <strong>DPAPI Secret Vault</strong>
+              </div>
+              <p style={{ margin: 0, 'font-size': '13px', color: 'var(--color-text-secondary)' }}>
+                Encrypts GOOGLE_API_KEY and GROQ_API_KEY with Windows CryptProtectData bound to your user SID.
+              </p>
+            </div>
+            <div class="ws-card">
+              <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'margin-bottom': '6px' }}>
+                <Database size={16} style={{ color: 'var(--color-accent)' }} />
+                <strong>Rolling Memory (memory.json)</strong>
+              </div>
+              <p style={{ margin: 0, 'font-size': '13px', color: 'var(--color-text-secondary)' }}>
+                Persists recent user and assistant turns locally with user-only NTFS permissions.
+              </p>
+            </div>
+            <div class="ws-card">
+              <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'margin-bottom': '6px' }}>
+                <Sliders size={16} style={{ color: 'var(--color-accent)' }} />
+                <strong>Preferences &amp; Instructions</strong>
+              </div>
+              <p style={{ margin: 0, 'font-size': '13px', color: 'var(--color-text-secondary)' }}>
+                11 behavioral rules and preference handlers in Tools/user_choice.py.
+              </p>
+            </div>
+            <div class="ws-card">
+              <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'margin-bottom': '6px' }}>
+                <FileText size={16} style={{ color: 'var(--color-accent)' }} />
+                <strong>Local Documents &amp; OCR</strong>
+              </div>
+              <p style={{ margin: 0, 'font-size': '13px', color: 'var(--color-text-secondary)' }}>
+                Direct Word, Excel, PowerPoint, PDF, and Tesseract OCR pipelines.
+              </p>
+            </div>
+          </div>
         </Show>
 
         <Show when={r() === '/agents'}>
-          <h1 class="ws-display" style={{ margin: '0 0 12px', 'font-size': '26px' }}>Agents & Channels</h1>
-          <div style={{ display: 'grid', gap: '12px' }}>
-            <div style={{ padding: '16px', 'border-radius': '14px', border: '1px solid var(--color-border)', background: 'var(--color-surface)' }}>
-              <strong>{`${name()} Realtime Voice Agent`}</strong>
-              <div style={{ 'font-size': '13px', color: 'var(--color-text-secondary)', 'margin-top': '4px' }}>
-                {`Built by ${creator()} (Creator & Owner: ${owner()}) · Status: ${h().agentStatus} · LiveKit ${ultronStore.livekitConnected() ? 'Connected' : 'Standby'}`}
+          <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '28px' }}>Agents &amp; 201 Assistant Tools</h1>
+          <p style={{ margin: '0 0 18px', 'font-size': '13.5px', color: 'var(--color-text-secondary)' }}>
+            Manage the live realtime agent and inspect all 201 Windows automation tools registered in agent.py.
+          </p>
+          <div style={{ display: 'grid', gap: '14px' }}>
+            <div class="ws-card">
+              <div style={{ display: 'flex', 'flex-wrap': 'wrap', 'justify-content': 'space-between', 'align-items': 'center', gap: '12px' }}>
+                <div>
+                  <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
+                    <ShieldCheck size={16} style={{ color: 'var(--color-accent)' }} />
+                    <strong>{`${name()} Realtime Voice Agent`}</strong>
+                  </div>
+                  <div style={{ 'font-size': '13px', color: 'var(--color-text-secondary)', 'margin-top': '4px' }}>
+                    {`Built by ${creator()} · Status: ${h().agentStatus} · LiveKit ${ultronStore.livekitConnected() ? 'Connected' : 'Standby'}`}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => ultronStore.runSelfTest()}
+                    style={{ padding: '8px 14px', 'border-radius': '999px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', color: 'var(--color-text)', cursor: 'pointer', 'font-size': '12.5px', 'font-weight': 600 }}
+                  >
+                    Run Self Test
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => ultronStore.sendWs('agent_restart')}
+                    style={{ padding: '8px 14px', 'border-radius': '999px', border: 'none', background: 'var(--color-accent)', color: '#041018', 'font-weight': 700, cursor: 'pointer', 'font-size': '12.5px' }}
+                  >
+                    {`Restart ${name()} Agent`}
+                  </button>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: '8px', 'margin-top': '10px' }}>
+            </div>
+
+            <div class="ws-card" style={{ display: 'grid', gap: '14px' }}>
+              <div style={{ display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', 'justify-content': 'space-between', gap: '10px' }}>
+                <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
+                  <Cpu size={16} style={{ color: 'var(--color-accent)' }} />
+                  <strong>{`201 Tools Registry (${filteredTools().length} shown)`}</strong>
+                </div>
+                <div style={{ display: 'flex', 'align-items': 'center', gap: '6px', padding: '6px 10px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', flex: '1 1 240px', 'max-width': '340px' }}>
+                  <Search size={14} style={{ color: 'var(--color-text-tertiary)' }} />
+                  <input
+                    type="search"
+                    placeholder="Filter 201 tools..."
+                    value={toolSearch()}
+                    onInput={(e) => setToolSearch(e.currentTarget.value)}
+                    style={{ border: 'none', outline: 'none', background: 'transparent', color: 'var(--color-text)', width: '100%', 'font-size': '12.5px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '6px' }}>
                 <button
                   type="button"
-                  onClick={() => ultronStore.runSelfTest()}
-                  style={{ padding: '7px 12px', 'border-radius': '8px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', color: 'var(--color-text)', cursor: 'pointer' }}
+                  class={`ws-tool-chip ${toolCat() === 'all' ? 'ws-tool-chip--active' : ''}`}
+                  onClick={() => setToolCat('all')}
                 >
-                  Run Self Test
+                  {`All (${ALL_201_TOOLS.length})`}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => ultronStore.sendWs('agent_restart')}
-                  style={{ padding: '7px 12px', 'border-radius': '8px', border: 'none', background: 'var(--color-accent)', color: '#070203', 'font-weight': 600, cursor: 'pointer' }}
-                >
-                  {`Restart ${name()} Agent`}
-                </button>
+                <For each={TOOL_SUITE_CATEGORIES}>
+                  {(cat) => (
+                    <button
+                      type="button"
+                      class={`ws-tool-chip ${toolCat() === cat.id ? 'ws-tool-chip--active' : ''}`}
+                      onClick={() => setToolCat(cat.id)}
+                    >
+                      {`${cat.shortLabel} (${toolCounts()[cat.id] ?? 0})`}
+                    </button>
+                  )}
+                </For>
+              </div>
+
+              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fill, minmax(230px, 1fr))', gap: '10px', 'max-height': '460px', 'overflow-y': 'auto', 'padding-right': '4px' }}>
+                <For each={filteredTools()}>
+                  {(tool) => (
+                    <div style={{ padding: '12px', 'border-radius': '12px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', display: 'grid', gap: '5px' }}>
+                      <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                        <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-accent)' }}>
+                          {`#${String(tool.id).padStart(3, '0')}`}
+                        </span>
+                        <span class="ws-mono" style={{ 'font-size': '10.5px', color: 'var(--color-text-tertiary)' }}>
+                          {tool.module}
+                        </span>
+                      </div>
+                      <div class="ws-mono" style={{ 'font-size': '12.5px', 'font-weight': 600, 'word-break': 'break-word' }}>
+                        {tool.name}
+                      </div>
+                      <div style={{ 'font-size': '12px', color: 'var(--color-text-secondary)', 'line-height': 1.45 }}>
+                        {tool.description}
+                      </div>
+                    </div>
+                  )}
+                </For>
               </div>
             </div>
           </div>
@@ -540,17 +694,43 @@ export function WorkspacePages() {
         </Show>
 
         <Show when={r() === '/get-started'}>
-          <h1 class="ws-display" style={{ margin: '0 0 12px', 'font-size': '26px' }}>{`Get Started with ${name()}`}</h1>
-          <p style={{ color: 'var(--color-text-secondary)', 'margin-bottom': '14px' }}>
-            {`${name()} Voice Assistant — Built by ${creator()} (Creator & Owner: ${owner()}). Switch to Voice Mode anytime to interact with the ${name()} HUD, Vision Mode, Pilot Mode, and 200+ Windows tools.`}
+          <h1 class="ws-display" style={{ margin: '0 0 8px', 'font-size': '28px' }}>{`Get Started with ${name()}`}</h1>
+          <p style={{ color: 'var(--color-text-secondary)', 'margin-bottom': '18px' }}>
+            {`${name()} Voice Assistant — Built by ${creator()}. Switch to Voice Mode anytime to control the Neural Orb HUD, Vision drawer, Pilot Mode, and 201 Windows tools.`}
           </p>
-          <button
-            type="button"
-            onClick={() => ultronStore.navigate('/ultron')}
-            style={{ padding: '10px 18px', 'border-radius': '10px', border: 'none', background: 'var(--color-accent)', color: '#070203', 'font-weight': 700, cursor: 'pointer' }}
-          >
-            Launch Voice Mode
-          </button>
+          <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', 'margin-bottom': '18px' }}>
+            <div class="ws-card">
+              <HardDrive size={16} style={{ color: 'var(--color-accent)', 'margin-bottom': '6px' }} />
+              <div style={{ 'font-weight': 700, 'margin-bottom': '4px' }}>1. Verify API Key &amp; Env</div>
+              <div style={{ 'font-size': '12.5px', color: 'var(--color-text-secondary)' }}>Add GOOGLE_API_KEY in Settings or Windows Environment Variables.</div>
+            </div>
+            <div class="ws-card">
+              <Cpu size={16} style={{ color: 'var(--color-accent)', 'margin-bottom': '6px' }} />
+              <div style={{ 'font-weight': 700, 'margin-bottom': '4px' }}>2. Explore 201 Tools</div>
+              <div style={{ 'font-size': '12.5px', color: 'var(--color-text-secondary)' }}>Browse VS Code, Excel, Vision, OCR, and File suites in Agents.</div>
+            </div>
+            <div class="ws-card">
+              <ShieldCheck size={16} style={{ color: 'var(--color-accent)', 'margin-bottom': '6px' }} />
+              <div style={{ 'font-weight': 700, 'margin-bottom': '4px' }}>3. Enter Live Voice</div>
+              <div style={{ 'font-size': '12.5px', color: 'var(--color-text-secondary)' }}>Use Space for push-to-talk or Esc twice to halt Pilot Mode anytime.</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '10px', 'flex-wrap': 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => ultronStore.navigate('/ultron')}
+              style={{ padding: '10px 20px', 'border-radius': '999px', border: 'none', background: 'var(--color-accent)', color: '#041018', 'font-weight': 700, cursor: 'pointer' }}
+            >
+              Launch Voice Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => ultronStore.navigate('/agents')}
+              style={{ padding: '10px 18px', 'border-radius': '999px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', 'font-weight': 600, cursor: 'pointer' }}
+            >
+              Browse 201 Tools
+            </button>
+          </div>
         </Show>
       </div>
     </div>

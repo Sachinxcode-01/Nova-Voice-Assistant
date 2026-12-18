@@ -1,5 +1,6 @@
 /* ==========================================================================
    Secondary Workspace Shell & Routes (/, /dashboard, /settings, etc.)
+   Unified with Nova OLED Design System
    ========================================================================== */
 
 .ws-root {
@@ -9,7 +10,7 @@
   flex-direction: column;
   background: var(--color-bg);
   color: var(--color-text);
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font-body);
   overflow: hidden;
 }
 
@@ -20,7 +21,7 @@
   z-index: 0;
   background:
     radial-gradient(60% 50% at 20% 0%, color-mix(in srgb, var(--color-accent) 14%, transparent), transparent 65%),
-    radial-gradient(55% 55% at 85% 110%, color-mix(in srgb, var(--color-accent-purple) 14%, transparent), transparent 65%);
+    radial-gradient(55% 55% at 85% 110%, color-mix(in srgb, var(--color-accent-purple) 12%, transparent), transparent 65%);
 }
 
 .hud-backdrop::before {
@@ -33,14 +34,6 @@
   background-size: 48px 48px;
   mask-image: radial-gradient(ellipse at center, #000 20%, transparent 80%);
   -webkit-mask-image: radial-gradient(ellipse at center, #000 20%, transparent 80%);
-}
-
-.hud-backdrop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
 }
 
 /* 3px top SystemPulse bar */
@@ -77,11 +70,46 @@
   100% { background-position: 200% 0%; }
 }
 
+/* Animated SVG Brand Logo inside Workspace Sidebar */
+.nova-ws-logo {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.nova-ws-orbit-cw {
+  transform-origin: 24px 24px;
+  animation: wsOrbitCw 16s linear infinite;
+}
+
+.nova-ws-orbit-ccw {
+  transform-origin: 24px 24px;
+  animation: wsOrbitCcw 10s linear infinite;
+}
+
+.nova-ws-core {
+  transform-origin: 24px 24px;
+  animation: wsCorePulse 3s ease-in-out infinite;
+}
+
+@keyframes wsOrbitCw {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes wsOrbitCcw {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes wsCorePulse {
+  0%, 100% { transform: scale(0.95); opacity: 0.9; }
+  50%      { transform: scale(1.08); opacity: 1; }
+}
+
 .ws-sidebar {
-  width: 260px;
-  flex: 0 0 260px;
+  width: 268px;
+  flex: 0 0 268px;
   border-right: 1px solid var(--color-border);
-  background: color-mix(in srgb, var(--color-surface) 76%, transparent);
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   display: flex;
@@ -99,8 +127,54 @@
 
 .ws-display {
   font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
 .ws-mono {
   font-family: var(--font-hud-mono);
+}
+
+.ws-card {
+  border-radius: 16px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  padding: 18px;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.ws-card:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+}
+
+.ws-tool-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+
+.ws-tool-chip:hover {
+  color: var(--color-text);
+  border-color: var(--color-accent);
+}
+
+.ws-tool-chip--active {
+  background: var(--color-bg-tertiary);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-ws-orbit-cw,
+  .nova-ws-orbit-ccw,
+  .nova-ws-core,
+  .ws-pulse-bar.streaming,
+  .ws-pulse-bar.agent {
+    animation: none !important;
+  }
 }
