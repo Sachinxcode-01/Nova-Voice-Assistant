@@ -27,6 +27,7 @@ import {
   ThankYouPage,
 } from './components/LegalAndSystemPages';
 import { Navbar } from './components/Navbar';
+import { SetupAndUsageSection } from './components/SetupAndUsageSection';
 import { TelemetryDashboard } from './components/TelemetryDashboard';
 import { LEGAL_DOCUMENTS } from './data/legalData';
 import type { AssistantToolItem } from './data/tools201Data';
@@ -285,6 +286,8 @@ export function App() {
           { parent: '.spec-rows', items: '.spec-row', stagger: 0.08, y: 18 },
           { parent: '.req-list', items: '.req-item', stagger: 0.06, y: 14 },
           { parent: '.mobile-pillar-list', items: '.mobile-pillar-row', stagger: 0.07, y: 14 },
+          { parent: '.process-cards-grid', items: '.process-card', stagger: 0.07, y: 16 },
+          { parent: '.usage-controls-grid', items: '.usage-card', stagger: 0.06, y: 14 },
         ];
 
         staggerGroups.forEach(({ parent, items, stagger, y }) => {
@@ -737,6 +740,11 @@ export function App() {
                 </div>
               </div>
             </section>
+
+            {/* 6.5. How to Set Up, Process & Use Nova */}
+            <SetupAndUsageSection
+              onDownloadStart={(src) => handleDownloadIntent(src)}
+            />
 
             {/* 7. Security & Privacy Architecture */}
             <section id="security" className="section section--compact" aria-labelledby="security-heading">
