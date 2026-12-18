@@ -11,6 +11,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { AnimatedHeading } from './components/AnimatedHeading';
+import { ChatWidget } from './components/ChatWidget';
 import { ContactSection } from './components/ContactSection';
 import { CookieBanner } from './components/CookieBanner';
 import { DotMatrixHandsCanvas } from './components/DotMatrixHandsCanvas';
@@ -866,6 +867,8 @@ export function App() {
         }}
         onNavigate={navigate}
       />
+
+      <ChatWidget route={route} onNavigate={navigate} />
 
       <Suspense fallback={null}>
         <CommandPaletteModal
