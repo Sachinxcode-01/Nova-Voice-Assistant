@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   Brain,
   Check,
@@ -59,6 +60,11 @@ export function ToolsCatalogSection({
   const [selectedTool, setSelectedTool] = useState<AssistantToolItem>(ALL_201_TOOLS[0]);
   const [expandedAll, setExpandedAll] = useState(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => ScrollTrigger.refresh());
+    return () => window.cancelAnimationFrame(id);
+  }, []);
 
   useEffect(() => {
     if (focusedTool) {

@@ -263,6 +263,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
               onChange={(e) => updateField('topic', e.target.value)}
             >
               <option value="Support & installation">Support &amp; installation</option>
+              <option value="Mobile feature request">Mobile edition &amp; early interest</option>
               <option value="Bug report">Bug report</option>
               <option value="Security disclosure">Security disclosure</option>
               <option value="General inquiry">General inquiry</option>

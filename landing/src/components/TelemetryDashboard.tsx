@@ -81,6 +81,21 @@ export function TelemetryDashboard({
           clearProps: 'transform,opacity',
         }
       );
+      const cells = detailRef.current.querySelectorAll('.ops-telemetry-cell');
+      if (cells.length > 0) {
+        gsap.fromTo(
+          cells,
+          { opacity: 0, y: 8 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.32,
+            stagger: 0.045,
+            ease: 'power2.out',
+            clearProps: 'transform,opacity',
+          }
+        );
+      }
     }
   };
 
@@ -106,7 +121,10 @@ export function TelemetryDashboard({
           <div className="orb-instrument" data-slot="hero-orb" data-kind="product">
             <div className="orb-instrument__header">
               <div className="orb-instrument__title-group">
-                <span className="live-pulse-dot" aria-hidden="true" />
+                <span
+                  className={`live-pulse-dot ${orbPaused ? 'live-pulse-dot--paused' : ''}`}
+                  aria-hidden="true"
+                />
                 <span className="orb-instrument__title">Neural Orb Instrument</span>
               </div>
               <button
@@ -121,6 +139,18 @@ export function TelemetryDashboard({
             </div>
 
             <div className="orb-canvas-wrap">
+              {!orbPaused && !simulatedLabel && (
+                <div className="orb-cycle-bar" aria-hidden="true">
+                  <span
+                    key={`${orbState}-${orbThemeId}`}
+                    className="orb-cycle-bar__fill"
+                    style={{
+                      backgroundColor: currentOrbTheme.hex,
+                      animationDuration: `${ORB_STATE_DURATIONS_MS[orbState] ?? 2800}ms`,
+                    }}
+                  />
+                </div>
+              )}
               <NeuralOrbCanvas
                 orbState={orbState}
                 accentHex={currentOrbTheme.hex}
@@ -132,7 +162,14 @@ export function TelemetryDashboard({
                     ? `dispatch: ${simulatedLabel}`
                     : currentOrbSpec.telemetry}
                 </span>
-                <span className="orb-readout__theme">{currentOrbTheme.label}</span>
+                <span className="orb-readout__theme">
+                  <span
+                    className="orb-readout__dot"
+                    style={{ backgroundColor: currentOrbTheme.hex }}
+                    aria-hidden="true"
+                  />
+                  <span>{currentOrbTheme.label}</span>
+                </span>
               </div>
             </div>
 

@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   AlertTriangle,
   Archive,
@@ -72,6 +73,11 @@ export function LegalHub({
   const [savedNotice, setSavedNotice] = useState('');
   const [purgedNotice, setPurgedNotice] = useState('');
   const readerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => ScrollTrigger.refresh());
+    return () => window.cancelAnimationFrame(id);
+  }, []);
 
   const filteredDocs = useMemo(() => {
     const q = query.trim().toLowerCase();

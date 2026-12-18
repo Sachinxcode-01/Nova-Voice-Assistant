@@ -19,6 +19,7 @@ import { DotMatrixHandsCanvas } from './components/DotMatrixHandsCanvas';
 import { Footer } from './components/Footer';
 import { GitHubStarButton } from './components/GitHubStarButton';
 import { InstallerDownloadCard } from './components/InstallerDownloadCard';
+import { MobileRoadmapSection } from './components/MobileRoadmapSection';
 import {
   NotFoundPage,
   PrivacyPage,
@@ -248,6 +249,19 @@ export function App() {
           });
         }
 
+        const heroBadges = gsap.utils.toArray<HTMLElement>('.logos span');
+        if (heroBadges.length > 0) {
+          gsap.from(heroBadges, {
+            y: 12,
+            opacity: 0,
+            duration: 0.5,
+            stagger: 0.055,
+            delay: 0.15,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+          });
+        }
+
         const revealSections = gsap.utils.toArray<HTMLElement>('.js-reveal');
         revealSections.forEach((el) => {
           gsap.from(el, {
@@ -259,6 +273,39 @@ export function App() {
             scrollTrigger: {
               trigger: el,
               start: 'top 86%',
+              once: true,
+            },
+          });
+        });
+
+        const staggerGroups = [
+          { parent: '.studio-split', items: '> *', stagger: 0.1, y: 20 },
+          { parent: '.showcase-caption', items: '.showcase-caption__item', stagger: 0.08, y: 18 },
+          { parent: '.wizard-ol', items: '.wizard-step', stagger: 0.06, y: 14 },
+          { parent: '.spec-rows', items: '.spec-row', stagger: 0.08, y: 18 },
+          { parent: '.req-list', items: '.req-item', stagger: 0.06, y: 14 },
+          { parent: '.mobile-pillar-list', items: '.mobile-pillar-row', stagger: 0.07, y: 14 },
+        ];
+
+        staggerGroups.forEach(({ parent, items, stagger, y }) => {
+          const container = document.querySelector<HTMLElement>(parent);
+          if (!container) return;
+          const targets =
+            items === '> *'
+              ? Array.from(container.children)
+              : Array.from(container.querySelectorAll<HTMLElement>(items));
+          if (targets.length === 0) return;
+
+          gsap.from(targets, {
+            y,
+            opacity: 0,
+            duration: 0.52,
+            stagger,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: {
+              trigger: container,
+              start: 'top 84%',
               once: true,
             },
           });
@@ -278,6 +325,21 @@ export function App() {
       { opacity: 0.4, y: 8 },
       { opacity: 1, y: 0, duration: 0.25, ease: 'power2.out', clearProps: 'transform,opacity' }
     );
+    const rows = el.querySelectorAll('.trace-row');
+    if (rows.length > 0) {
+      gsap.fromTo(
+        rows,
+        { opacity: 0, x: -6 },
+        {
+          opacity: 1,
+          x: 0,
+          duration: 0.28,
+          stagger: 0.04,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    }
   };
 
   const handleComparisonChange = (view: 'nova' | 'manual') => {
@@ -373,6 +435,9 @@ export function App() {
 
   return (
     <div ref={pageRef} className={showStickyMobileCta ? 'has-mobile-cta' : undefined}>
+      <a href="#top" className="skip-link">
+        Skip to main content
+      </a>
       {route === '/' && <div ref={progressRef} className="scroll-progress" aria-hidden="true" />}
 
       {route !== '/' && (
@@ -762,6 +827,9 @@ export function App() {
                 />
               </div>
             </section>
+
+            {/* 8b. Nova for Mobile (Coming Soon — Scope & Timeline TBD) */}
+            <MobileRoadmapSection />
 
             {/* 9. Direct Contact & Support Form */}
             <ContactSection onNavigate={navigate} />

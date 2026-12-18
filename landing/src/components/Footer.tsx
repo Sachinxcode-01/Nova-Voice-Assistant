@@ -83,6 +83,11 @@ export function Footer({
                   Windows Installer &amp; SHA-256
                 </a>
               </li>
+              <li>
+                <a href="#mobile" onClick={() => onSectionLink('#mobile')}>
+                  Nova for Mobile (Coming Soon)
+                </a>
+              </li>
             </ul>
           </div>
 
