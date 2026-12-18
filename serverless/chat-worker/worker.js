@@ -1,7 +1,7 @@
 // Nova website chat backend — Cloudflare Worker (no dependencies).
 // Keeps GEMINI_API_KEY on the server and proxies chat turns to Google Gemini.
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_MESSAGES = 12;
 const MAX_MESSAGE_CHARS = 4000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
