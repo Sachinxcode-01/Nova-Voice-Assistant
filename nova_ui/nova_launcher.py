@@ -405,9 +405,19 @@ def find_app_browser() -> tuple[str | None, str]:
     return None, ""
 
 
-def launch_desktop_window(host: str, port: int, room: str, identity: str):
+def _is_first_run(cli_first_run: bool = False) -> bool:
+    if cli_first_run:
+        return True
+    done_env = os.environ.get("NOVA_TOUR_DONE", "").strip().lower()
+    if done_env in ("1", "true", "yes"):
+        return False
+    return not os.path.isfile(os.path.join(DATA_DIR, "setup_complete"))
+
+
+def launch_desktop_window(host: str, port: int, room: str, identity: str, first_run: bool = False):
+    setup_qs = "&setup=1" if first_run else ""
     url = (
-        f"http://{host}:{port}/ultron?autoconnect=1"
+        f"http://{host}:{port}/ultron?autoconnect=1{setup_qs}"
         f"&room={quote(room, safe='')}&identity={quote(identity, safe='')}"
     )
     browser_exe, browser_name = find_app_browser()
@@ -437,7 +447,7 @@ def launch_desktop_window(host: str, port: int, room: str, identity: str):
     return subprocess.Popen(args)
 
 
-def orchestrate() -> None:
+def orchestrate(cli_first_run: bool = False) -> None:
     _acquire_app_mutex()
     host = os.environ.get("HOST", "127.0.0.1")
     preferred_port = int(os.environ.get("PORT", "8787"))
@@ -502,9 +512,14 @@ def orchestrate() -> None:
             log(f"Native Win32 overlay skipped: {exc}")
 
         supervisor.start_or_restart()
+        first_run = _is_first_run(cli_first_run)
         launch_t = time.monotonic()
-        browser_proc = launch_desktop_window(host, port, room, identity)
-        ui_url = f"http://{host}:{port}/ultron?autoconnect=1&room={quote(room, safe='')}&identity={quote(identity, safe='')}"
+        browser_proc = launch_desktop_window(host, port, room, identity, first_run=first_run)
+        ui_url = (
+            f"http://{host}:{port}/ultron?autoconnect=1"
+            f"{'&setup=1' if first_run else ''}"
+            f"&room={quote(room, safe='')}&identity={quote(identity, safe='')}"
+        )
         log(f"UI Active -> {ui_url}", icon="🌐")
 
         if browser_proc is not None:
@@ -561,7 +576,7 @@ def main() -> None:
         if role == "agent":
             run_agent_role()
             return
-    orchestrate()
+    orchestrate(cli_first_run="--first-run" in sys.argv)
 
 
 if __name__ == "__main__":

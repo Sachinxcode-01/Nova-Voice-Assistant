@@ -1,28 +1,65 @@
-# Nova 5.0 · VADRYK — Real-Time Desktop AI Assistant
+<p align="center">
+  <img src="assets/nova_banner_16x9.png" alt="Nova Voice Assistant 16:9 Banner" width="100%" />
+</p>
 
-A production-ready Windows desktop AI assistant powered by **LiveKit Agents**, **Gemini Native Audio Realtime**, **Hybrid Screen Vision (Gemini Vision + Local Ollama + OCR)**, and **200+ desktop automation tools**, wrapped in an audio-reactive 3D desktop interface.
+# Nova Voice Assistant (`NovaVoiceAssistant`)
+
+**Built by Sachin**
+
+A production-ready **Windows real-time voice, vision, and desktop automation AI assistant** powered by **LiveKit Agents**, **Google Gemini 2.5 Flash Native Audio Realtime**, **Hybrid Screen & Camera Vision**, and **200+ Windows automation tools** — running with a **Chrome / Browser App UI** synchronized with a **live emoji diagnostic terminal**.
 
 ---
 
-## Key Capabilities
+## Architecture Overview
 
-- **Natural Real-Time Voice & Text Conversation**
-  - Uses `gemini-2.5-flash-native-audio-preview-12-2025` over WebRTC (LiveKit) with `thinking_budget=0`, affective dialog, sliding-window context compression, and fast turn detection / barge-in interruptions.
-  - Supports seamless **voice + typed chat (`lk.chat`)** in English, Hindi, Hinglish, and multiple regional languages.
-  - Compact rolling memory (`memory.json`) keeps recent context fast without prompt bloat.
-- **Hybrid Real-Time Screen Analysis (`Tools/screen_analyzer.py`)**
-  - DPI-accurate capture via `mss` + active window detection (`pygetwindow`) + smart downscaling.
-  - **Auto Vision Routing**: fast **Gemini 2.5 Flash Vision** primary path, automatic **Local Ollama** (`qwen3.5:2b`, `llava`, etc.) fallback for offline/local use, and **Tesseract OCR** fallback.
-  - Triggerable **by voice** ("look at my screen", "check for errors on screen", "read the screen") OR **one-click** from the Desktop UI's **Analyze Screen** button (renders a live preview + analysis card).
-- **200+ Desktop, Developer & Productivity Tools (`Tools/`)**
-  - Window management, app launching, keyboard/scroll/OCR-click automation
-  - VS Code controller (file editing, symbol search, terminal commands, git operations)
-  - Code fixer, code generator, website maker, PDF question solver, Excel automation, Word/Excel/PPT/Image-to-PDF conversion
-  - Reminders, scheduled tasks, Windows toast notification announcements, Spotify/YouTube playback, volume/brightness control, web search, WhatsApp & Email integration
-- **Zero-Terminal Desktop App (`nova_ui/`)**
-  - Bundles Three.js & `livekit-client` locally (`nova_ui/vendor/`) — no external CDN dependency at startup.
-  - Built-in **Assistant & API Setup** drawer lets end users enter their `GOOGLE_API_KEY`, voice (`Charon`, `Puck`, `Aoede`, `Kore`, `Fenrir`, `Zephyr`), language, and vision engine inside the app (`%LOCALAPPDATA%\NovaAssistant\.env`).
-  - Launches in native desktop app mode using Chrome or Microsoft Edge (built into Windows 10/11).
+- **Hybrid Desktop Runtime (`Chrome / Browser UI` + `Live Terminal`)**
+  - Launching `NovaVoiceAssistant.exe` opens the audio-reactive SolidJS + Three.js HUD in Chrome (`--app` mode) or Microsoft Edge alongside a live UTF-8 terminal console.
+  - Real-time terminal dashboard displays:
+    - LiveKit Cloud connection & active room state (`CONNECTED`, `STANDBY`, `AGENT LIVE`)
+    - AI model connectivity (`gemini-2.5-flash-native-audio-preview-12-2025`) & active voice profile (`Charon`, `Aoede`, `Kore`, `Puck`, `Fenrir`, `Zephyr`, `Leda`, `Orus`)
+    - Voiceprint enrollment status, microphone state (`🎙️ ON` / `🔇 OFF`), CPU/RAM telemetry, and response latency
+    - Spaced conversation turns (`🧑 YOU` / `🤖 NOVA ⚡ latency`), `🛠️ [TOOL]` executions, and live `⚙️ [UI CHANGE]` diffs whenever settings, themes, models, or routes change
+  - Closing the Chrome/browser window triggers a clean `/ui/closing` beacon + WebSocket watchdog that automatically shuts down the agent, system tray, bridge server, and terminal.
+- **Native Windows Overlays & Tray (`nova_ui/win32_overlay.py`)**
+  - Transparent hardware-layered floating desktop orb (`96x96`), top-center Pilot status pill, Windows System Tray menu, and global `Esc × 2` keyboard hook to halt Pilot Mode immediately.
+
+---
+
+## What Nova Can Do
+
+### 1. Real-Time Humanlike Voice & Chat
+- Bidirectional streaming voice via **LiveKit WebRTC** + **Gemini Native Audio Realtime** (`thinking_budget=0`, affective dialog, sliding-window context compression, barge-in interruption, and `lk.control` UI interrupt support).
+- **Multilingual support:** English (India/UK/US), Hindi, and Hinglish.
+- **Unified Text & Voice Chat:** LiveKit `lk.chat` primary messaging with automatic Gemini 2.5 Flash / local Ollama tool-calling fallback (`_make_text_tools`) when offline or in workspace chat.
+- **Rolling Conversation Memory (`memory.json`):** Stores recent turns in `%LOCALAPPDATA%\NovaVoiceAssistant\memory.json` so conversations remain context-aware without prompt bloat.
+
+### 2. First-Time Setup Wizard & Voiceprint Recording
+- Automatically launches the 6-step onboarding wizard (`--first-run` on installer finish or first launch before `setup_complete`):
+  1. **Welcome & Identity:** Save user name, preferred form of address (`sir`, `boss`, name, etc.), language, voice profile, and `GOOGLE_API_KEY` (encrypted into the DPAPI vault).
+  2. **Live Laptop & System Check:** Real-time CPU, GPU, RAM, disk, battery, microphone, Gemini key, and LiveKit readiness readout.
+  3. **Talking & Commands Guide** & **4. Screen Layout Overview**
+  5. **Real-Time Voiceprint Recording:** Records up to 3 microphone voice samples with a live RMS volume meter (`MediaRecorder` WebM/Opus + Web Audio `AnalyserNode`), playback preview, and enrollment to `%LOCALAPPDATA%\NovaVoiceAssistant\voiceprint`.
+  6. **Ready Summary**
+
+### 3. Hybrid Screen Vision, Webcam Analysis & Pilot Mode
+- **Screen Analysis (`Tools/screen_analyzer.py`):** DPI-aware `mss` capture + active window title (`pygetwindow`) + smart downscaling with **Gemini 2.5 Flash Vision** primary, automatic **Ollama** (`qwen3.5:2b` / `llava`) local fallback, and **Tesseract OCR** fallback.
+- **Live Camera Vision (`Tools/camera_analysis.py`):** Real-time webcam frame inspection from the UI's Vision drawer.
+- **Pilot Mode:** Captures live screen context, plans desktop actions with Gemini function calling, updates the Win32 Pilot Pill in real time, and supports instant `Esc × 2` cancellation.
+
+### 4. 200+ Desktop, Developer & Productivity Tools (`Tools/`)
+- **Windows & App Control:** Open apps/websites (`open_app.py`), list/focus/resize windows (`manage_windows.py`), keyboard/clipboard automation (`press_key.py`), mouse/desktop control (`desktop_control.py`), smooth scrolling (`scroll_content.py`), volume/brightness/system status/weather (`time_volume_bright.py`), power actions (`system_power_action.py`), OCR text click/find (`click_on_text.py`), Windows toast notification reader (`notification_monitor.py`).
+- **Developer & VS Code Suite:** Full VS Code automation (`Tools/vscode_tools.py`), AI code fixer (`code_handler.py`), multi-file code generator & runner (`code_generator.py`), multi-file HTML/CSS/JS website builder (`website_maker.py`).
+- **Documents & Media:** PDF question solver & generator (`pdf_reader.py`), Excel sheet automation (`excel_data_entery.py`), Word/Excel/PPT/Image-to-PDF conversion (`document_converter.py`), screenshot capture (`screen_short.py`), AI image generation (`generate_ai_image.py`), Spotify/YouTube playback (`youtube_videos.py`), web search & scraping (`search_web.py`, `webScrping.py`).
+- **Productivity & Messaging:** Reminders (`reminder.py`), scheduled tasks (`schedule_task.py`), WhatsApp messaging/media (`send_whatsapp_message.py`, `send_media_whatsapp.py`), Gmail SMTP email (`send_email.py`), news headlines (`news_provider.py`), smart clipboard, and file search (`file_searching.py`).
+
+---
+
+## Security & Privacy Architecture
+
+- **Windows DPAPI Encrypted Secret Vault (`nova_ui/security_vault.py`):** Sensitive API keys (`GOOGLE_API_KEY`, `GROQ_API_KEY`, etc.) are encrypted at rest with `CryptProtectData` bound to the active Windows user account SID (`%LOCALAPPDATA%\NovaVoiceAssistant\vault.dpapi`), migrating legacy plaintext secrets automatically.
+- **User-Only NTFS ACLs:** Hardens `%LOCALAPPDATA%\NovaVoiceAssistant` via `icacls` to prevent access by other local accounts, and records security events in `logs\security.log`.
+- **Loopback-Only Bridge (`nova_ui/token_server.py`):** Binds strictly to `127.0.0.1` with Host header validation, strict localhost/Tauri Origin allowlisting, `no-store` headers on sensitive endpoints, and optional **Owner Lock** (`X-Nova-Owner-Key`) to protect settings and agent restarts.
+- **Per-Device Room Isolation:** Generates a per-machine `device_id` (`nova-<device_id>`) so users sharing a LiveKit backbone connect to private rooms without colliding.
 
 ---
 
@@ -30,70 +67,75 @@ A production-ready Windows desktop AI assistant powered by **LiveKit Agents**, *
 
 ```text
 .
-├── agent.py                 # LiveKit Realtime agent entrypoint & background supervisors
-├── prompts.py               # Conversational persona & compact rolling memory loader
-├── tools.py                 # Shared runtime registry for reminders & scheduled tasks
-├── requirements.txt         # Python dependencies
-├── .env.example             # Environment variable template
-├── assets/                  # App icons & audio assets
-├── Tools/                   # Modular desktop, vision, developer & productivity tools
+├── agent.py                     # LiveKit Agents worker (201 tools, Native Audio, event bridge)
+├── prompts.py                   # Humanlike conversational prompt builder & rolling memory loader
+├── tools.py                     # Shared runtime hooks for reminders & scheduled tasks
+├── requirements.txt             # Python dependencies
+├── .env.example                 # Local development environment template
+├── assets/                      # Icons, sounds, and 16:9 GitHub README banner
+├── Tools/                       # 40+ modular tool files (200+ desktop, vision & VS Code tools)
 └── nova_ui/
-    ├── index.html           # Audio-reactive 3D orbital UI + Setup & Screen Vision controls
-    ├── token_server.py      # Local HTTP bridge: UI, vendor assets, LiveKit JWT, /stats, /config, /analyze-screen
-    ├── nova_launcher.py     # One-click orchestrator & agent worker supervisor
-    ├── nova.spec            # PyInstaller production one-folder spec
-    ├── build.bat            # Windows automated build script
-    ├── installer.iss        # Inno Setup Windows installer script
-    ├── livekit.env          # Shared LiveKit backbone template for production builds
-    └── vendor/              # Locally bundled three.min.js & livekit-client.umd.min.js
+    ├── src/                     # SolidJS + Tailwind v4 + Three.js + LiveKit frontend
+    ├── dist/                    # Built production web bundle (generated via `npm run build`)
+    ├── vendor/                  # Locally bundled livekit-client UMD script
+    ├── token_server.py          # Local aiohttp HTTP + WebSocket bridge & live terminal logger
+    ├── nova_launcher.py         # Orchestrator: DPAPI/env load, agent supervisor, tray & browser launch
+    ├── security_vault.py        # Windows DPAPI vault & NTFS ACL hardening
+    ├── win32_overlay.py         # Win32 layered floating orb, Pilot Pill, tray & Esc×2 hook
+    ├── livekit.env.example      # Shared LiveKit backbone template (copy to livekit.env for builds)
+    ├── nova.spec                # PyInstaller spec -> NovaVoiceAssistant.exe
+    ├── build.bat                # Build frontend + PyInstaller executable
+    ├── installer.iss            # Inno Setup 6 script -> NovaVoiceAssistant-Setup.exe
+    └── build_installer.bat      # Build installer + SHA-256 & release manifests
 ```
 
 ---
 
-## Quick Start (Development)
+## Quick Start (From Source)
 
-1. **Create & activate virtual environment**
+1. **Install prerequisites:** Python 3.10+ (Windows 10/11 x64) and Node.js 18+.
+2. **Create `.venv` and install Python dependencies:**
    ```bat
    py -3.10 -m venv .venv
    .venv\Scripts\activate
    pip install -r requirements.txt
    ```
-2. **Configure credentials**
+3. **Build the UI bundle:**
+   ```bat
+   cd nova_ui
+   npm ci
+   npm run build
+   cd ..
+   ```
+4. **Configure environment variables:**
    ```bat
    copy .env.example .env
    ```
-   Fill in `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `GOOGLE_API_KEY` (plus optional `GROQ_API_KEY` for code/PDF/website tools).
-3. **Launch the desktop app**
+   Fill in your `GOOGLE_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in `.env` (never commit `.env`).
+5. **Run Nova:**
    ```bat
-   python nova_ui\nova_launcher.py
+   .venv\Scripts\python.exe nova_ui\nova_launcher.py
    ```
-   *(Or run `python agent.py dev` and `python nova_ui\token_server.py` in two terminals.)*
 
 ---
 
-## Building the Production Desktop App (for Sharing with Others)
+## Building the Windows Executable & Installer
 
-1. *(Optional)* If you want recipients to connect through your shared LiveKit room without creating their own LiveKit account, put your `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` into `nova_ui\livekit.env` (never put `GOOGLE_API_KEY` or `GROQ_API_KEY` in `livekit.env`, and never commit filled keys to Git).
-2. **Build the silent production executable:**
+1. *(Optional shared LiveKit for end users)* Copy `nova_ui\livekit.env.example` to `nova_ui\livekit.env` and add your LiveKit Cloud URL/key/secret (`nova_ui\livekit.env` is gitignored — never put `GOOGLE_API_KEY` or other AI model keys inside it).
+2. **Build executable (`dist\NovaVoiceAssistant\NovaVoiceAssistant.exe`):**
    ```bat
-   cd nova_ui
-   build.bat --silent
+   nova_ui\build.bat
    ```
-   Output: `dist\NovaAssistant\NovaAssistant.exe`
-3. **Optional: Create a Windows Installer (`NovaAssistant-Setup.exe`):**
+3. **Build Windows Installer (`output\NovaVoiceAssistant-Setup.exe`):**
    Install [Inno Setup 6](https://jrsoftware.org/isdl.php) and run:
    ```bat
-   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" nova_ui\installer.iss
+   nova_ui\build_installer.bat
    ```
-   Output: `output\NovaAssistant-Setup.exe`
-4. **How recipients use it:**
-   - Run `NovaAssistant.exe` (or install via `NovaAssistant-Setup.exe`).
-   - On first launch, the in-app **Nova Control & Setup** modal prompts for their `GOOGLE_API_KEY` (and optional name/voice/vision settings), saves it to `%LOCALAPPDATA%\NovaAssistant\.env`, and starts Nova automatically.
+   End users only need to run `NovaVoiceAssistant-Setup.exe`, complete the first-time setup wizard, and supply their own `GOOGLE_API_KEY` in Windows Environment Variables or UI Settings.
 
 ---
 
-## Security Notes
+## License & Security Notes
 
-- Never commit `.env`, `voice.json`, `memory.json`, or filled `nova_ui/livekit.env` files.
-- Rotate any previously exposed API keys before distributing builds.
-- Local OCR-click tools (`Tools/click_on_text.py`) require external [Tesseract-OCR](https://github.com/UB-Mannheim/tesseract/wiki) on Windows (`C:\Program Files\Tesseract-OCR\tesseract.exe`), while `analyze_screen` works out of the box via Gemini Vision or Ollama.
+- Always run `git status` and scan before pushing — `.env`, `nova_ui/livekit.env`, `vault.dpapi`, `voice.json`, and `memory.json` are excluded via `.gitignore`.
+- OCR screen-click automation (`Tools/click_on_text.py`) requires [Tesseract-OCR](https://github.com/UB-Mannheim/tesseract/wiki) on Windows; hybrid screen analysis (`Tools/screen_analyzer.py`) works automatically via Gemini Vision or local Ollama.

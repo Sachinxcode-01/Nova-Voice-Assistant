@@ -107,6 +107,7 @@ export interface BackendConfigInfo {
   pauseMs?: number;
   ownerLock?: boolean;
   voiceprintEnrolled?: boolean;
+  tourDone?: boolean;
 }
 
 export interface VoiceprintInfo {
@@ -317,6 +318,8 @@ function getBackendHttpBase(): string {
   return '';
 }
 
+let healthTourChecked = false;
+
 export async function fetchHealth(): Promise<HealthInfo | null> {
   try {
     const res = await fetch(`${getBackendHttpBase()}/health`);
@@ -325,6 +328,13 @@ export async function fetchHealth(): Promise<HealthInfo | null> {
     setHealth((prev) => ({ ...prev, ...data }));
     const cfg = data.config;
     if (cfg) {
+      if (!healthTourChecked) {
+        healthTourChecked = true;
+        if (cfg.tourDone === false) {
+          setTourStep(1);
+          setTourOpen(true);
+        }
+      }
       const cur = settings();
       const patch: Partial<UltronSettings> = {};
       if (!cur.actualName && cfg.userName) patch.actualName = cfg.userName;
@@ -337,7 +347,7 @@ export async function fetchHealth(): Promise<HealthInfo | null> {
           const next = { ...prev, ...patch };
           try {
             localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-          } catch {}
+          } catch { }
           return next;
         });
       }
@@ -782,7 +792,7 @@ async function ensureAudioWorklet(): Promise<AudioContext | null> {
     audioCtx = new Ctx();
   }
   if (audioCtx.state === 'suspended') {
-    await audioCtx.resume().catch(() => {});
+    await audioCtx.resume().catch(() => { });
   }
   if (!workletLoaded && audioCtx.audioWorklet) {
     try {
@@ -821,7 +831,7 @@ async function attachAgentTrack(track: MediaStreamTrack) {
   audioEl.autoplay = true;
   audioEl.playbackRate = settings().speakingSpeed || 1.05;
   activeAgentAudioEl = audioEl;
-  audioEl.play().catch(() => {});
+  audioEl.play().catch(() => { });
 
   const src = ctx.createMediaStreamSource(stream);
   if (agentAnalyser) agentAnalyser.disconnect();
@@ -907,8 +917,15 @@ export async function connectLiveKit(): Promise<boolean> {
       }
     });
 
+    room.on(RoomEvent.ParticipantConnected, (p) => {
+      if (isAgentParticipant(p)) {
+        sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: true });
+      }
+    });
+
     room.on(RoomEvent.Disconnected, () => {
       setLivekitConnected(false);
+      sendWs('livekit_state', { state: 'disconnected', room: roomName, agentJoined: false });
       sendWs('ui_event', { action: 'LiveKit', detail: 'Disconnected from voice room — retrying in 3s...' });
       window.setTimeout(() => {
         if (wsConnected()) connectLiveKit();
@@ -917,9 +934,10 @@ export async function connectLiveKit(): Promise<boolean> {
 
     await room.connect(data.url, data.token);
     setLivekitConnected(true);
-    sendWs('ui_event', { action: 'LiveKit', detail: `Connected to room "${roomName}"` });
+    let agentHere = false;
     room.remoteParticipants.forEach((p) => {
       if (isAgentParticipant(p)) {
+        agentHere = true;
         const st = p.attributes?.['lk.agent.state'];
         if (st === 'listening' || st === 'thinking' || st === 'speaking') setPhase(st);
         p.audioTrackPublications.forEach((pub) => {
@@ -927,9 +945,10 @@ export async function connectLiveKit(): Promise<boolean> {
         });
       }
     });
+    sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: agentHere });
     if (micOn() && room.localParticipant) {
-      await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
-    } else if (!autoMicAttempted && new URLSearchParams(window.location.search).get('autoconnect') === '1') {
+      await room.localParticipant.setMicrophoneEnabled(true).catch(() => { });
+    } else if (!tourOpen() && !autoMicAttempted && new URLSearchParams(window.location.search).get('autoconnect') === '1') {
       autoMicAttempted = true;
       await enableLiveMicrophone(true);
     }
@@ -984,7 +1003,7 @@ export async function toggleMic() {
     localMicLevel = 0;
     stopBrowserSpeechRec();
     if (lkRoom?.localParticipant) {
-      await lkRoom.localParticipant.setMicrophoneEnabled(false).catch(() => {});
+      await lkRoom.localParticipant.setMicrophoneEnabled(false).catch(() => { });
     }
     if (micStream) {
       micStream.getTracks().forEach((t) => t.stop());
@@ -1161,7 +1180,7 @@ export function createChatThread() {
   };
   setChats((prev) => {
     const next = [thread, ...prev];
-    try { localStorage.setItem(CHATS_KEY, JSON.stringify(next)); } catch {}
+    try { localStorage.setItem(CHATS_KEY, JSON.stringify(next)); } catch { }
     return next;
   });
   setActiveChatId(id);
@@ -1179,7 +1198,7 @@ export function appendChatMessage(threadId: string, role: 'user' | 'assistant', 
         messages: [...t.messages, { id: `m-${Date.now()}`, role, text, ts: Date.now() }],
       };
     });
-    try { localStorage.setItem(CHATS_KEY, JSON.stringify(next)); } catch {}
+    try { localStorage.setItem(CHATS_KEY, JSON.stringify(next)); } catch { }
     return next;
   });
 }
@@ -1234,6 +1253,12 @@ export function initUltronApp() {
     advance();
   }
 
+  // ?setup=1 forces first-run wizard immediately
+  if (params.get('setup') === '1') {
+    setTourStep(1);
+    setTourOpen(true);
+  }
+
   // ?autoconnect=1 auto-joins LiveKit room
   if (params.get('autoconnect') === '1') {
     connectLiveKit();
@@ -1255,6 +1280,14 @@ export function initUltronApp() {
     const p = window.location.pathname;
     setRouteSignal((p === '/' ? '/' : p) as RoutePath);
   });
+}
+
+function setTourOpenTracked(v: boolean) {
+  setTourOpen(v);
+  if (!v && !micOn() && !autoMicAttempted) {
+    autoMicAttempted = true;
+    enableLiveMicrophone(true);
+  }
 }
 
 function setVisionOpenTracked(v: boolean) {
@@ -1297,7 +1330,7 @@ export const ultronStore = {
   settingsOpen,
   setSettingsOpen,
   tourOpen,
-  setTourOpen,
+  setTourOpen: setTourOpenTracked,
   tourStep,
   setTourStep,
   openTourAtStep,

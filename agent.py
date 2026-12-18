@@ -964,6 +964,16 @@ async def entrypoint(ctx: agents.JobContext):
 
     agent.set_session(session)
     await ctx.connect()
+    await agent._emit_bridge_event(
+        {
+            "type": "agent_runtime",
+            "livekitConnected": True,
+            "aiConnected": agent.llm is not None,
+            "voice": os.getenv("NOVA_VOICE", "Charon").strip() or "Charon",
+            "model": os.getenv("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025").strip(),
+            "room": getattr(ctx.room, "name", os.getenv("NOVA_ROOM", "nova-room")),
+        }
+    )
     await session.generate_reply(instructions=build_session_instruction())
     print("🎙️ Nova is LIVE & READY (listening in real time)", flush=True)
 

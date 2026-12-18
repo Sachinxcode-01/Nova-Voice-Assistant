@@ -1,16 +1,30 @@
 # Secrets & personal credentials (NEVER commit)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+nova_ui/.env
+nova_ui/livekit.env
+!nova_ui/livekit.env.example
 voice.json
+voiceprint_profile.json
 *service_account*.json
+*.dpapi
+vault.dpapi
+*.pfx
+*.p12
+*.pem
+*.key
 
-# Runtime user data & logs
+# Runtime user data, memory & logs
 memory.json
 chat_log.txt
 user_preferences.json
 user_instructions.json
 all_students_progress.json
+device_id
+setup_complete
+voiceprint/
+logs/
 *.log
 
 # Python & virtual environments
@@ -27,12 +41,16 @@ dist/
 output/
 *.exe
 *.msi
+nova_ui/dist/
 nova_ui/node_modules/
 nova_ui/src-tauri/target/
+nova_ui/.vite/
 nova_ui/.vite-temp/
 
-# OS / IDE
+# OS / IDE / temp
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+*.tmp
+*.bak

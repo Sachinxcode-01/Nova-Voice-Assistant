@@ -689,6 +689,12 @@ def _health_payload() -> dict[str, Any]:
             "pauseMs": int(os.environ.get("NOVA_PAUSE_MS", "1600") or "1600"),
             "ownerLock": os.environ.get("NOVA_OWNER_LOCK", "0") in ("1", "true", "yes"),
             "voiceprintEnrolled": vp_info["enrolled"],
+            "tourDone": (
+                os.environ.get("NOVA_TOUR_DONE", "0") in ("1", "true", "yes")
+                or os.path.isfile(
+                    os.path.join(get_default_data_dir(), "setup_complete")
+                )
+            ),
         },
     }
 
@@ -803,6 +809,95 @@ def _log_ui_changes(source: str, changes: dict[str, tuple[Any, Any]] | str) -> N
             sys.stdout.write(
                 f"\n[{ts}] ⚙️ [UI CHANGE] {source}:\n" + "\n".join(lines) + "\n"
             )
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def _print_status_dashboard(
+    hub: "BridgeHub", stats: dict[str, Any] | None = None
+) -> None:
+    """Render a crisp boxed terminal status card with LiveKit, AI model, voice, and telemetry."""
+    st = stats or read_stats(hub.first_word_s)
+    ag = {"running": None, "status": "standalone", "error": None}
+    if callable(_AGENT_HOOKS.get("status")):
+        try:
+            ag = _AGENT_HOOKS["status"]() or ag
+        except Exception:
+            pass
+
+    lk_url = _clean_val("LIVEKIT_URL")
+    has_lk = bool(
+        lk_url and _clean_val("LIVEKIT_API_KEY") and _clean_val("LIVEKIT_API_SECRET")
+    )
+    has_google = bool(_clean_val("GOOGLE_API_KEY"))
+    room_name = os.environ.get("NOVA_ROOM", "nova-room")
+    voice_name = (
+        hub.runtime_voice
+        or str((hub.ui_settings or {}).get("voiceId") or "")
+        or os.environ.get("NOVA_VOICE", "Charon")
+    ).strip() or "Charon"
+    model_name = (
+        hub.runtime_model
+        or os.environ.get(
+            "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+        )
+    ).strip()
+    user_name = os.environ.get("USER_NAME", "").strip() or "Not set"
+    call_user = os.environ.get("NOVA_CALL_USER", "").strip() or "sir"
+    lang_name = os.environ.get("LAN", "English and Hindi")
+    vp = _read_voiceprint_status()
+
+    if not has_lk:
+        lk_badge = "🔴 NOT CONFIGURED"
+    elif hub.livekit_room_state == "connected" or hub.livekit_agent_joined:
+        lk_badge = "🟢 CONNECTED"
+    elif hub.livekit_room_state == "connecting":
+        lk_badge = "🟡 CONNECTING"
+    else:
+        lk_badge = "🟡 STANDBY"
+
+    ag_st = str(ag.get("status") or "standalone").lower()
+    if ag_st == "live" or hub.livekit_agent_joined:
+        ag_badge = "🟢 AGENT LIVE"
+    elif ag_st in ("running", "restarting"):
+        ag_badge = "🟡 STARTING"
+    elif ag_st == "needs_setup":
+        ag_badge = "🟠 SETUP NEEDED"
+    elif ag_st == "error":
+        ag_badge = "🔴 ERROR"
+    else:
+        ag_badge = f"⚪ {ag_st.upper()}"
+
+    if not has_google:
+        ai_badge = "⚠️ KEY MISSING"
+    elif hub.ai_model_connected is False:
+        ai_badge = "🔴 DISCONNECTED"
+    elif hub.ai_model_connected is True or ag_st == "live":
+        ai_badge = "🟢 CONNECTED"
+    else:
+        ai_badge = "🟡 READY"
+
+    vp_badge = (
+        f"🟢 Enrolled ({vp['sampleCount']} clips)"
+        if vp.get("enrolled")
+        else "⚪ Not recorded"
+    )
+    mic_badge = "🎙️ ON" if hub.mic_enabled else "🔇 OFF"
+    fw = f"{hub.first_word_s}s" if hub.first_word_s is not None else "—"
+    ts = datetime.now().strftime("%H:%M:%S")
+    box = [
+        f"\n╭──────────────────── ✨ NOVA VOICE ASSISTANT · LIVE STATUS ({ts}) ────────────────────╮",
+        f"│  🌐 LiveKit Cloud : {lk_badge:<18} │  Endpoint : {lk_url or 'missing'}",
+        f"│  📡 Worker & Room : {ag_badge:<18} │  Room     : {room_name}",
+        f"│  🧠 AI Model      : {ai_badge:<18} │  Model    : {model_name}",
+        f"│  🎧 Voice Profile : {voice_name:<18} │  Mic: {mic_badge} │ Lang: {lang_name}",
+        f"│  🧬 Voiceprint    : {vp_badge:<18} │  User: {user_name} ({call_user})",
+        f"│  💻 Telemetry     : ⚡ CPU {st.get('cpu')}%  │  💾 RAM {st.get('ram_pct')}%  │  🖥️ UI Tabs: {len(hub.clients)}  │  ⏱️ {fw}",
+        "╰─────────────────────────────────────────────────────────────────────────────────────────╯",
+    ]
+    try:
+        sys.stdout.write("\n".join(box) + "\n")
         sys.stdout.flush()
     except Exception:
         pass
@@ -933,7 +1028,6 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
         _emit("get_active_notifications", {}, f"{len(items)} notifications")
         return out
 
-
     def check_weather(city: str = "New Delhi") -> str:
         """Get current weather forecast for a city."""
         from Tools.time_volume_bright import get_weather as _gw
@@ -950,7 +1044,6 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
         _emit("set_reminder", {"task": task, "minutes": minutes_from_now}, str(out))
         return str(out)
 
-
     def control_media(media_name: str, media_type: str = "song") -> str:
         """Search and play a song or video by name on YouTube ('song' or 'video')."""
         from Tools.youtube_videos import play_media as _pm
@@ -959,7 +1052,6 @@ def _make_text_tools(hub: "BridgeHub", channel: str):
         out = asyncio.run(_pm(media_name=media_name, media_type=mtype))
         _emit("play_media", {"media_name": media_name, "media_type": mtype}, str(out))
         return str(out)
-
 
     def clipboard_action(action: str = "paste", text: str = "") -> str:
         """Clipboard helper: copy, paste, clear, or summarize ('copy', 'paste', 'clear')."""
@@ -1003,6 +1095,12 @@ class BridgeHub:
         self.last_ws_disconnect_at: float | None = None
         self.closing_beacon_at: float | None = None
         self._last_chat_sig: tuple[str, str, float] | None = None
+        self.livekit_room_state = "disconnected"
+        self.livekit_agent_joined = False
+        self.mic_enabled = False
+        self.ai_model_connected: bool | None = None
+        self.runtime_voice = ""
+        self.runtime_model = ""
 
     async def broadcast(self, msg: dict[str, Any]) -> None:
         if not self.clients:
@@ -1131,6 +1229,7 @@ class BridgeHub:
 
         if mtype == "mic_toggle":
             enabled = bool(data.get("enabled"))
+            self.mic_enabled = enabled
             _tlog(
                 "MIC",
                 "Microphone ON — listening in real time"
@@ -1139,6 +1238,24 @@ class BridgeHub:
             )
             if win32:
                 win32.set_orb_state("listening" if enabled else "idle")
+            return
+
+        if mtype == "livekit_state":
+            prev_st = (self.livekit_room_state, self.livekit_agent_joined)
+            self.livekit_room_state = str(data.get("state") or "disconnected")
+            if "agentJoined" in data:
+                self.livekit_agent_joined = bool(data.get("agentJoined"))
+            if data.get("state") == "disconnected":
+                self.livekit_agent_joined = False
+            if (self.livekit_room_state, self.livekit_agent_joined) != prev_st:
+                _tlog(
+                    "LIVEKIT",
+                    f"Room={data.get('room') or os.environ.get('NOVA_ROOM', 'nova-room')} "
+                    f"| status={self.livekit_room_state.upper()} "
+                    f"| agent_in_room={'YES' if self.livekit_agent_joined else 'WAITING'}",
+                )
+                if self.livekit_room_state == "connected":
+                    _print_status_dashboard(self)
             return
 
         if mtype == "ui_event":
@@ -1809,6 +1926,7 @@ async def handle_config(request: web.Request) -> web.Response:
         "NOVA_PAUSE_MS",
         "NOVA_OWNER_LOCK",
         "NOVA_OWNER_KEY",
+        "NOVA_TOUR_DONE",
     }
     secret_keys = {
         "GOOGLE_API_KEY",
@@ -1831,6 +1949,13 @@ async def handle_config(request: web.Request) -> web.Response:
         )
 
     env_path = save_user_env(updates)
+    if updates.get("NOVA_TOUR_DONE") == "1":
+        try:
+            Path(os.path.join(get_default_data_dir(), "setup_complete")).write_text(
+                datetime.now().isoformat(), encoding="utf-8"
+            )
+        except OSError:
+            pass
     audit_security_event("CONFIG_UPDATED", f"keys={sorted(updates.keys())}")
     masked_view = {
         k: ("•••• (updated)" if is_secret_key(k) else v) for k, v in updates.items()
@@ -1948,6 +2073,11 @@ async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
         save_user_env({"NOVA_VOICEPRINT_ENROLLED": "1" if saved else "0"})
     except Exception:
         pass
+    total_kb = round(sum(int(x.get("bytes", 0)) for x in saved) / 1024.0, 1)
+    _tlog(
+        "MIC",
+        f"Voiceprint enrolled: {len(saved)} sample(s) ({total_kb} KB) for {profile_data['actualName'] or 'User'} -> {vp_dir}",
+    )
     await HUB.broadcast({"type": "health", "data": _health_payload()})
     return web.json_response(
         {
@@ -2016,7 +2146,16 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                 "TOOL",
                 f"{item.get('name')}({str(item.get('args', ''))[:90]}) -> {str(item.get('result', ''))[:120]}",
             )
+        elif etype == "agent_runtime":
+            HUB.livekit_room_state = (
+                "connected" if ev.get("livekitConnected") else "disconnected"
+            )
+            HUB.ai_model_connected = bool(ev.get("aiConnected"))
+            HUB.runtime_voice = str(ev.get("voice") or HUB.runtime_voice)
+            HUB.runtime_model = str(ev.get("model") or HUB.runtime_model)
+            _print_status_dashboard(HUB)
         elif etype == "error":
+            HUB.ai_model_connected = False
             _tlog("ERROR", str(ev.get("message") or ev), err=True)
         await HUB.broadcast(ev)
     return web.json_response({"ok": True})
@@ -2094,20 +2233,7 @@ async def _telemetry_loop(app: web.Application) -> None:
                     _AGENT_HOOKS["quit"]()
 
             if tick % 30 == 0:
-                ag = {"status": "standalone"}
-                if callable(_AGENT_HOOKS.get("status")):
-                    try:
-                        ag = _AGENT_HOOKS["status"]() or ag
-                    except Exception:
-                        pass
-                fw = (
-                    f" | ⚡ {HUB.first_word_s}s" if HUB.first_word_s is not None else ""
-                )
-                _tlog(
-                    "SYS",
-                    f"CPU {st.get('cpu')}% | RAM {st.get('ram_pct')}% "
-                    f"| Agent: {ag.get('status')} | Browser Tabs: {len(HUB.clients)}{fw}",
-                )
+                _print_status_dashboard(HUB, st)
             tick += 1
             await asyncio.sleep(1.0)
     except asyncio.CancelledError:

@@ -32,6 +32,8 @@ export function UltronTour() {
   const [micCheck, setMicCheck] = createSignal<'checking' | 'ready' | 'missing'>('checking');
   const [micDeviceName, setMicDeviceName] = createSignal('');
   const [profileSyncMsg, setProfileSyncMsg] = createSignal('');
+  const [apiKeyInput, setApiKeyInput] = createSignal('');
+  const [showApiKey, setShowApiKey] = createSignal(false);
 
   const [recordingIdx, setRecordingIdx] = createSignal<number | null>(null);
   const [elapsedSec, setElapsedSec] = createSignal(0);
@@ -121,9 +123,9 @@ export function UltronTour() {
     }
   });
 
-  const syncNamesToBackend = async () => {
+  const syncNamesToBackend = async (markDone = false) => {
     const cur = s();
-    setProfileSyncMsg('Saving profile...');
+    setProfileSyncMsg('Saving setup profile...');
     try {
       const base = ultronStore.getBackendHttpBase();
       const langMap: Record<string, string> = {
@@ -132,21 +134,30 @@ export function UltronTour() {
         'en-US': 'English (US)',
         'hi-IN': 'Hindi',
       };
+      const payload: Record<string, string> = {
+        USER_NAME: cur.actualName.trim(),
+        NOVA_CALL_USER: cur.callUser.trim(),
+        LAN: langMap[cur.lang] || cur.lang,
+        NOVA_VOICE: cur.voiceId || 'Charon',
+      };
+      if (apiKeyInput().trim()) {
+        payload.GOOGLE_API_KEY = apiKeyInput().trim();
+      }
+      if (markDone) {
+        payload.NOVA_TOUR_DONE = '1';
+      }
       const res = await fetch(`${base}/config`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(cur.ownerLock && cur.ownerKey ? { 'X-Nova-Owner-Key': cur.ownerKey } : {}),
         },
-        body: JSON.stringify({
-          USER_NAME: cur.actualName.trim(),
-          NOVA_CALL_USER: cur.callUser.trim(),
-          LAN: langMap[cur.lang] || cur.lang,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (data.ok) {
-        setProfileSyncMsg('Profile saved.');
+        setProfileSyncMsg(apiKeyInput().trim() ? 'Profile & API key saved encrypted.' : 'Profile saved.');
+        if (apiKeyInput().trim()) setApiKeyInput('');
         await ultronStore.fetchHealth();
       } else {
         setProfileSyncMsg(data.error || 'Saved locally.');
@@ -158,13 +169,17 @@ export function UltronTour() {
 
   const closeTour = () => {
     if (recorder && recorder.state === 'recording') recorder.stop();
+    syncNamesToBackend(true);
     ultronStore.updateSettings({ tourDone: true });
     ultronStore.setTourOpen(false);
+    ultronStore.sendWs('ui_event', { action: 'Setup Wizard', detail: 'Completed & closed' });
   };
 
   const handleNext = async () => {
     if (step() === 1) {
-      await syncNamesToBackend();
+      await syncNamesToBackend(false);
+    } else if (step() === 5 && recordedCount() > 0 && !s().voiceprintEnrolled) {
+      await saveVoiceprint();
     }
     setStep((n) => Math.min(6, n + 1));
   };
@@ -193,10 +208,17 @@ export function UltronTour() {
     if (recordingIdx() !== null) return;
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       setMicCheck('ready');
       const trackLabel = stream.getAudioTracks()[0]?.label;
       if (trackLabel) setMicDeviceName(trackLabel);
+      ultronStore.sendWs('ui_event', { action: 'Voice Recording', detail: `Recording sample ${idx + 1}/3...` });
 
       // Real-time mic input level meter via Web Audio AnalyserNode
       try {
@@ -228,7 +250,10 @@ export function UltronTour() {
       }
 
       const chunks: BlobPart[] = [];
-      const mr = new MediaRecorder(stream);
+      const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(
+        (m) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m),
+      );
+      const mr = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
       recorder = mr;
       recStart = performance.now();
       setRecordingIdx(idx);
@@ -479,6 +504,51 @@ export function UltronTour() {
                 <option value="en-US">English (US)</option>
                 <option value="hi-IN">{`Hindi (${name()} replies in Hindi)`}</option>
               </select>
+            </div>
+
+            <div style={{ display: 'grid', 'grid-template-columns': '1fr 1.2fr', gap: '8px' }}>
+              <div class="jv-field" style={{ 'margin-bottom': 0 }}>
+                <label for="tour-voice">{`${name()} voice`}</label>
+                <select
+                  id="tour-voice"
+                  value={s().voiceId || 'Charon'}
+                  onChange={(e) =>
+                    ultronStore.updateSettings({ ttsEngine: 'ultron', voiceId: e.currentTarget.value })
+                  }
+                >
+                  <option value="Charon">Charon (Deep, steady)</option>
+                  <option value="Aoede">Aoede (Smooth, natural)</option>
+                  <option value="Kore">Kore (Clear, warm)</option>
+                  <option value="Puck">Puck (Upbeat, lively)</option>
+                  <option value="Fenrir">Fenrir (Bold, expressive)</option>
+                  <option value="Zephyr">Zephyr (Bright)</option>
+                  <option value="Leda">Leda (Calm)</option>
+                  <option value="Orus">Orus (Crisp)</option>
+                </select>
+              </div>
+
+              <div class="jv-field" style={{ 'margin-bottom': 0 }}>
+                <label for="tour-api-key">
+                  {h().hasGoogleKey ? 'Gemini Key (✓ Saved)' : 'Gemini API Key (GOOGLE_API_KEY)'}
+                </label>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <input
+                    id="tour-api-key"
+                    type={showApiKey() ? 'text' : 'password'}
+                    placeholder={h().hasGoogleKey ? '•••••• (keep existing)' : 'Paste AIza... key'}
+                    value={apiKeyInput()}
+                    onInput={(e) => setApiKeyInput(e.currentTarget.value)}
+                  />
+                  <button
+                    type="button"
+                    class="jv-btn"
+                    style={{ padding: '4px 8px', 'font-size': '11px' }}
+                    onClick={() => setShowApiKey((v) => !v)}
+                  >
+                    {showApiKey() ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </div>
             </div>
 
             <Show when={profileSyncMsg()}>
@@ -807,7 +877,7 @@ export function UltronTour() {
                   type="button"
                   class="jv-btn jv-btn-primary"
                   onClick={async () => {
-                    await syncNamesToBackend();
+                    await syncNamesToBackend(true);
                     closeTour();
                   }}
                 >
