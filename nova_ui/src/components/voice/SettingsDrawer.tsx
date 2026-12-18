@@ -222,9 +222,10 @@ export function SettingsDrawer() {
           <select
             id="jv-stt"
             value={s().stt}
-            onChange={(e) => ultronStore.updateSettings({ stt: e.currentTarget.value as 'browser' | 'whisper' })}
+            onChange={(e) => ultronStore.updateSettings({ stt: e.currentTarget.value as 'livekit' | 'browser' | 'whisper' })}
           >
-            <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
+            <option value="livekit">LiveKit Realtime (default, WebRTC + Gemini Native Audio)</option>
+            <option value="browser">Browser fallback (offline Web Speech API)</option>
             <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
           </select>
         </div>
@@ -258,7 +259,7 @@ export function SettingsDrawer() {
               handleTtsEngineChange(e.currentTarget.value as 'ultron' | 'browser' | 'kokoro')
             }
           >
-            <option value="ultron">{`${name()} Realtime (Gemini voice)`}</option>
+            <option value="ultron">{`${name()} LiveKit Realtime (Default · Gemini Native Audio)`}</option>
             <option value="browser">Instant (browser neural voices)</option>
             <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
           </select>

@@ -42,6 +42,10 @@ function loadSavedSettings(): UltronSettings {
     if (!merged.createdBy?.trim()) merged.createdBy = DEFAULT_SETTINGS.createdBy;
     if (!merged.ownerName?.trim()) merged.ownerName = DEFAULT_SETTINGS.ownerName;
     if (!merged.voiceId?.trim()) merged.voiceId = DEFAULT_SETTINGS.voiceId;
+    if (!merged.ttsEngine) merged.ttsEngine = 'ultron';
+    if (!merged.stt || (merged.stt === 'browser' && merged.ttsEngine === 'ultron')) {
+      merged.stt = 'livekit';
+    }
     if (merged.ownerLock && !merged.ownerKey) {
       merged.ownerKey = generateOwnerKey();
     }
@@ -351,6 +355,9 @@ export async function fetchHealth(): Promise<HealthInfo | null> {
           return next;
         });
       }
+      if (data.hasLiveKit && !livekitConnected() && !new URLSearchParams(window.location.search).has('noconnect')) {
+        void connectLiveKit();
+      }
     }
     return health();
   } catch {
@@ -621,7 +628,11 @@ function handleBackendMessage(msg: Record<string, any>) {
       break;
     }
     case 'health': {
-      setHealth((prev) => ({ ...prev, ...(msg.data as Partial<HealthInfo>) }));
+      const h = msg.data as Partial<HealthInfo>;
+      setHealth((prev) => ({ ...prev, ...h }));
+      if (h.hasLiveKit && !livekitConnected() && !new URLSearchParams(window.location.search).has('noconnect')) {
+        void connectLiveKit();
+      }
       break;
     }
     case 'agent_state': {
@@ -870,18 +881,20 @@ function isAgentParticipant(p: RemoteParticipant): boolean {
 }
 
 export async function connectLiveKit(): Promise<boolean> {
-  if (lkRoom && lkRoom.state === 'connected') return true;
+  if (lkRoom && (lkRoom.state === 'connected' || lkRoom.state === 'connecting')) return lkRoom.state === 'connected';
   try {
     const base = getBackendHttpBase();
     const urlParams = new URLSearchParams(window.location.search);
-    const roomName = health().roomName || urlParams.get('room') || 'nova-room';
+    const requestedRoom = (health().roomName || urlParams.get('room') || '').trim();
     const identity = `operator-${Math.random().toString(36).slice(2, 6)}`;
+    const roomQuery = requestedRoom ? `room=${encodeURIComponent(requestedRoom)}&` : '';
     const res = await fetch(
-      `${base}/token?room=${encodeURIComponent(roomName)}&identity=${encodeURIComponent(identity)}`,
+      `${base}/token?${roomQuery}identity=${encodeURIComponent(identity)}`,
     );
     if (!res.ok) return false;
-    const data = (await res.json()) as { token?: string; url?: string; error?: string };
+    const data = (await res.json()) as { token?: string; url?: string; room?: string; error?: string };
     if (!data.token || !data.url) return false;
+    const roomName = (data.room || requestedRoom || 'nova-room').trim();
 
     const room = new Room({ adaptiveStream: true, dynacast: true });
     lkRoom = room;
@@ -948,7 +961,7 @@ export async function connectLiveKit(): Promise<boolean> {
     sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: agentHere });
     if (micOn() && room.localParticipant) {
       await room.localParticipant.setMicrophoneEnabled(true).catch(() => { });
-    } else if (!tourOpen() && !autoMicAttempted && new URLSearchParams(window.location.search).get('autoconnect') === '1') {
+    } else if (!tourOpen() && !autoMicAttempted && urlParams.get('noconnect') !== '1' && settings().ttsEngine !== 'browser') {
       autoMicAttempted = true;
       await enableLiveMicrophone(true);
     }
@@ -1259,10 +1272,20 @@ export function initUltronApp() {
     setTourOpen(true);
   }
 
-  // ?autoconnect=1 auto-joins LiveKit room
-  if (params.get('autoconnect') === '1') {
-    connectLiveKit();
-  }
+  // Default to LiveKit Realtime voice immediately after backend health resolves room config
+  void (async () => {
+    await fetchHealth();
+    if (!params.has('noconnect')) {
+      const ok = await connectLiveKit();
+      if (!ok) {
+        window.setTimeout(() => {
+          if (!livekitConnected() && !params.has('noconnect')) {
+            void connectLiveKit();
+          }
+        }, 5000);
+      }
+    }
+  })();
 
   // Notify local desktop bridge when Chrome/browser window closes so terminal exits cleanly
   const notifyClosing = () => {

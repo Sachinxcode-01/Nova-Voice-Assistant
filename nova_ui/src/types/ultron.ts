@@ -164,7 +164,7 @@ export interface UltronSettings {
   look: LookMode;
   core: CoreMode;
   brain: 'cloud' | 'local';
-  stt: 'browser' | 'whisper';
+  stt: 'livekit' | 'browser' | 'whisper';
   lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN';
   ttsEngine: 'ultron' | 'browser' | 'kokoro';
   voiceId: string;
@@ -198,7 +198,7 @@ export const DEFAULT_SETTINGS: UltronSettings = {
   look: 'orb',
   core: 'neural',
   brain: 'cloud',
-  stt: 'browser',
+  stt: 'livekit',
   lang: 'en-IN',
   ttsEngine: 'ultron',
   voiceId: 'Charon',

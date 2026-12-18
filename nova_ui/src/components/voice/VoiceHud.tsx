@@ -253,12 +253,13 @@ export function VoiceHud() {
 
   const earsLabel = createMemo(() => {
     const s = ultronStore.settings();
+    if (ultronStore.livekitConnected() || s.stt === 'livekit') return 'LiveKit · Realtime';
     return s.stt === 'whisper' ? 'Whisper · local' : `Browser · ${s.lang}`;
   });
 
   const voiceLabel = createMemo(() => {
     const s = ultronStore.settings();
-    if (s.ttsEngine === 'ultron') return `${assistantName()} · ${s.voiceId || 'Charon'}`;
+    if (s.ttsEngine === 'ultron') return `LiveKit · ${s.voiceId || 'Charon'}`;
     if (s.ttsEngine === 'kokoro') return `Kokoro · ${s.voiceId}`;
     return s.voiceId || 'Auto (browser voice)';
   });
