@@ -21,7 +21,19 @@ async def open_bytune() -> str:
             time.sleep(1)
             return "✅ ByTune already open, brought to foreground."
 
-        # Method 2: Try Windows Start Menu search
+        # Method 2: Try to launch the setup exe directly
+        if os.path.exists(BYTUNE_SETUP_PATH):
+            try:
+                subprocess.Popen([BYTUNE_SETUP_PATH], shell=True)
+                time.sleep(5)  # Wait for ByTune to install/open
+                # Check if it opened
+                bytune_windows = [w for w in gw.getAllWindows() if 'bytune' in w.title.lower()]
+                if bytune_windows:
+                    return "✅ ByTune opened from setup file."
+            except Exception:
+                pass
+
+        # Method 3: Use Windows Start Menu search
         print("🚀 Opening app: bytune")
         original_pos = pyautogui.position()
 
