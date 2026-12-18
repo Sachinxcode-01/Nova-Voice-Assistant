@@ -8,6 +8,7 @@ import {
 } from '../data/novaData';
 import { trackEvent } from '../utils/analytics';
 import { buildRouteHref, type AppRoute } from '../utils/routing';
+import { AnimatedHeading } from './AnimatedHeading';
 
 interface ContactSectionProps {
   onNavigate: (route: AppRoute, hash?: string) => void;
@@ -132,7 +133,12 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
     <section id="contact" className="section section--compact" aria-labelledby="contact-heading">
       <div className="container split-studio js-reveal">
         <div className="contact-info">
-          <h2 id="contact-heading">Direct maintainer contact and support.</h2>
+          <AnimatedHeading
+            as="h2"
+            id="contact-heading"
+            text="Direct maintainer contact and support."
+            highlightWords={['contact', 'support.']}
+          />
           <p className="lead" style={{ color: 'var(--color-muted)' }}>
             Reach {CONTACT_MAINTAINER} for setup help, Windows automation bug reports, or private security disclosures.
           </p>

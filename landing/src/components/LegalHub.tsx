@@ -29,6 +29,7 @@ import {
   type LegalIconKey,
 } from '../data/legalData';
 import type { ConsentPreferences } from '../state/consentPrefs';
+import { AnimatedHeading } from './AnimatedHeading';
 
 const LEGAL_ICONS: Record<LegalIconKey, LucideIcon> = {
   privacy: ShieldCheck,
@@ -142,9 +143,13 @@ export function LegalHub({
     <section id="legal" className="section section--compact" aria-labelledby="legal-heading">
       <div className="container js-reveal">
         <div className="section-head">
-          <h2 id="legal-heading" className="section-head__title">
-            Legal, GDPR, and compliance documentation.
-          </h2>
+          <AnimatedHeading
+            as="h2"
+            id="legal-heading"
+            text="Legal, GDPR, and compliance documentation."
+            highlightWords={['GDPR,', 'compliance']}
+            className="section-head__title"
+          />
           <p className="section-head__lead lead">
             Fifteen structured disclosures covering privacy, GDPR rights, consent controls, data retention, security, licensing, and billing.
           </p>
