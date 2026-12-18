@@ -1904,6 +1904,326 @@ body {
   }
 }
 
+/* Pro Direct Installer Button & Animated Card */
+.btn--download-pro {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.btn--download-pro::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 0.65s var(--ease-out);
+  pointer-events: none;
+}
+
+.btn--download-pro:hover::after {
+  transform: translateX(120%);
+}
+
+.installer-card {
+  border-radius: var(--radius-card);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  background: linear-gradient(165deg, var(--color-paper-2), var(--color-paper));
+  padding: var(--space-xl);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  box-shadow: var(--shadow-panel);
+  transition: border-color var(--dur-short) var(--ease-out);
+}
+
+.installer-card--downloading {
+  border-color: var(--color-accent);
+}
+
+.installer-card--complete {
+  border-color: var(--color-success);
+}
+
+.installer-card__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+}
+
+.installer-gauge {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.installer-gauge__svg {
+  width: 84px;
+  height: 84px;
+  transform: rotate(-90deg);
+}
+
+.installer-gauge__track {
+  fill: none;
+  stroke: var(--color-rule);
+  stroke-width: 4;
+}
+
+.installer-gauge__arc {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke var(--dur-short) var(--ease-out);
+}
+
+.installer-card--complete .installer-gauge__arc {
+  stroke: var(--color-success);
+}
+
+@keyframes installer-orbit {
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+.installer-gauge__arc--idle {
+  transform-origin: 42px 42px;
+  animation: installer-orbit 6s linear infinite;
+}
+
+.installer-gauge__center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-accent);
+}
+
+.installer-icon-done {
+  color: var(--color-success);
+}
+
+.installer-gauge__pct {
+  font-family: var(--font-outlier);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.installer-card__meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.installer-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-outlier);
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  color: var(--color-accent);
+}
+
+.installer-card--complete .installer-status-pill {
+  color: var(--color-success);
+}
+
+@keyframes installer-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.35);
+  }
+}
+
+.installer-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: installer-pulse 1.8s ease-in-out infinite;
+}
+
+.installer-card__name {
+  font-family: var(--font-outlier);
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--color-ink);
+  word-break: break-all;
+}
+
+.installer-card__specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.installer-progress-bar {
+  height: 3px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--color-rule);
+  overflow: hidden;
+}
+
+.installer-progress-bar__fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--color-accent), var(--color-success));
+  transition: transform 0.15s linear;
+}
+
+.installer-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.installer-body {
+  border-radius: var(--radius-part);
+  border: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.installer-phases {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.installer-phase {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-family: var(--font-outlier);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  transition: color var(--dur-short) var(--ease-out);
+}
+
+.installer-phase__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-rule-2);
+  flex-shrink: 0;
+}
+
+.installer-phase--active {
+  color: var(--color-accent);
+}
+
+.installer-phase--active .installer-phase__dot {
+  background: var(--color-accent);
+  box-shadow: 0 0 8px var(--color-accent);
+}
+
+.installer-phase--done {
+  color: var(--color-ink-2);
+}
+
+.installer-phase--done .installer-phase__dot {
+  background: var(--color-success);
+}
+
+.installer-hash-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.installer-wizard-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.wizard-preview-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: var(--space-sm);
+  align-items: start;
+}
+
+.wizard-preview-num {
+  font-family: var(--font-outlier);
+  font-size: var(--text-xs);
+  color: var(--color-accent);
+  padding-top: 2px;
+}
+
+.wizard-preview-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.wizard-preview-detail {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.installer-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.installer-card__actions .btn--primary {
+  width: 100%;
+}
+
+.installer-sublinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.installer-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--dur-short) var(--ease-out);
+}
+
+.installer-text-btn:hover {
+  color: var(--color-accent);
+}
+
 @media (max-width: 30rem) {
   .nav-actions .btn--quiet {
     display: none;
@@ -1915,5 +2235,14 @@ body {
 
   .hero-actions .btn {
     width: 100%;
+  }
+
+  .installer-card {
+    padding: var(--space-lg);
+  }
+
+  .installer-card__top {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

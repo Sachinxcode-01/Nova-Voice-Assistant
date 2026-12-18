@@ -63,10 +63,16 @@ export interface SecurityLayer {
 
 export const RELEASE_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest';
+export const DIRECT_INSTALLER_URL =
+  'https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest/download/NovaVoiceAssistant-Setup.exe';
+export const INSTALLER_FILENAME = 'NovaVoiceAssistant-Setup.exe';
+export const INSTALLER_SIZE_LABEL = '149.6 MB';
 export const REPO_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant';
 export const INSTALLER_SHA256 =
   '977DAE103BACDBC0A2B2278E122E6B932E7170FA08B0D41CB429EB63DB0BA3D9';
+export const APP_EXE_SHA256 =
+  'C4C657C4C447D5E4DCCE73A42E219B54CFCC4E435CEDC174003BFC3C640B07A6';
 export const CONTACT_EMAIL = 'kalinganavarsachin@gmail.com';
 export const CONTACT_MAINTAINER = 'Sachin (Sachinxcode-01)';
 export const CONTACT_ISSUES_URL = `${REPO_URL}/issues`;

@@ -12,8 +12,9 @@ import {
 import {
   CONTACT_EMAIL,
   CONTACT_MAINTAINER,
+  DIRECT_INSTALLER_URL,
+  INSTALLER_FILENAME,
   INSTALLER_SHA256,
-  RELEASE_URL,
   REPO_URL,
 } from '../data/novaData';
 import type { AppRoute } from '../utils/routing';
@@ -136,13 +137,12 @@ export function ThankYouPage({ onNavigate }: PageProps) {
               </a>
             ) : (
               <a
-                href={RELEASE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn--primary"
+                href={DIRECT_INSTALLER_URL}
+                download={INSTALLER_FILENAME}
+                className="btn btn--primary btn--download-pro"
               >
                 <Download size={18} strokeWidth={1.75} aria-hidden="true" />
-                <span>Restart GitHub Download</span>
+                <span>Download {INSTALLER_FILENAME}</span>
               </a>
             )}
             <button type="button" className="btn" onClick={() => onNavigate('/')}>

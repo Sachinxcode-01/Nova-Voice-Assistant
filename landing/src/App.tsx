@@ -3,8 +3,6 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import {
-  Check,
-  Copy,
   Download,
   ExternalLink,
   FolderKey,
@@ -21,6 +19,7 @@ import {
 import { NeuralOrbCanvas } from './components/NeuralOrbCanvas';
 import { ContactSection } from './components/ContactSection';
 import { CookieBanner } from './components/CookieBanner';
+import { InstallerDownloadCard } from './components/InstallerDownloadCard';
 import { LegalHub } from './components/LegalHub';
 import {
   NotFoundPage,
@@ -38,13 +37,14 @@ import {
 } from './state/consentPrefs';
 import {
   CONTACT_EMAIL,
-  INSTALLER_SHA256,
+  DIRECT_INSTALLER_URL,
+  INSTALLER_FILENAME,
+  INSTALLER_SIZE_LABEL,
   MANUAL_WORKFLOW_STEPS,
   NOVA_THEMES,
   NOVA_WORKFLOW_STEPS,
   ORB_STATES,
   PINNED_MOMENTS,
-  RELEASE_URL,
   REPO_URL,
   SECURITY_LAYERS,
   TOOL_CATEGORIES,
@@ -87,9 +87,9 @@ export function App() {
   const [activeMomentIdx, setActiveMomentIdx] = useState(0);
   const [activeToolId, setActiveToolId] = useState<string>(TOOL_CATEGORIES[0].id);
   const [activeVoiceName, setActiveVoiceName] = useState<string>(VOICE_PROFILES[0].name);
-  const [copiedHash, setCopiedHash] = useState(false);
   const [bannerLoaded, setBannerLoaded] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadTriggerCount, setDownloadTriggerCount] = useState(0);
   const [consent, setConsent] = useState<CookieConsentState>(() => getCookieConsent());
   const [legalConsentPrefs, setLegalConsentPrefs] = useState<ConsentPreferences>(() =>
     readConsentPrefs()
@@ -272,21 +272,9 @@ export function App() {
     trackEvent('voice_profile_select', { profile: name });
   };
 
-  const handleCopySha256 = async () => {
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(INSTALLER_SHA256);
-        setCopiedHash(true);
-        trackEvent('sha256_copy');
-        window.setTimeout(() => setCopiedHash(false), 2400);
-      }
-    } catch {
-      setCopiedHash(false);
-    }
-  };
-
   const handleDownloadIntent = (source: string) => {
     setDownloadBusy(true);
+    setDownloadTriggerCount((prev) => prev + 1);
     trackEvent('cta_download_click', { source });
     try {
       window.sessionStorage.setItem(
@@ -299,10 +287,13 @@ export function App() {
     } catch {
       // Ignore storage errors
     }
+    if (source !== 'installer-card' && route === '/') {
+      const installEl = document.getElementById('install');
+      installEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     window.setTimeout(() => {
       setDownloadBusy(false);
-      navigate('/thank-you');
-    }, 350);
+    }, 1200);
   };
 
   const handleAcceptCookies = () => {
@@ -462,10 +453,9 @@ export function App() {
                   </p>
                   <div className="hero-actions js-hero-item">
                     <a
-                      href={RELEASE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn--primary"
+                      href={DIRECT_INSTALLER_URL}
+                      download={INSTALLER_FILENAME}
+                      className="btn btn--primary btn--download-pro"
                       aria-busy={downloadBusy}
                       onClick={() => handleDownloadIntent('hero')}
                     >
@@ -474,7 +464,11 @@ export function App() {
                       ) : (
                         <Download size={18} strokeWidth={1.75} aria-hidden="true" />
                       )}
-                      <span>{downloadBusy ? 'Preparing setup...' : 'Download Windows Setup'}</span>
+                      <span>
+                        {downloadBusy
+                          ? 'Starting Setup.exe...'
+                          : `Download Setup (${INSTALLER_SIZE_LABEL})`}
+                      </span>
                     </a>
                     <a href="#tools" className="btn">
                       <span>Inspect 201 tools</span>
@@ -906,10 +900,9 @@ export function App() {
 
                   <div className="hero-actions">
                     <a
-                      href={RELEASE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn--primary"
+                      href={DIRECT_INSTALLER_URL}
+                      download={INSTALLER_FILENAME}
+                      className="btn btn--primary btn--download-pro"
                       aria-busy={downloadBusy}
                       onClick={() => handleDownloadIntent('install-band')}
                     >
@@ -918,7 +911,9 @@ export function App() {
                       ) : (
                         <Download size={18} strokeWidth={1.75} aria-hidden="true" />
                       )}
-                      <span>{downloadBusy ? 'Preparing v5.0.0...' : 'Download v5.0.0'}</span>
+                      <span>
+                        {downloadBusy ? 'Downloading v5.0.0...' : `Download ${INSTALLER_FILENAME}`}
+                      </span>
                     </a>
                     <a
                       href={REPO_URL}
@@ -932,21 +927,11 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="checksum-box">
-                  <h3>SHA-256 verification</h3>
-                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted)' }}>
-                    Verify NovaVoiceAssistant-Setup.exe (v5.0.0) before running the Windows installer.
-                  </p>
-                  <code className="checksum-hash">{INSTALLER_SHA256}</code>
-                  <button type="button" className="btn btn--quiet" onClick={handleCopySha256}>
-                    {copiedHash ? (
-                      <Check size={16} strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                    <span>{copiedHash ? 'Copied' : 'Copy SHA-256'}</span>
-                  </button>
-                </div>
+                <InstallerDownloadCard
+                  externalTriggerCount={downloadTriggerCount}
+                  onDownloadStart={(src) => trackEvent('cta_download_click', { source: src })}
+                  onNavigate={navigate}
+                />
               </div>
             </section>
 
@@ -1065,10 +1050,9 @@ export function App() {
             <span className="mobile-sticky-cta__sub">Windows 10 / 11 x64</span>
           </div>
           <a
-            href={RELEASE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn--primary btn--quiet"
+            href={DIRECT_INSTALLER_URL}
+            download={INSTALLER_FILENAME}
+            className="btn btn--primary btn--quiet btn--download-pro"
             aria-busy={downloadBusy}
             onClick={() => handleDownloadIntent('sticky-mobile')}
           >
@@ -1077,7 +1061,7 @@ export function App() {
             ) : (
               <Download size={16} strokeWidth={1.75} aria-hidden="true" />
             )}
-            <span>{downloadBusy ? 'Preparing...' : 'Download Setup'}</span>
+            <span>{downloadBusy ? 'Starting...' : 'Download Setup'}</span>
           </a>
         </div>
       )}
