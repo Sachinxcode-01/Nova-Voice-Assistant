@@ -4,6 +4,8 @@
 
 # Nova Voice Assistant (`NovaVoiceAssistant`)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **Built by Sachin**
 
 A production-ready **Windows real-time voice, vision, and desktop automation AI assistant** powered by **LiveKit Agents**, **Google Gemini 2.5 Flash Native Audio Realtime**, **Hybrid Screen & Camera Vision**, and **200+ Windows automation tools** — running with a **Chrome / Browser App UI** synchronized with a **live emoji diagnostic terminal**.
@@ -151,5 +153,7 @@ A production-ready **Windows real-time voice, vision, and desktop automation AI 
 
 ## License & Security Notes
 
+- **License:** Released under the [MIT License](LICENSE). Third-party package and tool notices are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+- **Security Policy:** See [SECURITY.md](SECURITY.md) for vulnerability reporting and security architecture details.
 - Always run `git status` and scan before pushing — `.env`, `nova_ui/livekit.env`, `vault.dpapi`, `voice.json`, and `memory.json` are excluded via `.gitignore`.
 - OCR screen-click automation (`Tools/click_on_text.py`) requires [Tesseract-OCR](https://github.com/UB-Mannheim/tesseract/wiki) on Windows; hybrid screen analysis (`Tools/screen_analyzer.py`) works automatically via Gemini Vision or local Ollama.

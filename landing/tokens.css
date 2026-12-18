@@ -1,0 +1,107 @@
+/* Hallmark · shape: Split Studio · genre: atmospheric · theme: Ribbon (deal 3/3, seed nova-voice-assistant-real-time-3d8f·a046bcbc·2026-12-18·r0) · job: try · draw: 0cf825
+ * hero: Settled · nav: masthead · footer: statement · imagery: product banner and live interactive neural orb · signature: interactive 3D neural orb console · ribbon: two-in-the-morning
+ * axes: dark/grotesk-sans/lit-amber · posture: committed · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E5 S5 R4 V5 · weakest: P, tightened copy so every section demonstrates real Nova Voice Assistant modules and tools without marketing clichés */
+:root {
+  color-scheme: dark;
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5625rem;
+  --text-2xl: 1.953rem;
+  --text-3xl: 2.441rem;
+  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem);
+  --text-display: clamp(2.65rem, 4.4vw + 0.9rem, 4.85rem);
+  --text-section: clamp(2rem, 2.5vw + 1rem, 3.35rem);
+  --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem);
+  --text-lead: clamp(1.0625rem, 0.35vw + 0.95rem, 1.3125rem);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  --container: 1440px;
+  --gutter: 64px;
+  --gap-columns: 32px;
+  --section-gap-s: 120px;
+  --section-gap: 144px;
+  --section-gap-l: 176px;
+
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+
+  /* Ribbon two-in-the-morning dark atmospheric colourway */
+  --color-paper: oklch(13.2% 0.022 258);
+  --color-paper-2: oklch(16.4% 0.025 258);
+  --color-paper-3: oklch(20.5% 0.028 258);
+  --color-ink: oklch(93.5% 0.012 85);
+  --color-ink-2: oklch(84% 0.016 255);
+  --color-muted: oklch(72% 0.02 255);
+  --color-rule: oklch(27% 0.022 258);
+  --color-rule-2: oklch(34% 0.024 258);
+
+  --color-accent: oklch(82% 0.095 68);
+  --color-accent-soft: oklch(24% 0.045 68);
+  --color-accent-ink: oklch(20% 0.03 62);
+  --color-focus: oklch(86% 0.12 68);
+
+  --color-band: oklch(17.8% 0.03 248);
+  --color-band-ink: oklch(94% 0.012 85);
+  --color-slot: oklch(22% 0.026 258);
+
+  --color-success: oklch(76% 0.13 155);
+  --color-error: oklch(68% 0.18 25);
+
+  --metal-hi: oklch(36% 0.016 255);
+  --metal-lo: oklch(20% 0.018 255);
+  --edge-light: inset 0 1px 0 oklch(96% 0.01 255 / 0.12);
+  --shadow-part: 0 1px 0 oklch(4% 0.01 258 / 0.55), 0 10px 18px -6px oklch(4% 0.01 258 / 0.65);
+  --shadow-panel: 0 1px 0 oklch(4% 0.01 258 / 0.45), 0 24px 48px -16px oklch(4% 0.01 258 / 0.72);
+  --shadow-card: none;
+  --bloom-1: oklch(28% 0.055 245 / 0.22);
+  --bloom-2: oklch(32% 0.065 68 / 0.14);
+  --overlay-scrim: oklch(10% 0.02 258 / 0.72);
+  --grid-line: oklch(90% 0.01 255 / 0.04);
+
+  /* Authentic Nova Voice HUD theme accents for the interactive Neural Orb */
+  --nova-ultron: #ff2a1f;
+  --nova-neon: #2f9bff;
+  --nova-arc: #3ee6ff;
+  --nova-crimson: #ff4d5e;
+  --nova-gold: #ffc247;
+  --nova-emerald: #3dffa8;
+  --nova-violet: #b388ff;
+
+  --font-display: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Figtree", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-card: 20px;
+  --radius-part: 8px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+
+  --tracking-display: -0.035em;
+  --display-weight: 400;
+}

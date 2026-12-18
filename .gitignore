@@ -41,11 +41,19 @@ dist/
 output/
 *.exe
 *.msi
+*.tsbuildinfo
+node_modules/
 nova_ui/dist/
 nova_ui/node_modules/
 nova_ui/src-tauri/target/
 nova_ui/.vite/
 nova_ui/.vite-temp/
+landing/dist/
+landing/.vite/
+landing/.agents/
+landing/.hallmark/
+landing/.taste-skill/
+landing/skills-lock.json
 
 # OS / IDE / temp
 .DS_Store
