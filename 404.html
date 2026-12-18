@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>404 — Page Not Found | Nova Voice Assistant</title>
+    <meta
+      name="description"
+      content="The requested Nova Voice Assistant page could not be found. Return to the main site to download v5.0.0 or inspect the 201 Windows automation tools."
+    />
+    <meta name="robots" content="noindex, follow" />
+    <link rel="icon" href="/favicon.ico" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --paper: #0f131b;
+        --paper-2: #171d28;
+        --ink: #efeae1;
+        --muted: #98a2b3;
+        --accent: #ebb352;
+        --rule: #283142;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background:
+          radial-gradient(48% 36% at 78% 12%, rgba(47, 102, 168, 0.18), transparent 72%),
+          radial-gradient(42% 32% at 14% 72%, rgba(235, 179, 82, 0.12), transparent 74%),
+          var(--paper);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.55;
+      }
+      .card {
+        max-width: 560px;
+        width: 100%;
+        border: 1px solid var(--rule);
+        border-radius: 20px;
+        background: var(--paper-2);
+        padding: 36px;
+      }
+      .code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.875rem;
+        color: var(--accent);
+        letter-spacing: 0.04em;
+      }
+      h1 {
+        margin: 12px 0 12px;
+        font-size: clamp(2rem, 4vw, 2.75rem);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+      p {
+        margin: 0 0 24px;
+        color: var(--muted);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0 20px;
+        border-radius: 999px;
+        border: 1px solid var(--rule);
+        background: #202837;
+        color: var(--ink);
+        text-decoration: none;
+        font-weight: 500;
+      }
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #1f1708;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="code">ERROR 404 · ROUTE NOT FOUND</div>
+      <h1>This page is outside the Nova bridge.</h1>
+      <p>
+        The URL you requested does not match an active Nova Voice Assistant page. Return home to download the Windows v5.0.0 setup or inspect the 201 desktop tools.
+      </p>
+      <div class="actions">
+        <a href="/" id="home-link" class="btn btn-primary">Return to Nova home</a>
+        <a href="https://github.com/Sachinxcode-01/Nova-Voice-Assistant" class="btn">View on GitHub</a>
+      </div>
+    </main>
+    <script>
+      (function () {
+        var link = document.getElementById('home-link');
+        if (link && window.location.pathname.indexOf('/Nova-Voice-Assistant/') === 0) {
+          link.setAttribute('href', '/Nova-Voice-Assistant/');
+        }
+      })();
+    </script>
+  </body>
+</html>

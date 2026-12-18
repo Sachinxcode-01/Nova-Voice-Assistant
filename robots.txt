@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sachinxcode-01.github.io/Nova-Voice-Assistant/sitemap.xml

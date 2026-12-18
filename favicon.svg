@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Nova Voice Assistant icon">
+  <defs>
+    <radialGradient id="orbGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffc247" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#3ee6ff" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#141821" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#141821" />
+  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#2c3342" stroke-width="1.5" />
+  <circle cx="32" cy="32" r="22" fill="url(#orbGlow)" />
+  <circle cx="32" cy="32" r="17" fill="none" stroke="#ffc247" stroke-width="1.75" stroke-dasharray="14 6" />
+  <circle cx="32" cy="32" r="12" fill="none" stroke="#3ee6ff" stroke-width="1.25" stroke-opacity="0.85" />
+  <circle cx="32" cy="32" r="5.5" fill="#ffc247" />
+</svg>
