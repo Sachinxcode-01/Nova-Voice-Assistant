@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
   Activity,
@@ -13,6 +13,14 @@ import { trackEvent } from '../utils/analytics';
 import { NeuralOrbCanvas } from './NeuralOrbCanvas';
 
 const MOMENT_ICONS = [Mic, Eye, MousePointerClick, Activity] as const;
+
+const ORB_STATE_DURATIONS_MS: Record<OrbPreviewState, number> = {
+  idle: 2400,
+  listen: 2800,
+  hard: 2400,
+  tool: 3000,
+  speak: 3200,
+};
 
 interface TelemetryDashboardProps {
   orbState: OrbPreviewState;
@@ -38,6 +46,23 @@ export function TelemetryDashboard({
   const activeMoment = PINNED_MOMENTS[activeIdx] ?? PINNED_MOMENTS[0];
   const currentOrbSpec = ORB_STATES.find((s) => s.id === orbState) ?? ORB_STATES[0];
   const currentOrbTheme = NOVA_THEMES.find((t) => t.id === orbThemeId) ?? NOVA_THEMES[2];
+
+  useEffect(() => {
+    if (orbPaused || simulatedLabel) return undefined;
+
+    const delay = ORB_STATE_DURATIONS_MS[orbState] ?? 2800;
+    const timerId = window.setTimeout(() => {
+      const stateIdx = ORB_STATES.findIndex((s) => s.id === orbState);
+      const nextState = ORB_STATES[(stateIdx + 1) % ORB_STATES.length];
+      const themeIdx = NOVA_THEMES.findIndex((t) => t.id === orbThemeId);
+      const nextTheme = NOVA_THEMES[(themeIdx + 1) % NOVA_THEMES.length];
+
+      onChangeOrbState(nextState.id);
+      onChangeOrbTheme(nextTheme.id);
+    }, delay);
+
+    return () => window.clearTimeout(timerId);
+  }, [orbPaused, orbState, orbThemeId, simulatedLabel, onChangeOrbState, onChangeOrbTheme]);
 
   const handleSelectMoment = (idx: number) => {
     setActiveIdx(idx);

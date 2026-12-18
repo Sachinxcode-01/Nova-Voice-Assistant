@@ -1,4 +1,4 @@
-import { ArrowUpRight, GitBranch, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, Mail, ShieldCheck } from 'lucide-react';
 import { LEGAL_DOCUMENTS } from '../data/legalData';
 import {
   CONTACT_EMAIL,
@@ -6,9 +6,9 @@ import {
   CONTACT_SECURITY_URL,
   DIRECT_INSTALLER_URL,
   INSTALLER_FILENAME,
-  REPO_URL,
 } from '../data/novaData';
 import { buildRouteHref, type AppRoute } from '../utils/routing';
+import { GitHubStarButton } from './GitHubStarButton';
 import { NovaBrandLogo } from './NovaBrandLogo';
 
 interface FooterProps {
@@ -51,16 +51,7 @@ export function Footer({
                   Download Setup v5.0.0
                 </a>
               </span>
-              <a
-                href={REPO_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn--quiet"
-              >
-                <GitBranch size={15} strokeWidth={1.85} aria-hidden="true" />
-                <span>GitHub Repo</span>
-                <ArrowUpRight size={14} strokeWidth={1.85} aria-hidden="true" />
-              </a>
+              <GitHubStarButton source="footer" />
             </div>
           </div>
 

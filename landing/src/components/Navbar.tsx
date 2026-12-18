@@ -1,3 +1,4 @@
+import { GitHubStarButton } from './GitHubStarButton';
 import { NovaBrandLogo } from './NovaBrandLogo';
 import { buildRouteHref, type AppRoute } from '../utils/routing';
 
@@ -52,16 +53,19 @@ export function Navbar({ route, onNavigate, onSectionClick }: NavbarProps) {
         </a>
       ))}
 
-      <a
-        href="#install"
-        className="signin"
-        onClick={(e) => {
-          if (route !== '/') e.preventDefault();
-          onSectionClick('#install');
-        }}
-      >
-        Download v5.0.0
-      </a>
+      <div className="hero-nav__actions">
+        <GitHubStarButton source="navbar" compact />
+        <a
+          href="#install"
+          className="signin"
+          onClick={(e) => {
+            if (route !== '/') e.preventDefault();
+            onSectionClick('#install');
+          }}
+        >
+          Download v5.0.0
+        </a>
+      </div>
     </nav>
   );
 }

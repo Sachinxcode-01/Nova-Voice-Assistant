@@ -4,7 +4,6 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import {
   Download,
-  ExternalLink,
   FolderKey,
   Layers,
   Loader2,
@@ -18,6 +17,7 @@ import { ContactSection } from './components/ContactSection';
 import { CookieBanner } from './components/CookieBanner';
 import { DotMatrixHandsCanvas } from './components/DotMatrixHandsCanvas';
 import { Footer } from './components/Footer';
+import { GitHubStarButton } from './components/GitHubStarButton';
 import { InstallerDownloadCard } from './components/InstallerDownloadCard';
 import {
   NotFoundPage,
@@ -46,7 +46,6 @@ import {
   INSTALLER_SIZE_LABEL,
   MANUAL_WORKFLOW_STEPS,
   NOVA_WORKFLOW_STEPS,
-  REPO_URL,
   SECURITY_LAYERS,
   VOICE_PROFILES,
   WIZARD_STEPS,
@@ -752,15 +751,7 @@ export function App() {
                         {downloadBusy ? 'Downloading v5.0.0...' : `Download ${INSTALLER_FILENAME}`}
                       </a>
                     </span>
-                    <a
-                      href={REPO_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn"
-                    >
-                      <ExternalLink size={17} strokeWidth={1.85} aria-hidden="true" />
-                      <span>View source on GitHub</span>
-                    </a>
+                    <GitHubStarButton source="install-band" />
                   </div>
                 </div>
 

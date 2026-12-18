@@ -85,6 +85,10 @@ export function NeuralOrbCanvas({ orbState, accentHex, paused }: NeuralOrbCanvas
     let curSpin = 0.35;
     let curRipple = 0;
     let curEnergy = 0.2;
+    const [initR, initG, initB] = hexToRgb(accentRef.current);
+    let curR = initR;
+    let curG = initG;
+    let curB = initB;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -108,6 +112,11 @@ export function NeuralOrbCanvas({ orbState, accentHex, paused }: NeuralOrbCanvas
       curRipple += (spec.ripple - curRipple) * lerp;
       curEnergy += (spec.energy - curEnergy) * lerp;
 
+      const [targetR, targetG, targetB] = hexToRgb(accentRef.current);
+      curR += (targetR - curR) * lerp;
+      curG += (targetG - curG) * lerp;
+      curB += (targetB - curB) * lerp;
+
       if (!pausedRef.current && !reduceMotionQuery.matches) {
         simTime += dt * (0.65 + curSpin * 0.65);
       }
@@ -117,7 +126,9 @@ export function NeuralOrbCanvas({ orbState, accentHex, paused }: NeuralOrbCanvas
       const cx = w * 0.5;
       const cy = h * 0.47;
       const baseRadius = Math.min(w, h) * 0.3;
-      const [rCol, gCol, bCol] = hexToRgb(accentRef.current);
+      const rCol = Math.round(curR);
+      const gCol = Math.round(curG);
+      const bCol = Math.round(curB);
 
       ctx.clearRect(0, 0, w, h);
 
