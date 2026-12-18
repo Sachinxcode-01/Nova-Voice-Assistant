@@ -758,11 +758,10 @@ export function VoiceHud() {
                       <div
                         class="jv-meter-fill"
                         style={{
-                          width: `${
-                            ultronStore.selfTest().total > 0
+                          width: `${ultronStore.selfTest().total > 0
                               ? (ultronStore.selfTest().done / ultronStore.selfTest().total) * 100
                               : 0
-                          }%`,
+                            }%`,
                         }}
                       />
                     </div>
