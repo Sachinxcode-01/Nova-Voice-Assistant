@@ -681,11 +681,11 @@ class UltimateAdvancedNova(Agent):
         voice_name = "Leda"
 
         try:
-            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "200").strip() or "200")
+            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "250").strip() or "250")
         except ValueError:
-            pause_ms = 200
-        # Fast endpointing: shorter pause for quicker human-like response
-        silence_ms = max(120, min(400, pause_ms if os.getenv("NOVA_PAUSE_MS") else 200))
+            pause_ms = 250
+        # Balanced endpointing: fast enough for responsiveness, slow enough for natural pauses
+        silence_ms = max(150, min(400, pause_ms if os.getenv("NOVA_PAUSE_MS") else 250))
         proactive = os.getenv("NOVA_PROACTIVE", "0").strip().lower() in ("1", "true", "yes")
 
         return RealtimeModel(
@@ -977,10 +977,10 @@ async def entrypoint(ctx: agents.JobContext):
 
     allow_barge_in = os.getenv("NOVA_BARGE_IN", "1").strip().lower() not in ("0", "false", "no")
     try:
-        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "200").strip() or "200")
+        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "250").strip() or "250")
     except ValueError:
-        pause_raw = 200
-    endpoint_delay = max(0.15, min(0.5, pause_raw / 1000.0))
+        pause_raw = 250
+    endpoint_delay = max(0.2, min(0.5, pause_raw / 1000.0))
 
     # Auto-reconnect settings (0 disables the feature).
     try:
@@ -1267,11 +1267,11 @@ async def entrypoint(ctx: agents.JobContext):
                 # Quick back-and-forth like a real conversation, with a safe maximum wait.
                 "endpointing": {
                     "min_delay": endpoint_delay,
-                    "max_delay": max(0.4, endpoint_delay * 1.5),
+                    "max_delay": max(0.5, endpoint_delay * 1.5),
                 },
                 "interruption": {
                     "enabled": allow_barge_in,
-                    "min_duration": 0.1,
+                    "min_duration": 0.12,
                     "resume_false_interruption": True,
                 },
                 "preemptive_generation": {"enabled": True},
