@@ -272,7 +272,7 @@ def build_agent_instruction(window_title: str | None = None) -> str:
     reply_guidance = (
         "Give thorough, well-structured spoken explanations when helpful."
         if replies_mode == "detailed"
-        else "Keep normal spoken replies crisp and fast (1 to 3 natural sentences). Give fuller detail only when the user asks for an explanation, debugging help, or summary."
+        else "Keep spoken replies very short (1 or 2 natural sentences). Give fuller detail only when the user asks for an explanation, debugging help, or summary."
     )
 
     return f"""You are {assistant_name}, a real-time voice and desktop AI companion built by {creator_name} (your creator and owner is {owner_name}), running on the user's Windows PC.
