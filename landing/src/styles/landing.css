@@ -377,27 +377,50 @@
 
   .hero-nav {
     justify-content: space-between;
-    padding: 22px 18px 0;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 22px 14px 0;
+  }
+
+  .brand {
+    margin-right: 0;
+    gap: 6px;
+    font-size: 14px;
+    flex-shrink: 0;
   }
 
   .hero-nav__actions {
     margin-left: 0;
-    gap: 8px;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
   }
 
   .gh-star-pill--compact {
-    padding: 7px 11px;
-    font-size: 12.5px;
+    padding: 7px 9px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .gh-star-pill--compact .gh-star-pill__star,
+  .gh-star-pill--compact .gh-star-pill__count {
+    display: none;
+  }
+
+  .gh-star-pill--compact .gh-star-pill__octocat {
+    width: 14px;
+    height: 14px;
   }
 
   .hero-nav .signin {
-    padding: 8px 14px;
-    font-size: 12.5px;
+    padding: 7px 11px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   .nav-search-btn {
-    padding: 7px 11px;
-    font-size: 12.5px;
+    padding: 7px 9px;
+    font-size: 12px;
   }
 
   .nav-search-btn__kbd {
@@ -4381,6 +4404,12 @@
 
 @media (max-width: 480px) {
   .nav-search-btn__label {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .hero-nav .signin__version {
     display: none;
   }
 }

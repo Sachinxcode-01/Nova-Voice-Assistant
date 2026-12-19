@@ -80,7 +80,7 @@ export function Navbar({ route, onNavigate, onSectionClick, onOpenSearch }: Navb
             onSectionClick('#install');
           }}
         >
-          Download v2.0.0
+          Download<span className="signin__version"> v2.0.0</span>
         </a>
       </div>
     </nav>
