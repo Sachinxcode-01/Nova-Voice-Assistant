@@ -114,7 +114,7 @@ class SafetyGate:
             return
         self._started = True
         try:
-            from pynput import keyboard, mouse
+            from pynput import keyboard, mouse  # type: ignore[reportMissingModuleSource]
         except Exception:
             # pynput not installed: use the Win32 polling fallback.
             self._start_polling_fallback()
@@ -175,7 +175,7 @@ class SafetyGate:
         self._started = False
 
     def _on_key_press(self, key) -> None:
-        from pynput.keyboard import Key
+        from pynput.keyboard import Key  # type: ignore[reportMissingModuleSource]
 
         if key == Key.esc:
             now = time.monotonic()

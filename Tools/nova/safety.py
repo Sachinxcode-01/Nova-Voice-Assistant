@@ -97,7 +97,7 @@ class SafetyGate:
         """Start daemon keyboard and mouse listeners (pynput or Win32 polling)."""
         self._stopped = False
         try:
-            from pynput import keyboard, mouse
+            from pynput import keyboard, mouse  # type: ignore[reportMissingModuleSource]
         except Exception:  # pynput missing: use the Win32 polling fallback
             self._start_polling_fallback()
             return
@@ -161,7 +161,7 @@ class SafetyGate:
         self.release_modifiers()
 
     def _on_key_press(self, key) -> None:
-        from pynput.keyboard import Key
+        from pynput.keyboard import Key  # type: ignore[reportMissingModuleSource]
 
         if key == Key.esc:
             now = time.monotonic()
@@ -218,7 +218,7 @@ class SafetyGate:
         self._last_esc = 0.0
         self.task_active = True
         try:
-            from pynput import mouse
+            from pynput import mouse  # type: ignore[reportMissingModuleSource]
 
             pos = mouse.Controller().position
             self._last_pointer = (int(pos[0]), int(pos[1]))

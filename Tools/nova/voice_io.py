@@ -176,7 +176,7 @@ class VoiceController:
         except Exception as exc:
             raise RuntimeError(f"sounddevice is missing: {exc}")
         try:
-            from pynput import keyboard
+            from pynput import keyboard  # type: ignore[reportMissingModuleSource]
 
             self._listener = keyboard.Listener(
                 on_press=self._on_press, on_release=self._on_release
@@ -240,7 +240,7 @@ class VoiceController:
 
     # ------------------------------------------------------------------
     def _on_press(self, key) -> None:
-        from pynput.keyboard import Key
+        from pynput.keyboard import Key  # type: ignore[reportMissingModuleSource]
 
         if key in (Key.ctrl, Key.ctrl_l, Key.ctrl_r):
             self._ctrl_down = True
@@ -250,7 +250,7 @@ class VoiceController:
             self._begin_talk()
 
     def _on_release(self, key) -> None:
-        from pynput.keyboard import Key
+        from pynput.keyboard import Key  # type: ignore[reportMissingModuleSource]
 
         released_ctrl = key in (Key.ctrl, Key.ctrl_l, Key.ctrl_r)
         if released_ctrl:
