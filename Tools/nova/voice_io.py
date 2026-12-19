@@ -378,7 +378,11 @@ class VoiceController:
         text = ""
         try:
             model = self._get_whisper()
-            kwargs = {"beam_size": 1}
+            kwargs = {
+                "beam_size": 1,
+                "vad_filter": True,
+                "word_timestamps": False,
+            }
             if self.language:
                 kwargs["language"] = self.language
             segments, _info = model.transcribe(audio, **kwargs)
