@@ -16,6 +16,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  User,
   X,
 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
@@ -32,6 +33,7 @@ const NAV_ITEMS: { label: string; route: RoutePath; icon: typeof MessageSquare }
   { label: 'Logs', route: '/logs', icon: FileText },
   { label: 'Settings', route: '/settings', icon: Settings },
   { label: 'Get Started', route: '/get-started', icon: Rocket },
+  { label: 'Profile', route: '/profile', icon: User },
 ];
 
 export function SystemPulse() {

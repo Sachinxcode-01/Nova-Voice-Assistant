@@ -24,7 +24,8 @@ export type RoutePath =
   | '/agents'
   | '/logs'
   | '/settings'
-  | '/get-started';
+  | '/get-started'
+  | '/profile';
 
 export interface ThemeSpec {
   id: ThemeId;

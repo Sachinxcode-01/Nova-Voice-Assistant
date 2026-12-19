@@ -718,6 +718,71 @@ export function WorkspacePages() {
           </div>
         </Show>
 
+        <Show when={r() === '/profile'}>
+          <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '28px' }}>{`${name()} Profile`}</h1>
+          <p style={{ margin: '0 0 18px', 'font-size': '13.5px', color: 'var(--color-text-secondary)' }}>
+            {`Assistant identity, voice, and account settings for ${name()} Voice Assistant.`}
+          </p>
+          <div style={{ display: 'grid', gap: '16px', 'max-width': '640px' }}>
+            <div class="ws-card" style={{ display: 'grid', gap: '12px' }}>
+              <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>IDENTITY</div>
+              <div style={{ display: 'grid', gap: '10px' }}>
+                <div style={{ display: 'flex', 'align-items': 'center', gap: '12px' }}>
+                  <div style={{ width: '52px', height: '52px', 'border-radius': '50%', background: 'color-mix(in srgb, var(--color-accent) 20%, var(--color-surface))', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'font-size': '22px', 'font-weight': 700, color: 'var(--color-accent)' }}>
+                    {name().charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <div class="ws-display" style={{ 'font-size': '20px', 'font-weight': 700 }}>{name()}</div>
+                    <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-text-secondary)' }}>{`Built by ${creator()} · Owner ${owner()}`}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="ws-card" style={{ display: 'grid', gap: '12px' }}>
+              <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>VOICE SETTINGS</div>
+              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>VOICE ENGINE</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{s().ttsEngine === 'ultron' ? 'Gemini Realtime' : s().ttsEngine === 'kokoro' ? 'Kokoro Local' : 'Browser Neural'}</div>
+                </div>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>VOICE ID</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{s().voiceId || 'Leda'}</div>
+                </div>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>LANGUAGE</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{s().lang}</div>
+                </div>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>SPEAKING SPEED</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{`${s().speakingSpeed.toFixed(2)}x`}</div>
+                </div>
+              </div>
+            </div>
+            <div class="ws-card" style={{ display: 'grid', gap: '12px' }}>
+              <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>SYSTEM STATUS</div>
+              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>AGENT STATUS</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px', color: h().agentStatus === 'running' ? 'var(--color-success)' : 'var(--color-accent-amber)' }}>{h().agentStatus}</div>
+                </div>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>LIVEKIT</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px', color: ultronStore.livekitConnected() ? 'var(--color-success)' : 'var(--color-accent-amber)' }}>{ultronStore.livekitConnected() ? 'Connected' : 'Standby'}</div>
+                </div>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>CPU</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{ultronStore.stats().cpu != null ? `${Math.round(ultronStore.stats().cpu!)}%` : '—'}</div>
+                </div>
+                <div>
+                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>RAM</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{ultronStore.stats().ram_pct != null ? `${Math.round(ultronStore.stats().ram_pct!)}%` : '—'}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Show>
+
         <Show when={r() === '/get-started'}>
           <h1 class="ws-display" style={{ margin: '0 0 8px', 'font-size': '28px' }}>{`Get Started with ${name()}`}</h1>
           <p style={{ color: 'var(--color-text-secondary)', 'margin-bottom': '18px' }}>
