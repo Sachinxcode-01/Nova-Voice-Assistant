@@ -673,7 +673,7 @@ def _health_payload() -> dict[str, Any]:
             "userName": os.environ.get("USER_NAME", ""),
             "callUser": os.environ.get("NOVA_CALL_USER", ""),
             "language": os.environ.get("LAN", "English and Hindi"),
-            "voice": os.environ.get("NOVA_VOICE", "Charon"),
+            "voice": os.environ.get("NOVA_VOICE", "Leda"),
             "geminiModel": os.environ.get(
                 "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
             ),
@@ -815,10 +815,16 @@ def _log_ui_changes(source: str, changes: dict[str, tuple[Any, Any]] | str) -> N
         pass
 
 
+_STATUS_DASHBOARD_SHOWN = False
+
+
 def _print_status_dashboard(
     hub: "BridgeHub", stats: dict[str, Any] | None = None
 ) -> None:
-    """Render a crisp boxed terminal status card with LiveKit, AI model, voice, and telemetry."""
+    """Render a crisp boxed terminal status card once at startup."""
+    global _STATUS_DASHBOARD_SHOWN
+    if _STATUS_DASHBOARD_SHOWN:
+        return
     st = stats or read_stats(hub.first_word_s)
     ag = {"running": None, "status": "standalone", "error": None}
     if callable(_AGENT_HOOKS.get("status")):
@@ -836,8 +842,8 @@ def _print_status_dashboard(
     voice_name = (
         hub.runtime_voice
         or str((hub.ui_settings or {}).get("voiceId") or "")
-        or os.environ.get("NOVA_VOICE", "Charon")
-    ).strip() or "Charon"
+        or os.environ.get("NOVA_VOICE", "Leda")
+    ).strip() or "Leda"
     model_name = (
         hub.runtime_model
         or os.environ.get(
@@ -900,6 +906,7 @@ def _print_status_dashboard(
     try:
         sys.stdout.write("\n".join(box) + "\n")
         sys.stdout.flush()
+        _STATUS_DASHBOARD_SHOWN = True
     except Exception:
         pass
 
@@ -1196,8 +1203,8 @@ class BridgeHub:
                         updates["USER_NAME"] = str(s["callUser"]).strip()
                 if s.get("lang"):
                     updates["LAN"] = lang_map.get(str(s["lang"]), str(s["lang"]))
-                if s.get("ttsEngine") == "ultron" and s.get("voiceId") in gemini_voices:
-                    updates["NOVA_VOICE"] = str(s["voiceId"])
+                # Fixed default voice: keep Leda for the native LiveKit audio.
+                updates["NOVA_VOICE"] = "Leda"
                 if s.get("replies"):
                     updates["NOVA_REPLIES"] = str(s["replies"])
                 if "wakeWord" in s:

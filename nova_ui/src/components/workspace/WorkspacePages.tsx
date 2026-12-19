@@ -116,7 +116,7 @@ export function WorkspacePages() {
         USER_NAME: cur.actualName.trim(),
         NOVA_CALL_USER: cur.callUser.trim(),
         LAN: LANG_ENV_MAP[cur.lang] || cur.lang,
-        NOVA_VOICE: GEMINI_VOICES.includes(cur.voiceId) ? cur.voiceId : 'Charon',
+        NOVA_VOICE: GEMINI_VOICES.includes(cur.voiceId) ? cur.voiceId : 'Leda',
         NOVA_GEMINI_MODEL: geminiModel().trim() || 'gemini-2.5-flash-native-audio-preview-12-2025',
         SCREEN_VISION_PROVIDER: visionProvider(),
         OLLAMA_HOST: ollamaHost().trim() || 'http://localhost:11434',
@@ -560,7 +560,7 @@ export function WorkspacePages() {
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>Realtime Voice (NOVA_VOICE)</span>
                   <select
-                    value={GEMINI_VOICES.includes(s().voiceId) ? s().voiceId : 'Charon'}
+                    value={GEMINI_VOICES.includes(s().voiceId) ? s().voiceId : 'Leda'}
                     onChange={(e) => ultronStore.updateSettings({ voiceId: e.currentTarget.value })}
                     style={inputStyle}
                   >

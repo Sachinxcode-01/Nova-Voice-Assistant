@@ -201,7 +201,7 @@ export const DEFAULT_SETTINGS: UltronSettings = {
   stt: 'livekit',
   lang: 'en-IN',
   ttsEngine: 'ultron',
-  voiceId: 'Charon',
+  voiceId: 'Leda',
   speakingSpeed: 1.05,
   replies: 'short',
   actualName: '',

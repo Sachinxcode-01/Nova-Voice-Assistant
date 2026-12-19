@@ -3,7 +3,9 @@ import asyncio
 import importlib
 import json
 import logging
+import math
 import os
+import re
 import sys
 import time
 import warnings
@@ -55,12 +57,21 @@ logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger("nova.agent")
 logger.setLevel(logging.INFO)
 
+# Instant stop command (freefall-style fast path, no model call).
+_INSTANT_STOP_RE = re.compile(
+    r"^(?:please\s+)?(?:stop(?:\s+(?:it|now|please|that))?|shut\s+up|be\s+quiet|"
+    r"cancel(?:\s+that)?|wait(?:\s+a\s+(?:second|moment))?|"
+    r"ruko|ruk\s+jao|chup|bas|band\s+karo)[\s.!?,]*$",
+    re.I,
+)
+
 # =========================
 # LIVEKIT & GOOGLE IMPORTS
 # =========================
 from google.genai import types as genai_types
-from livekit import agents
+from livekit import agents, rtc
 from livekit.agents import Agent, AgentSession
+from livekit.agents.types import APIConnectOptions
 from livekit.agents.voice import room_io
 
 try:
@@ -657,7 +668,8 @@ class UltimateAdvancedNova(Agent):
             return None
 
         model_name = os.getenv("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025").strip()
-        voice_name = os.getenv("NOVA_VOICE", "Charon").strip() or "Charon"
+        # Fixed default: Leda is the native Gemini voice with the Indian-language delivery.
+        voice_name = "Leda"
 
         try:
             pause_ms = int(os.getenv("NOVA_PAUSE_MS", "300").strip() or "300")
@@ -680,6 +692,9 @@ class UltimateAdvancedNova(Agent):
                 thinking_budget=0,
                 include_thoughts=False,
             ),
+            # Keep the server-side session state so a dropped link can resume.
+            session_resumption=genai_types.SessionResumptionConfig(),
+            conn_options=APIConnectOptions(max_retry=5, retry_interval=1.0, timeout=15.0),
             context_window_compression=genai_types.ContextWindowCompressionConfig(
                 sliding_window=genai_types.SlidingWindow(),
             ),
@@ -949,159 +964,584 @@ async def entrypoint(ctx: agents.JobContext):
         pause_raw = 300
     endpoint_delay = max(0.2, min(0.8, pause_raw / 1000.0))
 
-    session = AgentSession(
-        turn_handling={
-            # Quick back-and-forth like a real conversation, with a safe maximum wait.
-            "endpointing": {
-                "min_delay": endpoint_delay,
-                "max_delay": max(0.8, endpoint_delay * 2.0),
-            },
-            "interruption": {
-                "enabled": allow_barge_in,
-                "min_duration": 0.15,
-                "resume_false_interruption": True,
-            },
-            "preemptive_generation": {"enabled": True},
-        },
-        user_away_timeout=None,
-    )
+    # Auto-reconnect settings (0 disables the feature).
+    try:
+        keepalive_interval = float(os.getenv("NOVA_GEMINI_KEEPALIVE_SEC", "45") or "45")
+    except ValueError:
+        keepalive_interval = 45.0
+    auto_reconnect = os.getenv("NOVA_GEMINI_RECONNECT", "1").strip().lower() not in ("0", "false", "no")
 
-    stop_event = asyncio.Event()
+    room_closed = asyncio.Event()
 
-    @session.on("close")
-    def _on_session_close(_ev):
-        stop_event.set()
+    # Turn timing from real mic audio and real model turn events.
+    # detect = user speech start -> last voiced frame (end of user speech).
+    # response = end of user speech -> Gemini generation_created (or playback start).
+    latency: Dict[str, Any] = {
+        "user_speaking": False,
+        "speech_start": None,
+        "last_voice": 0.0,
+        "speech_end": None,
+        "detect_s": 0.0,
+        "generation_at": None,
+        "samples": [],
+    }
+    spectrum: Dict[str, Any] = {"last_print": 0.0, "bands": None}
+
+    # Idle follow-up: when the user is quiet for a while, Nova asks one short,
+    # human follow-up question about the last topic. No tool calls.
+    idle_enabled = os.getenv("NOVA_IDLE_FOLLOWUP", "1").strip().lower() not in ("0", "false", "no")
+    try:
+        idle_after = max(30.0, float(os.getenv("NOVA_IDLE_AFTER_SEC", "120") or "120"))
+    except ValueError:
+        idle_after = 120.0
+    try:
+        idle_repeat = max(30.0, float(os.getenv("NOVA_IDLE_REPEAT_SEC", "180") or "180"))
+    except ValueError:
+        idle_repeat = 180.0
+    try:
+        idle_max = max(0, int(os.getenv("NOVA_IDLE_MAX", "2") or "2"))
+    except ValueError:
+        idle_max = 2
+    instant_stop_enabled = os.getenv("NOVA_INSTANT_STOP", "1").strip().lower() not in ("0", "false", "no")
+    idle: Dict[str, Any] = {
+        "last_user_at": None,
+        "last_followup_at": None,
+        "followups": 0,
+        "busy": False,
+        "user_texts": [],
+        "assistant_text": "",
+    }
+
+    def _mark_user_activity(text: str = "", *, remember: bool = False) -> None:
+        """User spoke: reset the quiet timer and the follow-up counter."""
+        idle["last_user_at"] = time.monotonic()
+        idle["followups"] = 0
+        idle["last_followup_at"] = None
+        if not remember:
+            return
+        clean = " ".join((text or "").split())
+        if not clean:
+            return
+        texts = idle["user_texts"]
+        if not texts or texts[-1] != clean:
+            texts.append(clean[:280])
+            if len(texts) > 3:
+                idle["user_texts"] = texts[-3:]
+
+    async def idle_followup_watchdog(session: AgentSession, stop_event: asyncio.Event):
+        """When the user stays quiet, ask a natural follow-up about the last topic."""
+        if not idle_enabled or idle_max <= 0:
+            return
+        while not room_closed.is_set() and not stop_event.is_set():
+            await asyncio.sleep(2.0)
+            try:
+                if idle["busy"] or idle["last_user_at"] is None:
+                    continue
+                state = str(getattr(session, "agent_state", "") or "").lower()
+                if state not in ("listening", "idle"):
+                    continue
+                now = time.monotonic()
+                since_user = now - float(idle["last_user_at"])
+                since_followup = (
+                    now - float(idle["last_followup_at"])
+                    if idle["last_followup_at"] is not None
+                    else None
+                )
+                if since_user < idle_after:
+                    continue
+                if idle["followups"] >= idle_max:
+                    continue
+                if since_followup is not None and since_followup < idle_repeat:
+                    continue
+                idle["busy"] = True
+                idle["followups"] += 1
+                idle["last_followup_at"] = now
+                waited = since_user if since_followup is None else since_followup
+                mins = max(1, int(round(waited / 60.0)))
+                recent_user = " | ".join(idle["user_texts"][-2:]) or "(no words captured)"
+                last_reply = (idle["assistant_text"] or "(no reply captured)")[:240]
+                instruction = (
+                    f"The user has been quiet for about {mins} minute(s) after your last exchange. "
+                    f"Recent conversation:\nUser said: {recent_user}\nYour last reply: {last_reply}\n"
+                    "Continue like a close, curious human friend. Ask ONE short, natural follow-up "
+                    "question or share one small thought that explores that same topic a little more "
+                    "(for example what they think, how it went, or an interesting detail about it). "
+                    "Do not repeat your last sentence. Do not call any tools. Speak in the user's "
+                    "preferred language. Keep it to one sentence, under 20 words."
+                )
+                print(
+                    f"🤫 [IDLE] User quiet for ~{mins} min. Asking a follow-up about the conversation.",
+                    flush=True,
+                )
+                try:
+                    handle = session.generate_reply(instructions=instruction, tool_choice="none")
+                    await asyncio.wait_for(handle, timeout=30.0)
+                except Exception as idle_err:
+                    logger.debug(f"Idle follow-up failed: {idle_err}")
+                finally:
+                    # Keep the timer only if the user did not speak in the meantime.
+                    if idle["last_followup_at"] is not None:
+                        idle["last_followup_at"] = time.monotonic()
+                    idle["busy"] = False
+            except asyncio.CancelledError:
+                break
+            except Exception as idle_err:
+                idle["busy"] = False
+                logger.debug(f"Idle watcher paused: {idle_err}")
+
+    def _track_mic_voice(frame, session: AgentSession) -> None:
+        """Use mic loudness to find the end of the user's speech."""
+        try:
+            state = str(getattr(session, "agent_state", "") or "").lower()
+            if state == "speaking":
+                return
+            import numpy as np
+
+            samples = np.frombuffer(frame.data.tobytes(), dtype=np.int16).astype(np.float32)
+            if samples.size == 0:
+                return
+            rms = float(np.sqrt(np.mean(samples ** 2))) / 32768.0
+            now = time.monotonic()
+            if rms >= 0.015:
+                latency["last_voice"] = now
+                if not latency["user_speaking"]:
+                    latency["user_speaking"] = True
+                    latency["speech_start"] = now
+                    latency["generation_at"] = None
+            elif latency["user_speaking"] and now - float(latency["last_voice"]) >= 0.45:
+                latency["user_speaking"] = False
+                started = latency.get("speech_start")
+                last_voice = float(latency.get("last_voice") or now)
+                latency["detect_s"] = max(0.0, last_voice - started) if started else 0.0
+                latency["speech_end"] = last_voice
+        except Exception:
+            pass
+
+    def _emit_mic_spectrum(frame, session: AgentSession) -> None:
+        """Draw a small live microphone spectrum line while Nova listens."""
+        try:
+            state = str(getattr(session, "agent_state", "") or "").lower()
+            if state not in ("listening", "idle"):
+                return
+            now = time.monotonic()
+            if now - spectrum["last_print"] < 0.12:
+                return
+            spectrum["last_print"] = now
+            import numpy as np
+
+            samples = np.frombuffer(frame.data.tobytes(), dtype=np.int16).astype(np.float32)
+            if samples.size < 256:
+                return
+            if samples.size > 1024:
+                samples = samples[-1024:]
+            window = np.hanning(samples.size)
+            spec = np.abs(np.fft.rfft(samples * window))
+            freqs = np.fft.rfftfreq(samples.size, d=1.0 / float(frame.sample_rate))
+            n_bands = 24
+            high = max(300.0, min(6500.0, float(frame.sample_rate) / 2.0 - 100.0))
+            edges = np.geomspace(90.0, high, n_bands + 1)
+            peak = float(spec.max()) or 1.0
+            levels = []
+            for i in range(n_bands):
+                mask = (freqs >= edges[i]) & (freqs < edges[i + 1])
+                levels.append(float(spec[mask].max()) if mask.any() else 0.0)
+            levels = np.clip((np.array(levels) / peak) ** 0.55, 0.0, 1.0)
+            prev = spectrum["bands"]
+            if prev is None or len(prev) != n_bands:
+                prev = levels
+            else:
+                prev = np.maximum(levels, prev * 0.72)
+            spectrum["bands"] = prev
+            chars = " ▁▂▃▄▅▆▇█"
+            bar = "".join(
+                chars[min(len(chars) - 1, int(v * (len(chars) - 1) + 0.5))] for v in prev
+            )
+            rms = float(np.sqrt(np.mean(samples ** 2))) / 32768.0
+            vol = min(100, int(rms * 220))
+            sys.stdout.write(f"[SPECTRUM] 🎤 MIC {bar} {vol:3d}%\n")
+            sys.stdout.flush()
+        except Exception:
+            pass
 
     @ctx.room.on("disconnected")
     def _on_room_disconnected(*_args):
-        stop_event.set()
+        room_closed.set()
 
-    @session.on("agent_state_changed")
-    def _on_state_changed(ev):
-        try:
-            st = str(getattr(ev, "new_state", "") or "").lower()
-            if st in ("listening", "thinking", "speaking", "idle"):
-                asyncio.create_task(agent._emit_bridge_event({"type": "agent_state", "state": st}))
-        except Exception:
-            pass
+    def build_room_options():
+        room_options = room_io.RoomOptions(
+            audio_input=True,
+            text_input=True,
+            audio_output=True,
+            text_output=True,
+            close_on_disconnect=True,
+        )
+        if noise_cancellation is not None:
+            try:
+                # BVC removes background noise so Nova hears the human voice clearly.
+                room_options = room_io.RoomOptions(
+                    audio_input=room_io.AudioInputOptions(
+                        noise_cancellation=noise_cancellation.BVC(),
+                    ),
+                    text_input=True,
+                    audio_output=True,
+                    text_output=True,
+                    close_on_disconnect=True,
+                )
+            except Exception as _nc_err:
+                logger.debug(f"Noise cancellation unavailable: {_nc_err}")
+        return room_options
 
-    @session.on("function_tools_executed")
-    def _on_tools_executed(ev):
-        try:
-            calls = getattr(ev, "function_calls", None) or []
-            outputs = getattr(ev, "function_call_outputs", None) or []
-            for idx, call in enumerate(calls):
-                name = str(getattr(call, "name", "tool"))
-                args = str(getattr(call, "arguments", "{}"))
-                out_obj = outputs[idx] if idx < len(outputs) else None
-                res_txt = str(getattr(out_obj, "output", "") or "Done")[:400]
-                print(f"🛠️ [TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True)
-                asyncio.create_task(agent._emit_bridge_event({
-                    "type": "tool_event",
-                    "item": {
-                        "id": f"tool-{int(time.time()*1000)}-{idx}",
-                        "name": name,
-                        "args": args,
-                        "result": res_txt,
-                        "ts": int(time.time() * 1000),
-                        "channel": "voice",
-                        "status": "done",
-                    },
-                }))
-        except Exception:
-            pass
+    def build_session(session_closed: asyncio.Event, intentional: Dict[str, bool]):
+        session = AgentSession(
+            turn_handling={
+                # Quick back-and-forth like a real conversation, with a safe maximum wait.
+                "endpointing": {
+                    "min_delay": endpoint_delay,
+                    "max_delay": max(0.8, endpoint_delay * 2.0),
+                },
+                "interruption": {
+                    "enabled": allow_barge_in,
+                    "min_duration": 0.15,
+                    "resume_false_interruption": True,
+                },
+                "preemptive_generation": {"enabled": True},
+            },
+            user_away_timeout=None,
+        )
 
-    @session.on("conversation_item_added")
-    def _on_item_added(ev):
-        try:
-            item = getattr(ev, "item", None)
-            if not item:
+        @session.on("close")
+        def _on_session_close(_ev):
+            if not intentional["closing"]:
+                session_closed.set()
+
+        @session.on("agent_state_changed")
+        def _on_state_changed(ev):
+            try:
+                st = str(getattr(ev, "new_state", "") or "").lower()
+                if st in ("listening", "thinking", "speaking", "idle"):
+                    asyncio.create_task(agent._emit_bridge_event({"type": "agent_state", "state": st}))
+            except Exception:
+                pass
+
+        @session.on("agent_state_changed")
+        def _on_agent_state_latency(ev):
+            try:
+                if str(getattr(ev, "new_state", "") or "").lower() != "speaking":
+                    return
+                now = time.monotonic()
+                speech_end = latency.get("speech_end")
+                if speech_end is None:
+                    # Reply started before the silence hold ended. Use last voiced frame.
+                    last_voice = float(latency.get("last_voice") or 0.0)
+                    if last_voice <= 0 or now - last_voice > 30.0:
+                        return
+                    speech_end = last_voice
+                    started = latency.get("speech_start")
+                    latency["detect_s"] = max(0.0, last_voice - started) if started else 0.0
+                    latency["user_speaking"] = False
+                latency["speech_end"] = None
+                if now - speech_end > 30.0:
+                    return
+                # Prefer the real Gemini turn start (generation_created).
+                model_at = latency.get("generation_at")
+                if model_at is not None and speech_end <= model_at <= now + 0.25:
+                    response = max(0.0, model_at - speech_end)
+                else:
+                    response = max(0.0, now - speech_end)
+                latency["generation_at"] = None
+                samples = latency["samples"]
+                samples.append(response)
+                if len(samples) > 50:
+                    samples = samples[-50:]
+                    latency["samples"] = samples
+                avg = sum(samples) / len(samples)
+                detect = float(latency.get("detect_s") or 0.0)
+                print(
+                    f"⏱️ [LATENCY] detect={detect:.2f}s | response={response:.2f}s "
+                    f"| avg response={avg:.2f}s ({len(samples)} turns)",
+                    flush=True,
+                )
+            except Exception:
+                pass
+
+        @session.on("function_tools_executed")
+        def _on_tools_executed(ev):
+            try:
+                calls = getattr(ev, "function_calls", None) or []
+                outputs = getattr(ev, "function_call_outputs", None) or []
+                for idx, call in enumerate(calls):
+                    name = str(getattr(call, "name", "tool"))
+                    args = str(getattr(call, "arguments", "{}"))
+                    out_obj = outputs[idx] if idx < len(outputs) else None
+                    res_txt = str(getattr(out_obj, "output", "") or "Done")[:400]
+                    print(f"🛠️ [TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True)
+                    asyncio.create_task(agent._emit_bridge_event({
+                        "type": "tool_event",
+                        "item": {
+                            "id": f"tool-{int(time.time()*1000)}-{idx}",
+                            "name": name,
+                            "args": args,
+                            "result": res_txt,
+                            "ts": int(time.time() * 1000),
+                            "channel": "voice",
+                            "status": "done",
+                        },
+                    }))
+            except Exception:
+                pass
+
+        @session.on("user_input_transcribed")
+        def _on_user_transcribed(ev):
+            try:
+                txt = str(getattr(ev, "transcript", "") or "").strip()
+                if not txt:
+                    return
+                final = bool(getattr(ev, "is_final", False))
+                _mark_user_activity(txt, remember=final)
+                # Freefall-style instant stop: no model needed while Nova talks.
+                if instant_stop_enabled and _INSTANT_STOP_RE.match(txt.lower()):
+                    state = str(getattr(session, "agent_state", "") or "").lower()
+                    if state in ("thinking", "speaking"):
+                        print("⚡ [INSTANT] Stop command heard. Interrupting.", flush=True)
+                        asyncio.create_task(session.interrupt())
+            except Exception:
+                pass
+
+        @session.on("conversation_item_added")
+        def _on_item_added(ev):
+            try:
+                item = getattr(ev, "item", None)
+                if not item:
+                    return
+                role = getattr(item, "role", "")
+                text = getattr(item, "text_content", None)
+                if callable(text):
+                    text = text()
+                if not text and hasattr(item, "content"):
+                    c = item.content
+                    if isinstance(c, list):
+                        text = " ".join(str(x) for x in c if isinstance(x, str))
+                    elif isinstance(c, str):
+                        text = c
+                if role in ("user", "assistant") and text:
+                    clean_text = str(text).strip()
+                    who = "user" if role == "user" else "ultron"
+                    if role == "user":
+                        _mark_user_activity(clean_text, remember=True)
+                    else:
+                        idle["assistant_text"] = clean_text[:400]
+                    # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
+                    agent.append_memory_turn(role, clean_text)
+                    asyncio.create_task(agent._emit_bridge_event({
+                        "type": "transcript",
+                        "item": {
+                            "id": f"lk-{int(time.time()*1000)}",
+                            "who": who,
+                            "text": clean_text,
+                            "ts": int(time.time() * 1000),
+                        },
+                    }))
+            except Exception:
+                pass
+
+        @ctx.room.on("data_received")
+        def _on_room_data(packet):
+            try:
+                topic = getattr(packet, "topic", "")
+                raw = bytes(getattr(packet, "data", b"") or b"").decode("utf-8", errors="replace")
+                if topic == "lk.control" and raw:
+                    payload = json.loads(raw)
+                    if payload.get("type") == "interrupt":
+                        print("[CONTROL] Interrupt signal received from UI", flush=True)
+                        asyncio.create_task(session.interrupt())
+            except Exception:
+                pass
+
+        return session, _on_room_data
+
+    async def keepalive_watchdog(session: AgentSession, restart_needed: asyncio.Event, started_at: float):
+        """Send quiet keep-alive audio and restart the session if Gemini does not come back."""
+        # 100 ms of silence at 16 kHz mono. Server VAD ignores it, but the socket sees traffic.
+        silent_frame = rtc.AudioFrame(
+            data=b"\x00\x00" * 1600,
+            sample_rate=16000,
+            num_channels=1,
+            samples_per_channel=1600,
+        )
+        had_connection = False
+        dropped_at: Optional[float] = None
+        last_ping = time.monotonic()
+
+        while not room_closed.is_set() and not restart_needed.is_set():
+            await asyncio.sleep(2)
+            try:
+                activity = getattr(session, "_activity", None)
+                rt = getattr(activity, "realtime_llm_session", None) if activity is not None else None
+            except Exception:
+                rt = None
+
+            if rt is None:
+                if auto_reconnect and time.monotonic() - started_at > 20:
+                    print("♻️ [GEMINI] No voice link found. Restarting voice session...", flush=True)
+                    restart_needed.set()
+                    return
+                continue
+
+            # Hook the live mic audio once so we can show a spectrum while listening.
+            if not getattr(rt, "_nova_mic_meter_patched", False):
+                try:
+                    orig_push = rt.push_audio
+
+                    def _metered_push(frame, _orig=orig_push, _session=session):
+                        try:
+                            _track_mic_voice(frame, _session)
+                        except Exception:
+                            pass
+                        try:
+                            _emit_mic_spectrum(frame, _session)
+                        except Exception:
+                            pass
+                        return _orig(frame)
+
+                    rt.push_audio = _metered_push
+                    rt._nova_orig_push = orig_push
+                    rt._nova_mic_meter_patched = True
+                except Exception:
+                    pass
+
+            # Real Gemini turn start: emitted when the model starts its reply.
+            if not getattr(rt, "_nova_latency_hooked", False):
+                try:
+                    def _on_model_generation(_ev):
+                        latency["generation_at"] = time.monotonic()
+
+                    rt.on("generation_created", _on_model_generation)
+                    rt._nova_latency_hooked = True
+                except Exception:
+                    pass
+
+            main_task = getattr(rt, "_main_atask", None)
+            if auto_reconnect and main_task is not None and main_task.done():
+                print("♻️ [GEMINI] Voice link task stopped. Restarting voice session...", flush=True)
+                restart_needed.set()
                 return
-            role = getattr(item, "role", "")
-            text = getattr(item, "text_content", None)
-            if callable(text):
-                text = text()
-            if not text and hasattr(item, "content"):
-                c = item.content
-                if isinstance(c, list):
-                    text = " ".join(str(x) for x in c if isinstance(x, str))
-                elif isinstance(c, str):
-                    text = c
-            if role in ("user", "assistant") and text:
-                clean_text = str(text).strip()
-                who = "user" if role == "user" else "ultron"
-                # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
-                agent.append_memory_turn(role, clean_text)
-                asyncio.create_task(agent._emit_bridge_event({
-                    "type": "transcript",
-                    "item": {
-                        "id": f"lk-{int(time.time()*1000)}",
-                        "who": who,
-                        "text": clean_text,
-                        "ts": int(time.time() * 1000),
-                    },
-                }))
-        except Exception:
-            pass
 
-    @ctx.room.on("data_received")
-    def _on_room_data(packet):
-        try:
-            topic = getattr(packet, "topic", "")
-            raw = bytes(getattr(packet, "data", b"") or b"").decode("utf-8", errors="replace")
-            if topic == "lk.control" and raw:
-                payload = json.loads(raw)
-                if payload.get("type") == "interrupt":
-                    print("[CONTROL] Interrupt signal received from UI", flush=True)
-                    asyncio.create_task(session.interrupt())
-        except Exception:
-            pass
+            active = getattr(rt, "_active_session", None)
+            if active is not None:
+                if not had_connection:
+                    had_connection = True
+                    print("🔁 [GEMINI] Voice link ready", flush=True)
+                elif dropped_at is not None:
+                    print("🔁 [GEMINI] Voice link is back", flush=True)
+                dropped_at = None
+            else:
+                if had_connection and dropped_at is None:
+                    dropped_at = time.monotonic()
+                    print("♻️ [GEMINI] Voice link dropped. Auto-reconnecting...", flush=True)
+                if auto_reconnect and dropped_at is not None and time.monotonic() - dropped_at > 20:
+                    print("♻️ [GEMINI] Auto-reconnect timed out. Restarting voice session...", flush=True)
+                    restart_needed.set()
+                    return
 
-    room_options = room_io.RoomOptions(
-        audio_input=True,
-        text_input=True,
-        audio_output=True,
-        text_output=True,
-        close_on_disconnect=True,
-    )
-    if noise_cancellation is not None:
-        try:
-            # BVC removes background noise so Nova hears the human voice clearly.
-            room_options = room_io.RoomOptions(
-                audio_input=room_io.AudioInputOptions(
-                    noise_cancellation=noise_cancellation.BVC(),
-                ),
-                text_input=True,
-                audio_output=True,
-                text_output=True,
-                close_on_disconnect=True,
-            )
-        except Exception as _nc_err:
-            logger.debug(f"Noise cancellation unavailable: {_nc_err}")
+            state = str(getattr(session, "agent_state", "") or "").lower()
+            now = time.monotonic()
+            if (
+                active is not None
+                and keepalive_interval > 0
+                and state in ("listening", "idle")
+                and now - last_ping >= keepalive_interval
+            ):
+                try:
+                    orig_push = getattr(rt, "_nova_orig_push", None) or rt.push_audio
+                    orig_push(silent_frame)
+                    last_ping = now
+                    logger.debug("Gemini keep-alive silence sent")
+                except Exception as keep_err:
+                    logger.debug(f"Gemini keep-alive failed: {keep_err}")
 
-    await session.start(
-        room=ctx.room,
-        agent=agent,
-        room_options=room_options,
-    )
-
-    agent.set_session(session)
+    session: Optional[AgentSession] = None
+    first_start = True
+    restart_count = 0
     await ctx.connect()
-    await agent._emit_bridge_event(
-        {
-            "type": "agent_runtime",
-            "livekitConnected": True,
-            "aiConnected": agent.llm is not None,
-            "voice": os.getenv("NOVA_VOICE", "Charon").strip() or "Charon",
-            "model": os.getenv("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025").strip(),
-            "room": getattr(ctx.room, "name", os.getenv("NOVA_ROOM", "nova-room")),
-        }
-    )
-    await session.generate_reply(instructions=build_session_instruction())
-    print("🎙️ Nova is LIVE & READY (listening in real time)", flush=True)
 
     try:
-        await stop_event.wait()
+        while not room_closed.is_set():
+            session_closed = asyncio.Event()
+            restart_needed = asyncio.Event()
+            intentional = {"closing": False}
+
+            session, on_room_data = build_session(session_closed, intentional)
+            await session.start(
+                room=ctx.room,
+                agent=agent,
+                room_options=build_room_options(),
+            )
+            agent.set_session(session)
+
+            if first_start:
+                first_start = False
+                await agent._emit_bridge_event(
+                    {
+                        "type": "agent_runtime",
+                        "livekitConnected": True,
+                        "aiConnected": agent.llm is not None,
+                        "voice": os.getenv("NOVA_VOICE", "Leda").strip() or "Leda",
+                        "model": os.getenv("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025").strip(),
+                        "room": getattr(ctx.room, "name", os.getenv("NOVA_ROOM", "nova-room")),
+                    }
+                )
+
+            watchdog_task = asyncio.create_task(
+                keepalive_watchdog(session, restart_needed, time.monotonic()),
+                name="nova-gemini-keepalive",
+            )
+            idle_stop = asyncio.Event()
+            idle_task = asyncio.create_task(
+                idle_followup_watchdog(session, idle_stop),
+                name="nova-idle-followup",
+            )
+            try:
+                await session.generate_reply(instructions=build_session_instruction())
+            except Exception as greet_err:
+                print(f"⚠️ [AGENT] Greeting failed after start: {greet_err}", flush=True)
+
+            if restart_count == 0:
+                print("🎙️ Nova is LIVE & READY (listening in real time)", flush=True)
+            else:
+                print(f"♻️ [AGENT] Voice session reconnected automatically (restart #{restart_count})", flush=True)
+                await agent._emit_bridge_event({"type": "agent_state", "state": "listening"})
+
+            waiters = [
+                asyncio.create_task(session_closed.wait()),
+                asyncio.create_task(restart_needed.wait()),
+                asyncio.create_task(room_closed.wait()),
+            ]
+            await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+            for waiter in waiters:
+                waiter.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
+
+            idle_stop.set()
+            idle_task.cancel()
+            watchdog_task.cancel()
+            await asyncio.gather(watchdog_task, idle_task, return_exceptions=True)
+
+            intentional["closing"] = True
+            try:
+                ctx.room.off("data_received", on_room_data)
+            except Exception:
+                pass
+            try:
+                await session.aclose()
+            except Exception:
+                pass
+            session = None
+
+            if room_closed.is_set():
+                break
+            restart_count += 1
+            print("♻️ [GEMINI] Restarting voice session automatically...", flush=True)
+            await asyncio.sleep(1.0)
     except asyncio.CancelledError:
         pass
     finally:
@@ -1113,10 +1553,11 @@ async def entrypoint(ctx: agents.JobContext):
                     await task
                 except asyncio.CancelledError:
                     pass
-        try:
-            await session.aclose()
-        except Exception:
-            pass
+        if session is not None:
+            try:
+                await session.aclose()
+            except Exception:
+                pass
 
 
 # =========================

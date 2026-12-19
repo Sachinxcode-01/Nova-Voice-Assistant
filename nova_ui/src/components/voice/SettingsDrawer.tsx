@@ -39,7 +39,7 @@ export function SettingsDrawer() {
   const handleTtsEngineChange = (engine: 'ultron' | 'browser' | 'kokoro') => {
     let nextVoice = s().voiceId;
     if (engine === 'ultron' && !GEMINI_VOICES.some((v) => v.id === nextVoice)) {
-      nextVoice = 'Charon';
+      nextVoice = 'Leda';
     } else if (engine === 'kokoro' && !KOKORO_VOICES.some((v) => v.id === nextVoice)) {
       nextVoice = 'george';
     } else if (engine === 'browser' && !ultronStore.availableVoices().some((v) => v.name === nextVoice)) {

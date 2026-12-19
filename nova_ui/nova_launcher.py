@@ -64,9 +64,80 @@ def _configure_utf8_console() -> None:
 
 _configure_utf8_console()
 
+# Live microphone meter line. We clear it with spaces + \r so it works in the
+# classic Windows console too, without ANSI escape support.
+_SPECTRUM_LOCK = threading.Lock()
+_SPECTRUM_ACTIVE = False
+_SPECTRUM_LAST_LEN = 0
+
+
+def _spectrum_raw(stream):
+    return getattr(stream, "_nova_raw", stream)
+
+
+def _spectrum_clear_locked(stream) -> None:
+    global _SPECTRUM_ACTIVE, _SPECTRUM_LAST_LEN
+    if not _SPECTRUM_ACTIVE:
+        return
+    raw = _spectrum_raw(stream)
+    try:
+        raw.write("\r" + (" " * (_SPECTRUM_LAST_LEN + 4)) + "\r")
+        raw.flush()
+    except Exception:
+        pass
+    _SPECTRUM_ACTIVE = False
+    _SPECTRUM_LAST_LEN = 0
+
+
+def _clear_spectrum_line() -> None:
+    with _SPECTRUM_LOCK:
+        _spectrum_clear_locked(sys.stdout)
+
+
+def _write_spectrum_line(payload: str) -> None:
+    global _SPECTRUM_ACTIVE, _SPECTRUM_LAST_LEN
+    with _SPECTRUM_LOCK:
+        raw = _spectrum_raw(sys.stdout)
+        try:
+            if _SPECTRUM_ACTIVE:
+                pad = max(0, _SPECTRUM_LAST_LEN - len(payload)) + 4
+                raw.write("\r" + payload + (" " * pad))
+            else:
+                raw.write("\n" + payload)
+                _SPECTRUM_ACTIVE = True
+            raw.flush()
+            _SPECTRUM_LAST_LEN = max(len(payload), _SPECTRUM_LAST_LEN)
+        except Exception:
+            pass
+
+
+class _SpectrumAwareStream:
+    """Stdout proxy that removes the live meter before any normal write."""
+
+    def __init__(self, stream):
+        object.__setattr__(self, "_nova_raw", stream)
+
+    def write(self, data):
+        if data and not (isinstance(data, str) and data.startswith("\r")):
+            with _SPECTRUM_LOCK:
+                _spectrum_clear_locked(self)
+        return self._nova_raw.write(data)
+
+    def flush(self):
+        return self._nova_raw.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._nova_raw, name)
+
+
+def _install_spectrum_stream_guard() -> None:
+    if not isinstance(sys.stdout, _SpectrumAwareStream):
+        sys.stdout = _SpectrumAwareStream(sys.stdout)
+
 
 def log(msg: str, icon: str = "✨") -> None:
     ts = time.strftime("%H:%M:%S")
+    _clear_spectrum_line()
     print(f"\n[{ts}] {icon} [LAUNCHER] {msg}", flush=True)
 
 
@@ -205,12 +276,24 @@ class AgentSupervisor:
                 self._watcher_started = True
                 threading.Thread(target=self._watch_loop, daemon=True).start()
 
+    def _clear_spectrum_line(self) -> None:
+        _clear_spectrum_line()
+
     def _pump_agent_output(self, proc: subprocess.Popen, logf) -> None:
         try:
             assert proc.stdout is not None
             for raw_line in iter(proc.stdout.readline, ""):
                 line = raw_line.rstrip("\r\n")
                 if not line:
+                    continue
+                if line.startswith("[SPECTRUM]"):
+                    payload = line[len("[SPECTRUM]"):].strip()
+                    try:
+                        is_tty = bool(sys.stdout.isatty())
+                    except Exception:
+                        is_tty = False
+                    if payload and is_tty:
+                        _write_spectrum_line(payload)
                     continue
                 try:
                     logf.write(line + "\n")
@@ -221,6 +304,7 @@ class AgentSupervisor:
                 if "registered worker" in low or "nova is live" in low:
                     self._status = "live"
                 ts = time.strftime("%H:%M:%S")
+                self._clear_spectrum_line()
                 if any(tag in line for tag in ("[CHAT ", "[TOOL]", "[CONTROL]", "💬", "🧑", "🤖", "🛠️")):
                     print(f"\n{line}", flush=True)
                 elif any(tok in low for tok in ("error", "exception", "traceback", "failed", "critical")):
@@ -235,6 +319,7 @@ class AgentSupervisor:
         except Exception:
             pass
         finally:
+            self._clear_spectrum_line()
             try:
                 logf.close()
             except Exception:
@@ -448,6 +533,7 @@ def launch_desktop_window(host: str, port: int, room: str, identity: str, first_
 
 
 def orchestrate(cli_first_run: bool = False) -> None:
+    _install_spectrum_stream_guard()
     _acquire_app_mutex()
     host = os.environ.get("HOST", "127.0.0.1")
     preferred_port = int(os.environ.get("PORT", "8787"))

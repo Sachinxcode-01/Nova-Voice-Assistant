@@ -138,7 +138,7 @@ export function UltronTour() {
         USER_NAME: cur.actualName.trim(),
         NOVA_CALL_USER: cur.callUser.trim(),
         LAN: langMap[cur.lang] || cur.lang,
-        NOVA_VOICE: cur.voiceId || 'Charon',
+        NOVA_VOICE: cur.voiceId || 'Leda',
       };
       if (apiKeyInput().trim()) {
         payload.GOOGLE_API_KEY = apiKeyInput().trim();
@@ -511,7 +511,7 @@ export function UltronTour() {
                 <label for="tour-voice">{`${name()} voice`}</label>
                 <select
                   id="tour-voice"
-                  value={s().voiceId || 'Charon'}
+                  value={s().voiceId || 'Leda'}
                   onChange={(e) =>
                     ultronStore.updateSettings({ ttsEngine: 'ultron', voiceId: e.currentTarget.value })
                   }

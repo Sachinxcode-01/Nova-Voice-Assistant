@@ -259,7 +259,7 @@ export function VoiceHud() {
 
   const voiceLabel = createMemo(() => {
     const s = ultronStore.settings();
-    if (s.ttsEngine === 'ultron') return `LiveKit · ${s.voiceId || 'Charon'}`;
+    if (s.ttsEngine === 'ultron') return `LiveKit · ${s.voiceId || 'Leda'}`;
     if (s.ttsEngine === 'kokoro') return `Kokoro · ${s.voiceId}`;
     return s.voiceId || 'Auto (browser voice)';
   });
