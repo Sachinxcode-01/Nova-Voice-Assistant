@@ -179,7 +179,7 @@ export function InstallerDownloadCard({
                 ? 'DIRECT DOWNLOAD READY'
                 : phaseState === 'downloading'
                   ? 'STREAMING INSTALLER'
-                  : 'DIRECT INSTALLER · V5.0.0'}
+                  : 'DIRECT INSTALLER · V2.0.0'}
             </span>
           </div>
           <h3 className="installer-card__name">{INSTALLER_FILENAME}</h3>
@@ -188,7 +188,7 @@ export function InstallerDownloadCard({
             <span>·</span>
             <span>{INSTALLER_SIZE_LABEL}</span>
             <span>·</span>
-            <span>Inno Setup 6</span>
+            <span>Inno Setup 7</span>
           </div>
         </div>
       </div>

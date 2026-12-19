@@ -56,7 +56,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
     icon: 'privacy',
     effectiveDate: LEGAL_EFFECTIVE_DATE,
     summary:
-      'Explains how Nova Voice Assistant (desktop app v5.0.0 and this project website) handles voice audio, screen vision frames, local memory, API credentials, and diagnostic telemetry.',
+      'Explains how Nova Voice Assistant (desktop app v2.0.0 and this project website) handles voice audio, screen vision frames, local memory, API credentials, and diagnostic telemetry.',
     sections: [
       {
         heading: '1. Local-First Architecture & Controller Scope',
@@ -103,7 +103,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
       {
         heading: '1. Acceptance & Eligibility',
         paragraphs: [
-          'By downloading, installing, or running Nova Voice Assistant v5.0.0 or browsing this website, you agree to these Terms & Conditions. If you are using Nova on a managed or corporate Windows device, you confirm you have authorization to install desktop automation software.',
+          'By downloading, installing, or running Nova Voice Assistant v2.0.0 or browsing this website, you agree to these Terms & Conditions. If you are using Nova on a managed or corporate Windows device, you confirm you have authorization to install desktop automation software.',
         ],
       },
       {
@@ -389,7 +389,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
     icon: 'security',
     effectiveDate: LEGAL_EFFECTIVE_DATE,
     summary:
-      'Documents the cryptographic, filesystem, network isolation, and release-integrity controls implemented across Nova Voice Assistant v5.0.0.',
+      'Documents the cryptographic, filesystem, network isolation, and release-integrity controls implemented across Nova Voice Assistant v2.0.0.',
     sections: [
       {
         heading: '1. Core Technical Controls (SECURITY.md)',
@@ -439,7 +439,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
         bullets: [
           'Rotate your GOOGLE_API_KEY, GROQ_API_KEY, and LiveKit credentials if a local host compromise is suspected.',
           'Enable Owner Lock (NOVA_OWNER_LOCK=1) and set a strong X-Nova-Owner-Key in Nova Settings.',
-          'Verify NovaVoiceAssistant-Setup.exe SHA-256 against the official v5.0.0 checksum before reinstalling.',
+          'Verify NovaVoiceAssistant-Setup.exe SHA-256 against the official v2.0.0 checksum before reinstalling.',
         ],
       },
     ],
@@ -516,7 +516,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
             ['solid-js / three / tailwindcss / vite', '1.9.21 / 0.175.0 / 4.3.5 / 6.4.6', 'MIT'],
             ['@mediapipe/tasks-vision / livekit-client / typescript', '0.10.35 / 2.26.3 / 5.9.3', 'Apache-2.0'],
             ['@tauri-apps/api & @tauri-apps/cli', '2.13.0 / 2.13.1', 'Apache-2.0 OR MIT'],
-            ['Tesseract OCR / Inno Setup 6', 'External / Build-time', 'Apache-2.0 / Inno Setup License'],
+            ['Tesseract OCR / Inno Setup 7', 'External / Build-time', 'Apache-2.0 / Inno Setup License'],
           ],
         },
       },
@@ -536,7 +536,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
       {
         heading: '1. Free Open-Source Distribution ($0)',
         paragraphs: [
-          'Nova Voice Assistant v5.0.0 is distributed free of charge under the MIT License with zero ads, trackers, or software paywalls. Downloading the Windows installer or source code creates no subscription or recurring billing obligation to Nova.',
+          'Nova Voice Assistant v2.0.0 is distributed free of charge under the MIT License with zero ads, trackers, or software paywalls. Downloading the Windows installer or source code creates no subscription or recurring billing obligation to Nova.',
         ],
       },
       {

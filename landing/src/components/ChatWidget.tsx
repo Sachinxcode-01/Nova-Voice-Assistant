@@ -31,7 +31,7 @@ const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     id: 'install',
     keywords: ['download', 'install', 'installer', 'setup', 'exe', 'get started', 'windows'],
     answer:
-      'Download NovaVoiceAssistant-Setup.exe (149.6 MB) for Windows 10/11 x64 from the install section. Run it, finish the 6-step wizard, and add your GOOGLE_API_KEY. The installer needs no Python or Node.js.',
+      'Download NovaVoiceAssistant-Setup.exe (121.9 MB) for Windows 10/11 x64 from the install section. Run it, finish the 6-step wizard, and add your GOOGLE_API_KEY. The installer needs no Python or Node.js.',
     actions: [
       { label: 'Go to Download', hash: '#install' },
       { label: 'Setup guide', hash: '#setup' },

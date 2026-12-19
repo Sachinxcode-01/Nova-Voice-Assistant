@@ -71,19 +71,19 @@ export const PAGE_META: Record<AppRoute, PageMetaSpec> = {
   '/terms': {
     title: 'Terms & Conditions — Nova Voice Assistant',
     description:
-      'MIT license terms, acceptable desktop automation usage, API key responsibility, and warranty notice for Nova Voice Assistant v5.0.0.',
+      'MIT license terms, acceptable desktop automation usage, API key responsibility, and warranty notice for Nova Voice Assistant v2.0.0.',
     robots: 'index, follow',
   },
   '/thank-you': {
     title: 'Thank You — Nova Voice Assistant',
     description:
-      'Confirmation and next steps for your Nova Voice Assistant inquiry or Windows v5.0.0 setup installer download.',
+      'Confirmation and next steps for your Nova Voice Assistant inquiry or Windows v2.0.0 setup installer download.',
     robots: 'noindex, follow',
   },
   '404': {
     title: '404 — Page Not Found | Nova Voice Assistant',
     description:
-      'The requested Nova Voice Assistant page could not be found. Return home to download v5.0.0 or inspect the 201 Windows automation tools.',
+      'The requested Nova Voice Assistant page could not be found. Return home to download v2.0.0 or inspect the 201 Windows automation tools.',
     robots: 'noindex, follow',
   },
 };

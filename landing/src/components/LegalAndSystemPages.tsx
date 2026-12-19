@@ -81,7 +81,7 @@ export function ThankYouPage({ onNavigate }: PageProps) {
           <h1 id="thankyou-heading" className="subpage-title">
             {isContact
               ? `Thank you${receipt?.name ? `, ${receipt.name}` : ''}.`
-              : 'Thank you for downloading Nova v5.0.0.'}
+              : 'Thank you for downloading Nova v2.0.0.'}
           </h1>
 
           <p className="lead" style={{ color: 'var(--color-ink-2)' }}>
@@ -240,7 +240,7 @@ export function TermsPage({ onNavigate }: PageProps) {
         <div className="subpage-card legal-prose">
           <div className="subpage-eyebrow">TERMS &amp; CONDITIONS · MIT LICENSE</div>
           <h1 id="terms-heading" className="subpage-title">
-            Terms of use for Nova Voice Assistant v5.0.0.
+            Terms of use for Nova Voice Assistant v2.0.0.
           </h1>
           <p className="lead" style={{ color: 'var(--color-ink-2)' }}>
             Nova Voice Assistant is open-source software licensed under the MIT License by {CONTACT_MAINTAINER}.
@@ -306,7 +306,7 @@ export function NotFoundPage({ onNavigate }: PageProps) {
             This route is outside the Nova bridge.
           </h1>
           <p className="lead" style={{ color: 'var(--color-ink-2)' }}>
-            The page you requested does not exist or moved. Return to the main studio page to test the Neural Orb, inspect the 201 Windows tools, or download v5.0.0.
+            The page you requested does not exist or moved. Return to the main studio page to test the Neural Orb, inspect the 201 Windows tools, or download v2.0.0.
           </p>
           <div className="hero-actions">
             <button type="button" className="btn btn--primary" onClick={() => onNavigate('/')}>
@@ -315,7 +315,7 @@ export function NotFoundPage({ onNavigate }: PageProps) {
             </button>
             <button type="button" className="btn" onClick={() => onNavigate('/', '#install')}>
               <Download size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>Go to Download v5.0.0</span>
+              <span>Go to Download v2.0.0</span>
             </button>
             <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="btn">
               <ExternalLink size={18} strokeWidth={1.75} aria-hidden="true" />

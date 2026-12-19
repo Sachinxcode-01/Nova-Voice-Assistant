@@ -68,11 +68,11 @@ export const RELEASE_URL =
 export const DIRECT_INSTALLER_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest/download/NovaVoiceAssistant-Setup.exe';
 export const INSTALLER_FILENAME = 'NovaVoiceAssistant-Setup.exe';
-export const INSTALLER_SIZE_LABEL = '149.6 MB';
+export const INSTALLER_SIZE_LABEL = '121.9 MB';
 export const REPO_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant';
 export const INSTALLER_SHA256 =
-  '977DAE103BACDBC0A2B2278E122E6B932E7170FA08B0D41CB429EB63DB0BA3D9';
+  '0648E52125388370F5632882EBEF41921861DBC8F4B0284EC722B725040BD531';
 export const APP_EXE_SHA256 =
   'C4C657C4C447D5E4DCCE73A42E219B54CFCC4E435CEDC174003BFC3C640B07A6';
 export const CONTACT_EMAIL = 'kalinganavarsachin@gmail.com';
@@ -276,6 +276,8 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { file: 'screen_short.py', purpose: 'Capture desktop screenshots on demand' },
       { file: 'generate_ai_image.py', purpose: 'Generate visual assets locally or via API' },
       { file: 'youtube_videos.py', purpose: 'Control Spotify and YouTube playback' },
+      { file: 'Tools/bytune.py', purpose: 'Control ByTune music playback and search' },
+      { file: 'Tools/vlc.py', purpose: 'Control VLC playback, volume, and fullscreen' },
     ],
   },
   {
@@ -291,6 +293,9 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { file: 'send_email.py', purpose: 'Send email through Gmail SMTP' },
       { file: 'search_web.py', purpose: 'Web search, scraping, and live news headlines' },
       { file: 'file_searching.py', purpose: 'Locate local files and manage smart clipboard' },
+      { file: 'Tools/discord.py', purpose: 'Control Discord mute, deafen, and screen share' },
+      { file: 'Tools/telegram.py', purpose: 'Search chats, send messages, and switch chats' },
+      { file: 'Tools/loggy3.py', purpose: 'Start and stop Loggy3 screen recording' },
     ],
   },
 ];
