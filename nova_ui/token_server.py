@@ -1109,6 +1109,14 @@ class BridgeHub:
         self.ai_model_connected: bool | None = None
         self.runtime_voice = ""
         self.runtime_model = ""
+        self.safety_state: dict[str, Any] = {
+            "mode": "background",
+            "mode_label": "Background",
+            "aborted": False,
+            "target": "",
+            "pending": None,
+        }
+        self.safety_decisions: dict[str, bool] = {}
 
     async def broadcast(self, msg: dict[str, Any]) -> None:
         if not self.clients:
@@ -2132,6 +2140,37 @@ async def handle_voiceprint_reset(_request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "enrolled": False, "dir": vp_dir})
 
 
+async def handle_safety_state(_request: web.Request) -> web.Response:
+    return web.json_response({"ok": True, **HUB.safety_state})
+
+
+async def handle_safety_decision_get(request: web.Request) -> web.Response:
+    """Polled by agent.py while a high-risk tool waits for approval."""
+    cid = str(request.query.get("id") or "")
+    if cid and cid in HUB.safety_decisions:
+        value = HUB.safety_decisions.pop(cid)
+        return web.json_response({"approved": bool(value)})
+    return web.json_response({"pending": True})
+
+
+async def handle_safety_decision(request: web.Request) -> web.Response:
+    """Allow / Deny button from the Nova UI status pill."""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    cid = str(data.get("id") or request.query.get("id") or "")
+    approved = bool(data.get("approved"))
+    if cid:
+        HUB.safety_decisions[cid] = approved
+        pending = HUB.safety_state.get("pending")
+        if isinstance(pending, dict) and pending.get("id") == cid:
+            HUB.safety_state["pending"] = None
+        _tlog("SAFETY", f"decision id={cid} approved={approved}")
+    await HUB.broadcast({"type": "safety_state", "state": HUB.safety_state})
+    return web.json_response({"ok": True, "id": cid, "approved": approved})
+
+
 async def handle_agent_event(request: web.Request) -> web.Response:
     """Internal IPC endpoint for agent.py to push state/transcript/tool events into WebSocket clients."""
     try:
@@ -2162,6 +2201,22 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                 ):
                     HUB._last_chat_sig = sig
                     _log_chat_turn(who, txt)
+        elif etype == "safety_state":
+            st = ev.get("state")
+            if isinstance(st, dict):
+                HUB.safety_state.update(st)
+                await HUB.broadcast({"type": "safety_state", "state": HUB.safety_state})
+        elif etype == "confirm_request":
+            cid = str(ev.get("id") or "")
+            HUB.safety_state["pending"] = {
+                "id": cid,
+                "tool": str(ev.get("tool") or ""),
+                "summary": str(ev.get("summary") or "")[:300],
+            }
+            _tlog("SAFETY", f"confirmation requested: {HUB.safety_state['pending']['tool']}")
+            await HUB.broadcast({"type": "safety_state", "state": HUB.safety_state})
+        elif etype == "instant_action":
+            _tlog("INSTANT", f"{ev.get('text')} -> {ev.get('reply')}")
         elif etype == "tool_event":
             item = ev.get("item") or {}
             _tlog(
@@ -2397,6 +2452,9 @@ def build_app() -> web.Application:
     app.router.add_post("/voiceprint/enroll", handle_voiceprint_enroll)
     app.router.add_post("/voiceprint/reset", handle_voiceprint_reset)
     app.router.add_post("/agent/event", handle_agent_event)
+    app.router.add_get("/safety/state", handle_safety_state)
+    app.router.add_get("/safety/decision", handle_safety_decision_get)
+    app.router.add_post("/safety/decision", handle_safety_decision)
     app.router.add_post("/ui/closing", handle_ui_closing)
     app.router.add_get("/", handle_static)
     app.router.add_get("/{tail:.*}", handle_static)

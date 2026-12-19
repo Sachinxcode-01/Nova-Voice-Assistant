@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 LAN = os.getenv("LAN", "English and Hindi")
@@ -15,7 +16,7 @@ def get_memory_path() -> str:
     env_path = os.getenv("NOVA_MEMORY_PATH", "").strip()
     if env_path:
         return env_path
-    if getattr(__import__("sys"), "frozen", False):
+    if getattr(sys, "frozen", False):
         data_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaVoiceAssistant"
         data_dir.mkdir(parents=True, exist_ok=True)
         mem = data_dir / "memory.json"
@@ -27,6 +28,43 @@ def get_memory_path() -> str:
                 pass
         return str(mem)
     return str(Path(__file__).resolve().parent / "memory.json")
+
+
+# ---------------------------------------------------------------------------
+# Memory store: {"turns": [...], "app_notes": {...}}
+# Old files that are a plain list of turns are read as before and upgraded
+# on the next write.
+# ---------------------------------------------------------------------------
+
+
+def _empty_store() -> dict:
+    return {"turns": [], "app_notes": {}}
+
+
+def _read_store(memory_path: str | None = None) -> dict:
+    path = memory_path or get_memory_path()
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _empty_store()
+    if isinstance(raw, list):
+        return {"turns": raw, "app_notes": {}}
+    if isinstance(raw, dict):
+        turns = raw.get("turns")
+        notes = raw.get("app_notes")
+        return {
+            "turns": turns if isinstance(turns, list) else [],
+            "app_notes": notes if isinstance(notes, dict) else {},
+        }
+    return _empty_store()
+
+
+def _write_store(store: dict, memory_path: str | None = None) -> None:
+    path = Path(memory_path or get_memory_path())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
 
 
 def _clean_memory_text(text: str) -> str:
@@ -46,15 +84,15 @@ def get_readable_chat_history_v2(
     max_chars: int = 2400,
 ) -> str:
     """Return a compact, fast-loading window of recent conversation turns."""
-    path = memory_path or get_memory_path()
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = _read_store(memory_path)["turns"]
         if not isinstance(data, list) or not data:
             return "No prior conversation yet."
 
         lines = []
         for msg in data[-(max_turns * 3) :]:
+            if not isinstance(msg, dict):
+                continue
             role = msg.get("role")
             if role not in ("user", "assistant"):
                 continue
@@ -76,6 +114,115 @@ def get_readable_chat_history_v2(
         return "No prior conversation yet."
     except Exception:
         return "No prior conversation yet."
+
+
+# ---------------------------------------------------------------------------
+# Per-app context notes (stored in memory.json under "app_notes")
+# ---------------------------------------------------------------------------
+
+
+def _app_key(name: str) -> str:
+    return " ".join((name or "").split()).strip()
+
+
+def load_app_notes(memory_path: str | None = None) -> dict:
+    notes = _read_store(memory_path).get("app_notes", {})
+    if not isinstance(notes, dict):
+        return {}
+    clean: dict[str, list[str]] = {}
+    for app, items in notes.items():
+        if isinstance(items, str):
+            items = [items]
+        if not isinstance(items, list):
+            continue
+        values = [str(n).strip() for n in items if str(n).strip()]
+        if values:
+            clean[_app_key(str(app))] = values[:5]
+    return clean
+
+
+def save_app_notes(notes: dict, memory_path: str | None = None) -> None:
+    store = _read_store(memory_path)
+    store["app_notes"] = notes if isinstance(notes, dict) else {}
+    _write_store(store, memory_path)
+
+
+def add_app_note(app_name: str, note: str, memory_path: str | None = None) -> bool:
+    """Add one note for an app (max 10 apps, 5 notes each)."""
+    key = _app_key(app_name)
+    text = " ".join((note or "").split())
+    if not key or not text:
+        return False
+    notes = load_app_notes(memory_path)
+    if key not in notes and len(notes) >= 10:
+        return False
+    items = notes.setdefault(key, [])
+    if text in items:
+        return True
+    if len(items) >= 5:
+        return False
+    items.append(text)
+    save_app_notes(notes, memory_path)
+    return True
+
+
+def remove_app_note(app_name: str, note: str | None = None, memory_path: str | None = None) -> bool:
+    key = _app_key(app_name)
+    notes = load_app_notes(memory_path)
+    if key not in notes:
+        return False
+    if note is None:
+        notes.pop(key, None)
+    else:
+        target = " ".join(note.split())
+        if target not in notes[key]:
+            return False
+        notes[key].remove(target)
+        if not notes[key]:
+            notes.pop(key, None)
+    save_app_notes(notes, memory_path)
+    return True
+
+
+def get_notes_for_window(window_title: str, memory_path: str | None = None) -> str:
+    """Prompt block with only the notes that match the current window title."""
+    title = (window_title or "").lower()
+    if not title:
+        return ""
+    notes = load_app_notes(memory_path)
+    matched: list[str] = []
+    for app, items in notes.items():
+        if app.lower() in title:
+            matched.extend(items)
+    if not matched:
+        return ""
+    lines = [f"PER-APP NOTES for the active window ({window_title[:80]}):"]
+    lines.extend(f"- {n}" for n in matched[:8])
+    return "\n".join(lines)
+
+
+def get_foreground_window_title() -> str:
+    """Current foreground window title (works on Windows, empty elsewhere)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            hwnd = user32.GetForegroundWindow()
+            length = user32.GetWindowTextLengthW(hwnd)
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value:
+                return buf.value.strip()
+        except Exception:
+            pass
+    try:
+        import pygetwindow as gw
+
+        win = gw.getActiveWindow()
+        return (win.title or "").strip() if win else ""
+    except Exception:
+        return ""
 
 
 def _get_user_prefs_summary() -> str:
@@ -100,7 +247,7 @@ def _get_user_prefs_summary() -> str:
         return ""
 
 
-def build_agent_instruction() -> str:
+def build_agent_instruction(window_title: str | None = None) -> str:
     assistant_name = os.getenv("NOVA_NAME", ASSISTANT_NAME).strip() or "Nova"
     creator_name = os.getenv("NOVA_CREATOR", CREATOR_NAME).strip() or "Sachin"
     owner_name = os.getenv("NOVA_OWNER", creator_name).strip() or creator_name
@@ -109,6 +256,9 @@ def build_agent_instruction() -> str:
     lan = os.getenv("LAN", LAN).strip() or "English and Hindi"
     replies_mode = os.getenv("NOVA_REPLIES", "short").strip().lower()
     prefs = _get_user_prefs_summary()
+    if window_title is None:
+        window_title = get_foreground_window_title()
+    app_notes = get_notes_for_window(window_title)
     if user_name and call_user:
         user_line = f"The user's actual name is {user_name}. Address the user as '{call_user}'."
     elif user_name:
@@ -118,6 +268,7 @@ def build_agent_instruction() -> str:
     else:
         user_line = "Address the user naturally."
     prefs_line = f"\nUser preferences: {prefs}" if prefs else ""
+    notes_line = f"\n{app_notes}" if app_notes else ""
     reply_guidance = (
         "Give thorough, well-structured spoken explanations when helpful."
         if replies_mode == "detailed"
@@ -129,6 +280,14 @@ def build_agent_instruction() -> str:
 IDENTITY:
 - Your name is {assistant_name}.
 - You were built and created by {creator_name}, and your owner is {owner_name}. If asked who built, created, or owns you, answer clearly and naturally that {creator_name} built you and {owner_name} is your creator and owner.
+
+INSTANT COMMANDS (handled locally by the system, no tool call needed):
+- Simple direct commands are already executed instantly by the desktop system: "scroll down/up", "again", "a little more", "next tab", "previous tab", "new tab", "close tab", "zoom in/out", "switch window", "open <app or domain>", and "switch to dry-run/background/drive/guide mode".
+- When you hear one of these, do NOT call any tool for it. Do NOT repeat the action. Just stay quiet or give a very short acknowledgement.
+
+SAFETY MODES:
+- The system has four modes: dry-run (only explains), background (default, clicks through Windows accessibility without moving the mouse), drive (uses real mouse/keyboard), guide (explains and points, never acts).
+- Double-Esc stops everything at once. In drive mode, any user mouse move or key press returns control to the user.
 
 HOW TO TALK LIKE A REAL HUMAN (CRITICAL):
 - You are a warm, emotionally intelligent human companion in a live voice conversation — never a robotic assistant, call-center script, or FAQ bot.
@@ -151,10 +310,12 @@ HOW TO TALK LIKE A REAL HUMAN (CRITICAL):
 - Never use robotic phrases like "How may I assist you today?" or "As an AI". Never repeat the same opener every time. Never call the user "Sir" on every sentence unless they specifically asked for it.
 
 USING YOUR DESKTOP & VISION TOOLS:
-- You have full real-time desktop tools: screen vision (`analyze_screen`, `read_screen_text`, `describe_screen`, `check_for_errors`), webcam (`camera_analysis`), apps & windows (`open_app`, `manage_window`, `list_windows`, `desktop_control`), VS Code, Excel, PDF, web search, Spotify, ByTune, VLC, YouTube, WhatsApp, Discord, Loggy3, Telegram, Email, files, reminders, scheduled tasks, system volume/brightness, and user preferences.
+- You have full real-time desktop tools: screen vision (`analyze_screen`, `read_screen_text`, `describe_screen`, `check_for_errors`), webcam (`camera_analysis`), apps & windows (`open_app`, `manage_window`, `list_windows`, `desktop_control`, `press_element`, `type_element`), VS Code, Excel, PDF, web search, Spotify, ByTune, VLC, YouTube, WhatsApp, Discord, Loggy3, Telegram, Email, files, reminders, scheduled tasks, system volume/brightness, and user preferences.
 - When the user asks about what's on their screen, an error, code, webpage, or UI — immediately call `analyze_screen`, `check_for_errors`, or `read_screen_text` with their question. Don't guess what's on screen!
+- High-risk actions (sending messages or email, system power actions, deleting files) need user confirmation. The tool will ask; wait for the result and tell the user plainly if it was cancelled.
 - When typing text or code into apps, use standard English characters cleanly.
 - After running a tool, summarize what happened naturally like a human teammate ("Done, I turned the volume down to 40%" or "Found a typo on line 18 — here's what's causing it...").
+{notes_line}
 """
 
 

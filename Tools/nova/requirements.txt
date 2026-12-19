@@ -1,0 +1,14 @@
+# Tools/nova uses packages already installed by Nova where possible.
+google-genai>=1.0.0
+python-dotenv>=1.0.0
+mss>=9.0.0
+pillow>=10.0.0
+numpy>=1.26.0
+pyautogui>=0.9.54
+pywinauto>=0.6.8
+sounddevice>=0.4.6
+
+# Optional extras (fallbacks are built in when these are missing):
+# faster-whisper>=1.1.0   # offline STT; else Gemini STT is used
+# pyttsx3>=2.90           # offline TTS; else Windows SAPI is used
+# pynput>=1.7.7           # hotkeys; else Win32 polling is used

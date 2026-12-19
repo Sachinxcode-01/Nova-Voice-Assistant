@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from pathlib import Path
@@ -19,11 +20,22 @@ from PyQt5.QtWidgets import (
 
 APP_NAME = "MJ Heart Assistant"
 BASE_DIR = Path(__file__).resolve().parent
+MODE_LABELS = {
+    "dry-run": "Dry-Run",
+    "background": "Background",
+    "drive": "Drive",
+    "guide": "Guide",
+}
 
 
 def _resource_path(*parts: str) -> Path:
     base = Path(getattr(sys, "_MEIPASS", BASE_DIR))
     return base.joinpath(*parts)
+
+
+def _safety_state_path() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+    return Path(base) / "NovaVoiceAssistant" / "safety_state.json"
 
 
 def _load_dotenv_file() -> None:
@@ -87,6 +99,12 @@ class AssistantWindow(QMainWindow):
         title_stack.addWidget(self.title)
         title_stack.addWidget(self.subtitle)
 
+        # Compact safety status pill: mode, target window, abort/confirm state.
+        self.safety_pill = QLabel("Mode: Background  •  Target: —")
+        self.safety_pill.setObjectName("safetyPill")
+        self.safety_pill.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        title_stack.addWidget(self.safety_pill)
+
         logo = QLabel()
         logo.setFixedSize(72, 72)
         pixmap = QPixmap(str(_resource_path("assets", "icon_nova.ico")))
@@ -124,6 +142,36 @@ class AssistantWindow(QMainWindow):
             QMainWindow { background: #f7f8fb; }
             QLabel#title { color: #1f2937; font-size: 28px; font-weight: 700; }
             QLabel#subtitle { color: #5b6472; font-size: 14px; }
+            QLabel#safetyPill {
+                color: #334155;
+                background: #eef2f7;
+                border: 1px solid #cbd5e1;
+                border-radius: 11px;
+                padding: 4px 10px;
+                font-size: 11px;
+                font-weight: 600;
+                margin-top: 4px;
+            }
+            QLabel#safetyPillAborted {
+                color: #7f1d1d;
+                background: #fee2e2;
+                border: 1px solid #fca5a5;
+                border-radius: 11px;
+                padding: 4px 10px;
+                font-size: 11px;
+                font-weight: 700;
+                margin-top: 4px;
+            }
+            QLabel#safetyPillConfirm {
+                color: #78350f;
+                background: #fef3c7;
+                border: 1px solid #fcd34d;
+                border-radius: 11px;
+                padding: 4px 10px;
+                font-size: 11px;
+                font-weight: 700;
+                margin-top: 4px;
+            }
             QLabel#statusStopped {
                 color: #8a1f1f;
                 background: #ffe8e8;
@@ -161,6 +209,44 @@ class AssistantWindow(QMainWindow):
             }
             """
         )
+
+        self._safety_timer = QTimer(self)
+        self._safety_timer.timeout.connect(self._refresh_safety_pill)
+        self._safety_timer.start(800)
+        self._refresh_safety_pill()
+
+    def _refresh_safety_pill(self) -> None:
+        state = None
+        try:
+            state = json.loads(_safety_state_path().read_text(encoding="utf-8"))
+        except Exception:
+            state = None
+        if not isinstance(state, dict):
+            self.safety_pill.setObjectName("safetyPill")
+            self.safety_pill.setText("Mode: Background  •  Target: —")
+        else:
+            mode = str(state.get("mode") or "background")
+            mode_label = state.get("mode_label") or MODE_LABELS.get(mode, mode)
+            target = str(state.get("target") or "").strip() or "—"
+            short_target = target[:36] + "…" if len(target) > 36 else target
+            text = f"Mode: {mode_label}  •  Target: {short_target}"
+            pill_style = "safetyPill"
+            pending = state.get("pending")
+            if state.get("aborted"):
+                text += "  •  ⛔ ABORTED"
+                pill_style = "safetyPillAborted"
+            elif isinstance(pending, dict) and pending.get("tool"):
+                summary = str(pending.get("summary") or pending.get("tool"))
+                if len(summary) > 34:
+                    summary = summary[:32] + "…"
+                text += f"  •  ⚠ Confirm: {summary}"
+                pill_style = "safetyPillConfirm"
+            if pill_style != self.safety_pill.objectName():
+                self.safety_pill.setObjectName(pill_style)
+                self.safety_pill.style().unpolish(self.safety_pill)
+                self.safety_pill.style().polish(self.safety_pill)
+            self.safety_pill.setText(text)
+            self.safety_pill.setToolTip(target)
 
     def start_assistant(self) -> None:
         if self.process and self.process.state() != QProcess.NotRunning:

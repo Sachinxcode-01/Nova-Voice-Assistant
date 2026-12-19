@@ -297,9 +297,160 @@ def _get_active_window_title() -> str:
         return ""
 
 
+# ─────────────────────────────────────────────
+# CHANGE-GATED FRAME STREAM (64x36 diff, 1280px JPEG)
+# ─────────────────────────────────────────────
+
+class ChangeGatedScreenStream:
+    """Daemon mss capture loop that re-encodes only when the screen changes.
+
+    Every tick grabs the primary monitor, downsamples it to 64x36, and
+    computes the mean absolute pixel difference against the last accepted
+    frame. A new 1280px-wide JPEG is encoded only when the difference is
+    above ``threshold`` (default 2.0), so vision queries read the latest
+    frame with zero screenshot wait.
+    """
+
+    def __init__(
+        self,
+        monitor_index: int = 1,
+        width: int = 1280,
+        threshold: float = 2.0,
+        fps: float = 10.0,
+        jpeg_quality: int = 85,
+    ):
+        self.monitor_index = monitor_index
+        self.width = width
+        self.threshold = threshold
+        self.interval = 1.0 / max(1.0, fps)
+        self.jpeg_quality = jpeg_quality
+        self._lock = threading.Lock()
+        self._frame: Optional[bytes] = None
+        self._meta: Dict[str, Any] = {}
+        self._frame_at: float = 0.0
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._encode_count = 0
+        self._warned = False
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._loop, name="nova-screen-stream", daemon=True
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+
+    def get_frame(self) -> Optional[Tuple[bytes, Dict[str, Any]]]:
+        """Newest changed frame as (jpeg_bytes, meta) or None."""
+        with self._lock:
+            if self._frame is None:
+                return None
+            meta = dict(self._meta)
+            meta["stream_age_s"] = round(time.monotonic() - self._frame_at, 2) if self._frame_at else 0.0
+            return self._frame, meta
+
+    def stats(self) -> Dict[str, Any]:
+        with self._lock:
+            return {"encodes": self._encode_count, "has_frame": self._frame is not None}
+
+    def _loop(self) -> None:
+        try:
+            import mss
+            import numpy as np
+            from PIL import Image
+        except Exception as exc:
+            if not self._warned:
+                self._warned = True
+                logger.warning(f"Screen stream disabled, missing package: {exc}")
+            return
+        try:
+            with mss.mss() as sct:
+                idx = self.monitor_index
+                if idx < 1 or idx >= len(sct.monitors):
+                    idx = 1 if len(sct.monitors) > 1 else 0
+                mon = sct.monitors[idx]
+                previous = None
+                while not self._stop.is_set():
+                    started = time.monotonic()
+                    try:
+                        raw = sct.grab(mon)
+                        img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+                        small = np.asarray(
+                            img.resize((64, 36), Image.BILINEAR), dtype=np.float32
+                        )
+                        changed = previous is None
+                        if previous is not None:
+                            diff = float(np.mean(np.abs(small - previous)))
+                            changed = diff > self.threshold
+                        previous = small
+                        if changed:
+                            orig_w, orig_h = img.size
+                            if self.width and orig_w != self.width:
+                                new_h = max(1, int(round(orig_h * self.width / orig_w)))
+                                out_img = img.resize((self.width, new_h), Image.BILINEAR)
+                            else:
+                                out_img = img
+                            buf = io.BytesIO()
+                            out_img.save(buf, format="JPEG", quality=self.jpeg_quality)
+                            data = buf.getvalue()
+                            meta = {
+                                "active_window": _get_active_window_title(),
+                                "width": out_img.size[0],
+                                "height": out_img.size[1],
+                                "orig_width": orig_w,
+                                "orig_height": orig_h,
+                                "kb": max(1, len(data) // 1024),
+                            }
+                            with self._lock:
+                                self._frame = data
+                                self._meta = meta
+                                self._frame_at = time.monotonic()
+                                self._encode_count += 1
+                    except Exception:
+                        # Transient capture errors (lock screen, display change) are fine.
+                        pass
+                    elapsed = time.monotonic() - started
+                    self._stop.wait(max(0.0, self.interval - elapsed))
+        except Exception as exc:
+            if not self._warned:
+                self._warned = True
+                logger.warning(f"Screen stream stopped: {exc}")
+
+
+_stream_lock = threading.Lock()
+_shared_stream: Optional[ChangeGatedScreenStream] = None
+
+
+def get_screen_stream() -> ChangeGatedScreenStream:
+    """Start (once) and return the shared change-gated capture stream."""
+    global _shared_stream
+    with _stream_lock:
+        if _shared_stream is None:
+            _shared_stream = ChangeGatedScreenStream()
+            _shared_stream.start()
+        return _shared_stream
+
+
+def latest_screen_frame() -> Optional[Tuple[bytes, Dict[str, Any]]]:
+    """Newest streamed screen frame (usable for visual queries / video frames)."""
+    return get_screen_stream().get_frame()
+
+
 class ScreenCapture:
     def __init__(self, config: Optional[ScreenConfig] = None):
         self.config = config or ScreenConfig()
+        try:
+            get_screen_stream()
+        except Exception:
+            pass
 
     async def capture(self) -> Tuple[Optional[bytes], Dict[str, Any]]:
         return await asyncio.to_thread(self._sync_capture)
@@ -312,6 +463,24 @@ class ScreenCapture:
             "kb": 0,
         }
         try:
+            # Fast path: use the latest change-gated frame when no custom region is set.
+            if _MSS_OK and not self.config.region:
+                cached = get_screen_stream().get_frame()
+                if cached is not None:
+                    data, cmeta = cached
+                    meta.update(
+                        {
+                            "active_window": _get_active_window_title(),
+                            "width": cmeta.get("width", 0),
+                            "height": cmeta.get("height", 0),
+                            "orig_width": cmeta.get("orig_width", cmeta.get("width", 0)),
+                            "orig_height": cmeta.get("orig_height", cmeta.get("height", 0)),
+                            "kb": max(1, len(data) // 1024),
+                            "stream_age_s": cmeta.get("stream_age_s", 0.0),
+                        }
+                    )
+                    return data, meta
+
             img: Optional[Image.Image] = None
 
             if _MSS_OK:

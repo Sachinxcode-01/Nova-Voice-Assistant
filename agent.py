@@ -95,6 +95,8 @@ from prompts import (
     build_session_instruction,
     get_memory_path,
 )
+import instant_router
+from safety_gate import safety_gate, handle_voice_reply as safety_voice_reply
 
 # =========================
 # TOOLS (ALL)
@@ -106,7 +108,12 @@ from Tools.send_email import send_email
 from Tools.system_power_action import system_power_action
 from Tools.type_user_message_auto import type_user_message_auto
 from Tools.write_in_notepad import write_in_notepad
-from Tools.desktop_control import desktop_control
+from Tools.desktop_control import (
+    desktop_control,
+    press_element,
+    type_element,
+    foreground_window_title,
+)
 from Tools.scroll_content import scroll_content
 from Tools.code_handler import fix_code_error
 from Tools.file_searching import find_and_open, list_folder
@@ -411,6 +418,8 @@ class UltimateAdvancedNova(Agent):
             press_key,
             write_in_notepad,
             desktop_control,
+            press_element,
+            type_element,
             scroll_content,
             send_whatsapp_message,
             send_email,
@@ -720,12 +729,19 @@ class UltimateAdvancedNova(Agent):
         try:
             p = Path(self._memory_path)
             p.parent.mkdir(parents=True, exist_ok=True)
+            store: Dict[str, Any] = {"turns": [], "app_notes": {}}
             data: List[Dict[str, Any]] = []
             if p.exists():
                 try:
                     loaded = json.loads(p.read_text(encoding="utf-8"))
                     if isinstance(loaded, list):
                         data = loaded
+                    elif isinstance(loaded, dict):
+                        store = loaded
+                        if isinstance(loaded.get("turns"), list):
+                            data = loaded["turns"]
+                        if not isinstance(loaded.get("app_notes"), dict):
+                            store["app_notes"] = {}
                 except Exception:
                     data = []
             data.append(
@@ -738,7 +754,9 @@ class UltimateAdvancedNova(Agent):
             # Keep memory lean (last 200 turns)
             if len(data) > 200:
                 data = data[-200:]
-            p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            store["turns"] = data
+            store.setdefault("app_notes", {})
+            p.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
         except Exception as e:
             logger.debug(f"Memory save skipped: {e}")
 
@@ -970,6 +988,58 @@ async def entrypoint(ctx: agents.JobContext):
     except ValueError:
         keepalive_interval = 45.0
     auto_reconnect = os.getenv("NOVA_GEMINI_RECONNECT", "1").strip().lower() not in ("0", "false", "no")
+
+    # Global safety gate: double-Esc abort, drive-mode takeover, mode state.
+    safety_gate.start_listener()
+    event_loop = asyncio.get_running_loop()
+    current_session: Dict[str, Any] = {"session": None}
+
+    async def _stop_playback() -> None:
+        s = current_session.get("session")
+        if s is None:
+            return
+        try:
+            await s.interrupt()
+        except Exception:
+            pass
+
+    def _on_safety_abort() -> None:
+        try:
+            event_loop.call_soon_threadsafe(lambda: asyncio.create_task(_stop_playback()))
+        except Exception:
+            pass
+
+    safety_gate.add_abort_callback(_on_safety_abort)
+    safety_gate.publish_state()
+
+    # Zero-LLM instant commands: dedupe the same transcript for ~2.5 s.
+    instant_state: Dict[str, Any] = {"key": None, "at": 0.0}
+
+    async def _run_instant(txt: str, session: AgentSession) -> None:
+        key = " ".join(txt.lower().split())
+        now = time.monotonic()
+        if instant_state["key"] == key and now - float(instant_state["at"]) < 2.5:
+            return
+        instant_state["key"] = key
+        instant_state["at"] = now
+        try:
+            handled, reply = await instant_router.execute_instant(txt)
+        except Exception as exc:
+            logger.debug(f"Instant router failed: {exc}")
+            return
+        if not handled:
+            return
+        print(f"⚡ [INSTANT] {txt} -> {reply}", flush=True)
+        asyncio.create_task(
+            agent._emit_bridge_event({"type": "instant_action", "text": txt, "reply": reply})
+        )
+        state = str(getattr(session, "agent_state", "") or "").lower()
+        if state in ("thinking", "speaking"):
+            try:
+                await session.interrupt()
+            except Exception:
+                pass
+        safety_gate.publish_state()
 
     room_closed = asyncio.Event()
 
@@ -1298,6 +1368,13 @@ async def entrypoint(ctx: agents.JobContext):
                     return
                 final = bool(getattr(ev, "is_final", False))
                 _mark_user_activity(txt, remember=final)
+                # Spoken yes/no answers a pending high-risk confirmation.
+                safety_voice_reply(txt)
+                if final:
+                    safety_gate.reset_abort()
+                # Zero-LLM instant commands (~20 ms) before the model reply.
+                if instant_router.looks_instant(txt):
+                    asyncio.create_task(_run_instant(txt, session))
                 # Freefall-style instant stop: no model needed while Nova talks.
                 if instant_stop_enabled and _INSTANT_STOP_RE.match(txt.lower()):
                     state = str(getattr(session, "agent_state", "") or "").lower()
@@ -1459,6 +1536,29 @@ async def entrypoint(ctx: agents.JobContext):
                 except Exception as keep_err:
                     logger.debug(f"Gemini keep-alive failed: {keep_err}")
 
+    # Per-app notes: track the foreground window and refresh instructions on change.
+    app_notes_state: Dict[str, Any] = {"title": None, "instructions": None}
+
+    async def app_notes_watchdog(session: AgentSession, stop_event: asyncio.Event) -> None:
+        while not room_closed.is_set() and not stop_event.is_set():
+            try:
+                title = await asyncio.to_thread(foreground_window_title)
+                safety_gate.set_target(title)
+                if title != app_notes_state["title"]:
+                    app_notes_state["title"] = title
+                    instr = build_agent_instruction(title)
+                    if instr != app_notes_state["instructions"]:
+                        app_notes_state["instructions"] = instr
+                        try:
+                            await agent.update_instructions(instr)
+                        except Exception as upd_err:
+                            logger.debug(f"Instruction update skipped: {upd_err}")
+            except asyncio.CancelledError:
+                break
+            except Exception as watcher_err:
+                logger.debug(f"App notes watcher: {watcher_err}")
+            await asyncio.sleep(2.0)
+
     session: Optional[AgentSession] = None
     first_start = True
     restart_count = 0
@@ -1477,6 +1577,15 @@ async def entrypoint(ctx: agents.JobContext):
                 room_options=build_room_options(),
             )
             agent.set_session(session)
+            current_session["session"] = session
+            try:
+                safety_gate.set_target(await asyncio.to_thread(foreground_window_title))
+                initial_instr = build_agent_instruction(app_notes_state["title"] or "")
+                if initial_instr != app_notes_state["instructions"]:
+                    app_notes_state["instructions"] = initial_instr
+                    await agent.update_instructions(initial_instr)
+            except Exception:
+                pass
 
             if first_start:
                 first_start = False
@@ -1499,6 +1608,11 @@ async def entrypoint(ctx: agents.JobContext):
             idle_task = asyncio.create_task(
                 idle_followup_watchdog(session, idle_stop),
                 name="nova-idle-followup",
+            )
+            notes_stop = asyncio.Event()
+            notes_task = asyncio.create_task(
+                app_notes_watchdog(session, notes_stop),
+                name="nova-app-notes",
             )
             try:
                 await session.generate_reply(instructions=build_session_instruction())
@@ -1523,8 +1637,11 @@ async def entrypoint(ctx: agents.JobContext):
 
             idle_stop.set()
             idle_task.cancel()
+            notes_stop.set()
+            notes_task.cancel()
             watchdog_task.cancel()
-            await asyncio.gather(watchdog_task, idle_task, return_exceptions=True)
+            await asyncio.gather(watchdog_task, idle_task, notes_task, return_exceptions=True)
+            current_session["session"] = None
 
             intentional["closing"] = True
             try:
@@ -1546,6 +1663,10 @@ async def entrypoint(ctx: agents.JobContext):
         pass
     finally:
         print("Nova stopped", flush=True)
+        try:
+            safety_gate.stop_listener()
+        except Exception:
+            pass
         for task in (agent._notification_task, agent._reminder_task, agent._scheduler_task):
             if task and not task.done():
                 task.cancel()

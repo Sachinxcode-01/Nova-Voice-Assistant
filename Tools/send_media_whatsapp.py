@@ -182,6 +182,10 @@ async def send_media_to_whatsapp(contact_name: str) -> str:
         str: Confirmation message or error.
     """
     try:
+        from safety_gate import guard_action
+        blocked = await guard_action("send_media_whatsapp", f"Send selected media to WhatsApp contact {contact_name}")
+        if blocked:
+            return blocked
         print(f"🚀 Starting process to send media to '{contact_name}'...")
         
         contact_name = await translate_to_english_free(contact_name)

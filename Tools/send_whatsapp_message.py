@@ -387,6 +387,14 @@ async def send_whatsapp_message(contact: str, message: str, mode: str = "balance
         str: Delivery confirmation with follow-up prompt
     """
     
+    try:
+        from safety_gate import guard_action
+        blocked = await guard_action("send_whatsapp_message", f"Send WhatsApp message to {contact}: {str(message)[:80]}")
+        if blocked:
+            return blocked
+    except ImportError:
+        pass
+
     # Configuration based on mode - increased delays for stability
     configs = {
         "fast": AutomationConfig(

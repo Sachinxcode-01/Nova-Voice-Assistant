@@ -30,6 +30,10 @@ async def system_power_action(action: Literal["shutdown", "restart", "lock", "sl
         - Confirmation recommended for destructive actions
     """
     try:
+        from safety_gate import guard_action
+        blocked = await guard_action("system_power_action", f"System power action: {action}")
+        if blocked:
+            return blocked
         logger.info(f"🔧 Power action requested: {action}")
         
         system = platform.system()

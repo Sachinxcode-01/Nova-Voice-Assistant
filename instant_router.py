@@ -1,0 +1,257 @@
+"""Nova zero-LLM instant command router (~20 ms).
+
+Matches a small grammar and calls the existing tools directly, without
+waiting for the voice LLM:
+
+    scroll down/up [N]        -> Tools.scroll_content.scroll_content()
+    again / more              -> repeat the last scroll within 15 s
+    a little more             -> half of the last scroll within 15 s
+    next tab / previous tab   -> Tools.press_key.press_key()
+    new tab / close tab
+    zoom in / zoom out
+    switch window
+    open <app or domain>      -> Tools.open_app.open_app() / browser URL
+    switch to dry-run/background/drive/guide mode -> safety_gate.set_mode()
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import webbrowser
+from dataclasses import dataclass
+from typing import Any, Optional
+
+REPEAT_WINDOW_S = 15.0
+DEFAULT_SCROLL_AMOUNT = 3
+MAX_SCROLL_AMOUNT = 30
+MAX_OPEN_CHARS = 60
+MAX_OPEN_WORDS = 4
+
+_POLITE = re.compile(
+    r"^(?:please\s+|hey\s+nova[,\s]+|nova[,\s]+|can\s+you\s+|could\s+you\s+)+", re.I
+)
+_SCROLL = re.compile(
+    r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?)?$",
+    re.I,
+)
+_REPEAT = re.compile(
+    r"^(?:again|once\s+more|one\s+more\s+time|keep\s+scrolling|scroll\s+more|more|"
+    r"repeat|(?:a\s+)?(?:little|tiny|bit)(?:\s+bit)?\s+more)$",
+    re.I,
+)
+_TABS = {
+    re.compile(r"^next\s+tab$", re.I): ("ctrl+tab", "Next tab"),
+    re.compile(r"^(?:previous|prev)\s+tab$", re.I): ("ctrl+shift+tab", "Previous tab"),
+    re.compile(r"^new\s+tab$", re.I): ("ctrl+t", "New tab"),
+    re.compile(r"^close\s+tab$", re.I): ("ctrl+w", "Closed tab"),
+    re.compile(r"^zoom\s+in$", re.I): ("ctrl+=", "Zoomed in"),
+    re.compile(r"^zoom\s+out$", re.I): ("ctrl+-", "Zoomed out"),
+    re.compile(r"^switch\s+window$", re.I): ("alt+tab", "Switched window"),
+}
+_MODE = re.compile(
+    r"^(?:(?:switch\s+to|change(?:\s+to)?|set(?:\s+mode\s+to)?|use|go\s+to|enter)\s+)?"
+    r"(dry[\s-]?run|background|drive|guide)(?:\s+mode)?$",
+    re.I,
+)
+_DOMAIN = re.compile(
+    r"^(?:https?://)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}"
+    r"(?::\d{1,5})?(?:/\S*)?$",
+    re.I,
+)
+_URL = re.compile(r"^(?:https?://|mailto:)\S+$", re.I)
+_TASKY = re.compile(
+    r"\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|"
+    r"until|so|that|which|if)\b|[,;:!?]",
+    re.I,
+)
+_ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
+_OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
+
+
+@dataclass
+class InstantAction:
+    kind: str  # scroll | press | open_app | open_url | mode
+    value: str = ""
+    amount: int = 0
+    reply: str = ""
+
+
+_scroll_memory: dict[str, Any] = {"at": 0.0, "direction": "", "amount": 0}
+
+
+def reset_memory() -> None:
+    _scroll_memory.update({"at": 0.0, "direction": "", "amount": 0})
+
+
+def _clean_text(text: str) -> str:
+    raw = " ".join((text or "").split())
+    raw = _POLITE.sub("", raw)
+    raw = re.sub(r"\splease[.!]*$", "", raw, flags=re.I)
+    return raw.strip().rstrip(" .!").strip()
+
+
+def match(text: str, now: Optional[float] = None) -> Optional[InstantAction]:
+    """Return an InstantAction for a simple command, else None."""
+    if not isinstance(text, str):
+        return None
+    s = _clean_text(text)
+    if not s or len(s) > 300:
+        return None
+    low = s.lower()
+    now = time.monotonic() if now is None else now
+
+    m = _MODE.match(low)
+    if m:
+        mode = re.sub(r"[\s-]+", "-", m.group(1).lower())
+        if mode in ("dry-run", "background", "drive", "guide"):
+            return InstantAction("mode", value=mode, reply=f"Switched to {mode} mode.")
+
+    m = _SCROLL.match(low)
+    if m:
+        direction = m.group(1)
+        amount = int(m.group(2)) if m.group(2) else DEFAULT_SCROLL_AMOUNT
+        amount = max(1, min(MAX_SCROLL_AMOUNT, amount))
+        return InstantAction(
+            "scroll",
+            value=direction,
+            amount=amount,
+            reply=f"Scrolled {direction}.",
+        )
+
+    if low.startswith(("open ", "launch ", "start ")):
+        return _match_open(s)
+
+    for pattern, (chord, reply) in _TABS.items():
+        if pattern.match(low):
+            return InstantAction("press", value=chord, reply=reply)
+
+    if _REPEAT.match(low):
+        if not _scroll_memory["direction"]:
+            return None
+        if now - float(_scroll_memory["at"]) > REPEAT_WINDOW_S:
+            return None
+        factor = 0.5 if ("little" in low or "bit" in low) else 1.0
+        amount = max(1, int(round(float(_scroll_memory["amount"]) * factor)))
+        return InstantAction(
+            "scroll",
+            value=_scroll_memory["direction"],
+            amount=amount,
+            reply=f"Scrolled {_scroll_memory['direction']}.",
+        )
+    return None
+
+
+def _match_open(text: str) -> Optional[InstantAction]:
+    rest = re.sub(r"^(open|launch|start)\s+", "", text, flags=re.I).strip()
+    rest = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+    quoted = None
+    if len(rest) >= 2 and rest[0] == rest[-1] and rest[0] in "\"'":
+        quoted = rest[1:-1].strip()
+        rest = quoted
+    if not rest:
+        return None
+    if _URL.match(rest):
+        return InstantAction("open_url", value=rest, reply="Opening link.")
+    if _DOMAIN.match(rest):
+        url = rest if rest.lower().startswith("http") else "https://" + rest
+        return InstantAction("open_url", value=url, reply=f"Opening {rest}.")
+    name = re.sub(r"\s(app|application|folder)$", "", rest, flags=re.I).strip()
+    if (
+        not name
+        or len(name) > MAX_OPEN_CHARS
+        or len(name.split()) > MAX_OPEN_WORDS
+        or not _OPEN_NAME.match(name)
+        or _ARTICLE.match(name)
+        or _TASKY.search(name)
+        or name.lower() in {"tab", "window", "it", "this", "that", "up", "new tab"}
+    ):
+        return None
+    return InstantAction("open_app", value=name, reply=f"Opening {name}.")
+
+
+def looks_instant(text: str) -> bool:
+    return match(text) is not None
+
+
+def remember_scroll(direction: str, amount: int, now: Optional[float] = None) -> None:
+    _scroll_memory.update(
+        {
+            "at": time.monotonic() if now is None else now,
+            "direction": direction,
+            "amount": int(amount),
+        }
+    )
+
+
+async def execute_instant(text: str) -> tuple[bool, str]:
+    """Run an instant command now. Returns (handled, short reply)."""
+    action = match(text)
+    if action is None:
+        return False, ""
+    try:
+        if action.kind == "mode":
+            from safety_gate import set_mode
+
+            mode = set_mode(action.value)
+            return True, f"Switched to {mode} mode."
+        if action.kind == "scroll":
+            from Tools.scroll_content import scroll_content
+
+            result = await scroll_content(direction=action.value, amount=action.amount)
+            remember_scroll(action.value, action.amount)
+            return True, str(result)
+        if action.kind == "press":
+            from Tools.press_key import press_key
+
+            result = await press_key(action.value)
+            return True, str(result)
+        if action.kind == "open_app":
+            from Tools.open_app import open_app
+
+            result = await open_app(action.value)
+            return True, str(result)
+        if action.kind == "open_url":
+            webbrowser.open(action.value)
+            return True, f"Opened {action.value}"
+    except Exception as exc:
+        return True, f"Instant command failed: {exc}"
+    return False, ""
+
+
+if __name__ == "__main__":
+    now = 100.0
+    checks = {
+        "scroll down": ("scroll", "down", 3),
+        "scroll up 2": ("scroll", "up", 2),
+        "next tab": ("press", "ctrl+tab", 0),
+        "previous tab": ("press", "ctrl+shift+tab", 0),
+        "new tab": ("press", "ctrl+t", 0),
+        "close tab": ("press", "ctrl+w", 0),
+        "zoom in": ("press", "ctrl+=", 0),
+        "zoom out": ("press", "ctrl+-", 0),
+        "switch window": ("press", "alt+tab", 0),
+        "open chrome": ("open_app", "chrome", 0),
+        "open github.com": ("open_url", "https://github.com", 0),
+        "switch to background mode": ("mode", "background", 0),
+        "switch to drive mode": ("mode", "drive", 0),
+        "dry run mode": ("mode", "dry-run", 0),
+    }
+    for phrase, (kind, value, amount) in checks.items():
+        act = match(phrase, now=now)
+        assert act is not None and act.kind == kind, (phrase, act)
+        assert act.value == value, (phrase, act.value, value)
+        if amount:
+            assert act.amount == amount, (phrase, act.amount)
+    assert match("type a reply to Anna", now=now) is None
+    assert match("what is the weather", now=now) is None
+    reset_memory()
+    act = match("scroll down", now=now)
+    remember_scroll(act.value, act.amount, now=now)
+    again = match("again", now=now + 5)
+    assert again and again.kind == "scroll" and again.amount == 3
+    more = match("a little more", now=now + 6)
+    assert more and more.kind == "scroll" and more.amount == 2
+    assert match("again", now=now + 30) is None
+    reset_memory()
+    print("instant_router self-test OK")

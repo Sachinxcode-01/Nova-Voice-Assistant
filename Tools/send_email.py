@@ -41,6 +41,10 @@ async def send_email(to_email: str, subject: str, message: str, cc_email: Option
         str: Delivery confirmation or error
     """
     try:
+        from safety_gate import guard_action
+        blocked = await guard_action("send_email", f"Send email to {to_email}: {subject}")
+        if blocked:
+            return blocked
         print(f"📧 Sending email to: {to_email}")
         
         # System environment variables se directly le raha hai

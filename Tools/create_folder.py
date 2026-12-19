@@ -1,7 +1,7 @@
 """
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║        ADVANCED FILE SYSTEM + TRANSLATION TOOLKIT — LiveKit Edition         ║
-║  Smart Explorer Control • Multi-API Translation • Batch Ops • File Search   ║
+║        ADVANCED FILE SYSTEM + TRANSLATION TOOLKIT — LiveKit Edition          ║
+║  Smart Explorer Control • Multi-API Translation • Batch Ops • File Search    ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 """
 
@@ -736,6 +736,14 @@ async def delete_item(
             f"Call again with confirm=True to delete '{item_name}'.\n"
             f"⚠️ This action CANNOT be undone."
         )
+
+    try:
+        from safety_gate import guard_action
+        blocked = await guard_action("delete_item", f"Delete '{item_name}' in {base_path or 'the current folder'}")
+        if blocked:
+            return blocked
+    except ImportError:
+        pass
 
     if not base_path:
         base_path, _ = await _resolve_best_path()

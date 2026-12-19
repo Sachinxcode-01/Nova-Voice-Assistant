@@ -1,0 +1,512 @@
+"""Nova global safety gate.
+
+* Double ``Esc`` inside 1.0 s sets ``ABORT_EVENT``, releases held modifier
+  keys, runs abort callbacks (the agent stops LiveKit playback) and
+  publishes the state to the bridge/UI.
+* 4 modes: ``dry-run``, ``background`` (default), ``drive`` and ``guide``.
+  In ``drive`` mode a real mouse move or key press aborts the running task
+  and gives control back to the user.
+* High-risk tools call ``require_confirmation()`` (voice "yes"/"no" or
+  the UI Allow/Deny buttons) before they act.
+
+Shared state is written to ``%LOCALAPPDATA%/NovaVoiceAssistant/safety_state.json``
+and posted to the local bridge (``/agent/event``) so ``nova_ui`` and
+``app_gui.py`` can show the active mode, target window and indicators.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import re
+import sys
+import threading
+import time
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Iterator, Optional
+
+MODES = ("dry-run", "background", "drive", "guide")
+MODE_LABELS = {
+    "dry-run": "Dry-Run",
+    "background": "Background",
+    "drive": "Drive",
+    "guide": "Guide",
+}
+KILL_WINDOW_S = 1.0
+TAKEOVER_MOVE_PX = 8
+BRIDGE_URL = os.getenv("NOVA_BRIDGE_URL", "http://127.0.0.1:8787").rstrip("/")
+MODIFIER_KEYS = (
+    "ctrl",
+    "ctrlleft",
+    "ctrlright",
+    "alt",
+    "altleft",
+    "altright",
+    "shift",
+    "shiftleft",
+    "shiftright",
+    "win",
+    "winleft",
+    "winright",
+)
+
+_YES_RE = re.compile(
+    r"^\s*(?:yes|yeah|yep|yup|allow(?:\s+it)?|confirm(?:ed)?|approved?|go\s+ahead|"
+    r"do\s+it|ok(?:ay)?|sure|haan?|han|ha|kar\s+do|karo|theek\s+hai)\b",
+    re.I,
+)
+_NO_RE = re.compile(
+    r"^\s*(?:no|nope|deny|decline|cancel|stop|don'?t|do\s+not|nahi+n?|mat\s+karo|ruko)\b",
+    re.I,
+)
+
+
+def _state_path() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_STATE_HOME") or str(Path.home())
+    directory = Path(base) / "NovaVoiceAssistant"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        directory = Path(os.environ.get("TEMP", str(Path.home()))) / "NovaVoiceAssistant"
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+    return directory / "safety_state.json"
+
+
+STATE_PATH = _state_path()
+
+
+class SafetyGate:
+    """Thread-safe shared safety state for the whole Nova process."""
+
+    def __init__(self) -> None:
+        mode = os.getenv("NOVA_AGENT_MODE", "background").strip().lower()
+        self.mode: str = mode if mode in MODES else "background"
+        self.abort_event = threading.Event()
+        self.target: str = ""
+        self.pending_confirm: Optional[dict[str, Any]] = None
+        self._confirm_event = threading.Event()
+        self._confirm_approved = False
+        self._confirm_lock = threading.Lock()
+        self._last_esc = 0.0
+        self._internal_depth = 0
+        self._internal_lock = threading.Lock()
+        self._last_pointer: Optional[tuple[int, int]] = None
+        self._listeners: list[Any] = []
+        self._abort_callbacks: list[Callable[[], None]] = []
+        self._callback_lock = threading.Lock()
+        self._started = False
+        self._poll_thread: Optional[threading.Thread] = None
+        self._publish_lock = threading.Lock()
+
+    # ------------------------------------------------------------------
+    # Listeners
+    # ------------------------------------------------------------------
+    def start_listener(self) -> None:
+        """Start the global pynput keyboard and mouse listeners (daemon)."""
+        if self._started:
+            return
+        self._started = True
+        try:
+            from pynput import keyboard, mouse
+        except Exception:
+            # pynput not installed: use the Win32 polling fallback.
+            self._start_polling_fallback()
+            return
+        try:
+            kb = keyboard.Listener(
+                on_press=self._on_key_press, on_release=self._on_key_release
+            )
+            kb.daemon = True
+            kb.start()
+            ms = mouse.Listener(on_move=self._on_mouse_move)
+            ms.daemon = True
+            ms.start()
+            self._listeners = [kb, ms]
+            print(
+                f"[safety] listener ready | mode={self.mode} | double-Esc stops everything",
+                flush=True,
+            )
+        except Exception as exc:
+            print(f"[safety] listener failed: {exc}", flush=True)
+
+    def _start_polling_fallback(self) -> None:
+        """Use the shared Win32InputPoller instead of duplicating Win32 logic."""
+        if os.name != "nt":
+            print("[safety] pynput unavailable; kill-switch disabled", flush=True)
+            return
+
+        from win32_polling import Win32InputPoller
+
+        poller = Win32InputPoller(
+            kill_window_s=KILL_WINDOW_S,
+            takeover_move_px=TAKEOVER_MOVE_PX,
+            on_double_esc=lambda: self.trigger_abort("double Esc"),
+            on_takeover=lambda reason: self.trigger_abort(
+                "human takeover: " + reason
+            ),
+            takeover_enabled=lambda: self.mode == "drive"
+            and not self.abort_event.is_set(),
+            is_internal=self._is_internal,
+        )
+        self._poll_thread = threading.Thread(
+            target=poller.start, name="nova-win32-poll", daemon=True
+        )
+        self._poll_thread.start()
+        print(
+            "[safety] pynput missing; shared Win32 polling fallback active | double-Esc stops everything",
+            flush=True,
+        )
+
+    def stop_listener(self) -> None:
+        self._started = False
+        for listener in self._listeners:
+            try:
+                listener.stop()
+            except Exception:
+                pass
+        self._listeners = []
+        self._started = False
+
+    def _on_key_press(self, key) -> None:
+        from pynput.keyboard import Key
+
+        if key == Key.esc:
+            now = time.monotonic()
+            if now - self._last_esc <= KILL_WINDOW_S:
+                self._last_esc = 0.0
+                self.trigger_abort("double Esc")
+            else:
+                self._last_esc = now
+            return
+        self._last_esc = 0.0
+        if self._is_internal():
+            return
+        if self.mode == "drive" and not self.abort_event.is_set():
+            self.trigger_abort("human takeover: key pressed in drive mode")
+
+    def _on_key_release(self, _key) -> None:
+        return None
+
+    def _on_mouse_move(self, x: int, y: int) -> None:
+        last = self._last_pointer
+        self._last_pointer = (x, y)
+        if self._is_internal():
+            return
+        if last is None or self.mode != "drive" or self.abort_event.is_set():
+            return
+        if abs(x - last[0]) + abs(y - last[1]) >= TAKEOVER_MOVE_PX:
+            self.trigger_abort("human takeover: mouse moved in drive mode")
+
+    def _is_internal(self) -> bool:
+        with self._internal_lock:
+            return self._internal_depth > 0
+
+    @contextlib.contextmanager
+    def internal_action(self) -> Iterator[None]:
+        """Mark Nova's own input events so takeover detection ignores them."""
+        with self._internal_lock:
+            self._internal_depth += 1
+        try:
+            yield
+        finally:
+            with self._internal_lock:
+                self._internal_depth = max(0, self._internal_depth - 1)
+
+    # ------------------------------------------------------------------
+    # State
+    # ------------------------------------------------------------------
+    @property
+    def is_aborted(self) -> bool:
+        return self.abort_event.is_set()
+
+    def add_abort_callback(self, callback: Callable[[], None]) -> None:
+        with self._callback_lock:
+            if callback not in self._abort_callbacks:
+                self._abort_callbacks.append(callback)
+
+    def arm_task(self) -> None:
+        """Clear an old abort before a new user command starts."""
+        self.abort_event.clear()
+        with self._confirm_lock:
+            self.pending_confirm = None
+            self._confirm_event.clear()
+            self._confirm_approved = False
+        self.publish_state()
+
+    def reset_abort(self) -> None:
+        if self.abort_event.is_set():
+            self.abort_event.clear()
+            self.publish_state()
+
+    def set_mode(self, mode: str) -> str:
+        clean = (mode or "").strip().lower()
+        if clean not in MODES:
+            return self.mode
+        if clean != self.mode:
+            self.mode = clean
+            print(f"🎛️ [MODE] {MODE_LABELS.get(clean, clean)}", flush=True)
+            self.publish_state()
+        return self.mode
+
+    def get_mode(self) -> str:
+        return self.mode
+
+    def set_target(self, title: str) -> None:
+        clean = " ".join((title or "").split())[:120]
+        if clean != self.target:
+            self.target = clean
+            self.publish_state()
+
+    def state_dict(self) -> dict[str, Any]:
+        with self._confirm_lock:
+            pending = dict(self.pending_confirm) if self.pending_confirm else None
+        return {
+            "mode": self.mode,
+            "mode_label": MODE_LABELS.get(self.mode, self.mode),
+            "aborted": self.abort_event.is_set(),
+            "target": self.target,
+            "pending": pending,
+            "ts": time.time(),
+        }
+
+    def publish_state(self) -> None:
+        """Write state to disk and post it to the bridge (best effort)."""
+        state = self.state_dict()
+        try:
+            STATE_PATH.write_text(json.dumps(state), encoding="utf-8")
+        except OSError:
+            pass
+        threading.Thread(
+            target=self._post_bridge,
+            args=({"type": "safety_state", "state": state},),
+            daemon=True,
+        ).start()
+
+    def _post_bridge(self, payload: dict[str, Any], timeout: float = 0.6) -> Optional[dict]:
+        try:
+            data = json.dumps(payload).encode("utf-8")
+            req = urllib.request.Request(
+                f"{BRIDGE_URL}/agent/event",
+                data=data,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return {}
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------------
+    # Abort
+    # ------------------------------------------------------------------
+    def trigger_abort(self, reason: str = "abort") -> None:
+        self.abort_event.set()
+        self.release_modifiers()
+        with self._confirm_lock:
+            self.pending_confirm = None
+            self._confirm_event.set()
+            self._confirm_approved = False
+        print(f"\n⛔ [ABORT] {reason}: all actions stopped.", flush=True)
+        with self._callback_lock:
+            callbacks = list(self._abort_callbacks)
+        for callback in callbacks:
+            try:
+                callback()
+            except Exception:
+                pass
+        self.publish_state()
+
+    def release_modifiers(self) -> None:
+        """Release ctrl / alt / shift / win so no key stays stuck down."""
+        try:
+            import pyautogui
+        except Exception:
+            return
+        for key in MODIFIER_KEYS:
+            try:
+                pyautogui.keyUp(key)
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
+    # Confirmation gate
+    # ------------------------------------------------------------------
+    def handle_voice_reply(self, transcript: str) -> bool:
+        """Use a spoken yes/no to answer the pending confirmation."""
+        with self._confirm_lock:
+            if not self.pending_confirm:
+                return False
+            text = (transcript or "").strip()
+            if _YES_RE.match(text):
+                self._confirm_approved = True
+                self._confirm_event.set()
+            elif _NO_RE.match(text):
+                self._confirm_approved = False
+                self._confirm_event.set()
+            else:
+                return False
+        return True
+
+    async def require_confirmation(
+        self,
+        tool_name: str,
+        summary: str,
+        timeout: Optional[float] = None,
+    ) -> bool:
+        """Ask the user (voice or UI) before a high-risk tool runs."""
+        mode = self.mode
+        if mode == "dry-run":
+            print(f"🧪 [DRY-RUN] {tool_name} blocked: {summary}", flush=True)
+            return False
+        if mode == "guide":
+            print(f"🧭 [GUIDE] {tool_name} blocked: {summary}", flush=True)
+            return False
+        if os.getenv("NOVA_SAFETY_AUTO_APPROVE", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        ):
+            return True
+        try:
+            wait_s = float(
+                timeout
+                if timeout is not None
+                else os.getenv("NOVA_CONFIRM_TIMEOUT", "25") or "25"
+            )
+        except ValueError:
+            wait_s = 25.0
+
+        cid = uuid.uuid4().hex[:12]
+        with self._confirm_lock:
+            self._confirm_event.clear()
+            self._confirm_approved = False
+            self.pending_confirm = {
+                "id": cid,
+                "tool": tool_name,
+                "summary": summary[:300],
+            }
+        print(
+            f"⚠️ [CONFIRM] {tool_name}: {summary}\n"
+            "   Say yes/no, or press Allow / Deny in Nova UI (25s).",
+            flush=True,
+        )
+        self.publish_state()
+        threading.Thread(
+            target=self._post_bridge,
+            args=(
+                {
+                    "type": "confirm_request",
+                    "id": cid,
+                    "tool": tool_name,
+                    "summary": summary[:300],
+                    "mode": mode,
+                },
+            ),
+            daemon=True,
+        ).start()
+
+        approved = False
+        deadline = time.monotonic() + max(1.0, wait_s)
+        while time.monotonic() < deadline:
+            if self._confirm_event.wait(0.2):
+                with self._confirm_lock:
+                    approved = bool(self._confirm_approved)
+                break
+            if self.abort_event.is_set():
+                approved = False
+                break
+            decision = await asyncio.to_thread(self._poll_decision, cid)
+            if decision is not None:
+                approved = bool(decision)
+                break
+        with self._confirm_lock:
+            self.pending_confirm = None
+            self._confirm_event.clear()
+        print(
+            f"[safety] {tool_name} {'approved' if approved else 'declined or timed out'}: {summary[:120]}",
+            flush=True,
+        )
+        self.publish_state()
+        return approved
+
+    def _poll_decision(self, cid: str) -> Optional[bool]:
+        try:
+            req = urllib.request.Request(
+                f"{BRIDGE_URL}/safety/decision?id={cid}", method="GET"
+            )
+            with urllib.request.urlopen(req, timeout=0.6) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+            if isinstance(data, dict) and "approved" in data:
+                return bool(data["approved"])
+        except Exception:
+            pass
+        return None
+
+
+# Global shared instance and module-level helpers.
+safety_gate = SafetyGate()
+ABORT_EVENT = safety_gate.abort_event
+
+
+def get_mode() -> str:
+    return safety_gate.get_mode()
+
+
+def set_mode(mode: str) -> str:
+    return safety_gate.set_mode(mode)
+
+
+def is_aborted() -> bool:
+    return safety_gate.is_aborted
+
+
+def arm_task() -> None:
+    safety_gate.arm_task()
+
+
+def handle_voice_reply(transcript: str) -> bool:
+    return safety_gate.handle_voice_reply(transcript)
+
+
+async def require_confirmation(
+    tool_name: str, summary: str, timeout: Optional[float] = None
+) -> bool:
+    return await safety_gate.require_confirmation(tool_name, summary, timeout)
+
+
+async def guard_action(tool_name: str, summary: str) -> Optional[str]:
+    """Return None when the action may run, or a short message when blocked."""
+    if await require_confirmation(tool_name, summary):
+        return None
+    mode = get_mode()
+    if mode in ("dry-run", "guide"):
+        return f"⚠️ {tool_name} blocked in {mode} mode: {summary}"
+    return (
+        f"⚠️ {tool_name} needs your confirmation. Say \"yes\" or press Allow in Nova UI "
+        f"to continue. Cancelled for now: {summary}"
+    )
+
+
+if __name__ == "__main__":
+    # Self-test: no listeners, no bridge needed.
+    gate = SafetyGate()
+    gate.mode = "background"
+    assert gate.get_mode() == "background"
+    assert gate.set_mode("drive") == "drive"
+    assert gate.abort_event is not None
+    gate.handle_voice_reply("yes") is False
+    assert gate.state_dict()["mode_label"] == "Drive"
+    gate.mode = "background"
+    assert "mode" in gate.state_dict()
+    print("safety_gate self-test OK:", gate.state_dict()["mode_label"])

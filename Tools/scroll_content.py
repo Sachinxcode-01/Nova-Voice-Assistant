@@ -7,6 +7,20 @@ from dataclasses import dataclass
 from enum import Enum
 from livekit.agents import function_tool  # ✅ Correct import
 
+try:
+    from safety_gate import safety_gate, is_aborted
+except Exception:
+    import contextlib
+
+    class _NullSafety:
+        def internal_action(self):
+            return contextlib.nullcontext()
+
+    safety_gate = _NullSafety()
+
+    def is_aborted():
+        return False
+
 class ScrollDirection(Enum):
     UP = "up"
     DOWN = "down"
@@ -54,12 +68,13 @@ class ScrollController:
     async def _move_to_center(self, screen: ScreenDimensions):
         """Move mouse to screen center for optimal scrolling"""
         try:
-            await asyncio.to_thread(
-                pyautogui.moveTo, 
-                screen.width // 2, 
-                screen.height // 2, 
-                duration=self.animation_duration
-            )
+            with safety_gate.internal_action():
+                await asyncio.to_thread(
+                    pyautogui.moveTo,
+                    screen.width // 2,
+                    screen.height // 2,
+                    duration=self.animation_duration
+                )
             self.logger.debug("Mouse moved to screen center")
         except Exception as e:
             raise ScrollControllerError(f"Failed to move mouse to center: {str(e)}")
@@ -82,7 +97,8 @@ class ScrollController:
     async def _perform_scroll(self, scroll_amount: int):
         """Perform the actual scroll operation"""
         try:
-            await asyncio.to_thread(pyautogui.scroll, scroll_amount)
+            with safety_gate.internal_action():
+                await asyncio.to_thread(pyautogui.scroll, scroll_amount)
             self.logger.debug(f"Scrolled by {scroll_amount} units")
         except Exception as e:
             raise ScrollControllerError(f"Scroll execution failed: {str(e)}")
@@ -116,6 +132,8 @@ class ScrollController:
             raise ScrollControllerError("Scroll amount must be positive")
         
         try:
+            if is_aborted():
+                return "⛔ Stopped (abort active)."
             # Get screen dimensions and move to center
             screen = await self._get_screen_dimensions()
             await self._move_to_center(screen)

@@ -24,19 +24,36 @@ async def open_app(app_name: str) -> str:
     import asyncio
 
     try:
+        from safety_gate import safety_gate, is_aborted
+    except Exception:
+        import contextlib
+
+        class _NullSafety:
+            def internal_action(self):
+                return contextlib.nullcontext()
+
+        safety_gate = _NullSafety()
+
+        def is_aborted():
+            return False
+
+    try:
+        if is_aborted():
+            return "⛔ Stopped (abort active)."
         print(f"🚀 ऐप खोलने का प्रयास: {app_name}")
         original_pos = await asyncio.to_thread(pyautogui.position)
 
-        # Step 1: Press Win key to open start menu
-        await asyncio.to_thread(pyautogui.press, 'win')
-        await asyncio.sleep(1)
+        with safety_gate.internal_action():
+            # Step 1: Press Win key to open start menu
+            await asyncio.to_thread(pyautogui.press, 'win')
+            await asyncio.sleep(1)
 
-        # Step 2: Type app name
-        await asyncio.to_thread(pyautogui.typewrite, app_name, interval=0.1)
-        await asyncio.sleep(1)
+            # Step 2: Type app name
+            await asyncio.to_thread(pyautogui.typewrite, app_name, interval=0.1)
+            await asyncio.sleep(1)
 
-        # Step 3: Press Enter to open the app
-        await asyncio.to_thread(pyautogui.press, 'enter')
+            # Step 3: Press Enter to open the app
+            await asyncio.to_thread(pyautogui.press, 'enter')
 
         return f"✅ '{app_name}' खोल दिया गया है।"
 

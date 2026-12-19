@@ -2,6 +2,20 @@
 from livekit.agents import function_tool
 from livekit.agents import function_tool
 
+try:
+    from safety_gate import safety_gate, is_aborted
+except Exception:
+    import contextlib
+
+    class _NullSafety:
+        def internal_action(self):
+            return contextlib.nullcontext()
+
+    safety_gate = _NullSafety()
+
+    def is_aborted():
+        return False
+
 @function_tool()
 async def press_key(command: str) -> str:
     """
@@ -48,12 +62,15 @@ async def press_key(command: str) -> str:
 
         keys = [key_map.get(k.strip(), k.strip()) for k in keys]
 
-        if len(keys) > 1:
-            for _ in range(repeat):
-                await asyncio.to_thread(pyautogui.hotkey, *keys)
-        else:
-            for _ in range(repeat):
-                await asyncio.to_thread(pyautogui.press, keys[0])
+        if is_aborted():
+            return "⛔ Stopped (abort active)."
+        with safety_gate.internal_action():
+            if len(keys) > 1:
+                for _ in range(repeat):
+                    await asyncio.to_thread(pyautogui.hotkey, *keys)
+            else:
+                for _ in range(repeat):
+                    await asyncio.to_thread(pyautogui.press, keys[0])
 
         return f"✅ Executed key command: {' + '.join(keys)} x{repeat}"
 
