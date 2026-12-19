@@ -111,8 +111,7 @@ class TTSEngine:
     def _run(self) -> None:
         engine = None
         try:
-            import pyttsx3
-
+            import pyttsx3  # type: ignore[reportMissingModuleSource]
             engine = pyttsx3.init()
             engine.setProperty("rate", 195)
             self._backend = "pyttsx3"
@@ -317,11 +316,11 @@ class VoiceController:
         with self._whisper_lock:
             if self._whisper is not None:
                 return self._whisper
-            from faster_whisper import WhisperModel
+            from faster_whisper import WhisperModel  # type: ignore[reportMissingModuleSource]
 
             device, compute_type = "cpu", "int8"
             try:
-                import ctranslate2
+                import ctranslate2  # type: ignore[reportMissingModuleSource]
 
                 if ctranslate2.get_cuda_device_count() > 0:
                     device, compute_type = "cuda", "float16"
