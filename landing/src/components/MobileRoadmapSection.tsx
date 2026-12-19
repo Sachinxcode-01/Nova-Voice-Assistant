@@ -128,7 +128,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
           </div>
 
           <div className="mobile-concept-card__foot">
-            <span>Windows v2.0.0 is available now</span>
+            <span>Windows v2.1 is available now</span>
             <span>Mobile dates not yet set</span>
           </div>
         </div>

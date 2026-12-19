@@ -3,7 +3,7 @@
 
 [Setup]
 AppName=Nova Voice Assistant
-AppVersion=2.0.0
+AppVersion=2.1
 AppPublisher=Sachinxcode
 AppPublisherURL=https://github.com/Sachinxcode-01/Nova-Voice-Assistant
 DefaultDirName={autopf}\Nova Voice Assistant

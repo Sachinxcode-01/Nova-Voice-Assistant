@@ -48,7 +48,7 @@ export function Footer({
             <div className="footer-quick-actions">
               <span className="cta cta--sm">
                 <a href={DIRECT_INSTALLER_URL} download={INSTALLER_FILENAME}>
-                  Download Setup v2.0.0
+                  Download Setup v2.1
                 </a>
               </span>
               <GitHubStarButton source="footer" />
@@ -179,7 +179,7 @@ export function Footer({
 
         <div className="footer-bar">
           <span>
-            Built by Sachin (Sachinxcode-01) · MIT Licensed · Nova Voice Assistant v2.0.0
+            Built by Sachin (Sachinxcode-01) · MIT Licensed · Nova Voice Assistant v2.1
           </span>
           <div className="footer-bar-actions">
             <button type="button" className="footer-link-btn" onClick={onOpenCookies}>

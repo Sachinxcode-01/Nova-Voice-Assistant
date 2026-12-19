@@ -179,7 +179,7 @@ export function InstallerDownloadCard({
                 ? 'DIRECT DOWNLOAD READY'
                 : phaseState === 'downloading'
                   ? 'STREAMING INSTALLER'
-                  : 'DIRECT INSTALLER · V2.0.0'}
+                  : 'DIRECT INSTALLER · V2.1'}
             </span>
           </div>
           <h3 className="installer-card__name">{INSTALLER_FILENAME}</h3>

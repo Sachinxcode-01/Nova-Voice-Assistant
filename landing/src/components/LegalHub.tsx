@@ -417,7 +417,7 @@ export function LegalHub({
 
             <footer className="legal-reader__footer">
               <span>Controller contact: {LEGAL_CONTACT_EMAIL}</span>
-              <span>Nova Voice Assistant v2.0.0</span>
+              <span>Nova Voice Assistant v2.1</span>
             </footer>
           </article>
         </div>

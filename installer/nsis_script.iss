@@ -4,7 +4,7 @@
 [Setup]
 ; Basic info
 AppName=Nova Voice Assistant
-AppVersion=2.0
+AppVersion=2.1
 ; AppPublisher=Sachinxcode
 ; AppPublisherURL=https://github.com/Sachinxcode-01/Nova-Voice-Assistant
 ; DefaultAppDirectory={reg:HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\DisplayName}
@@ -55,7 +55,7 @@ Source: "Extracted\dist\NovaVoiceAssistant.exe"; DestDir: "{common program menu}
 ; Add uninstall entry
 Root: "HKLM"; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\Nova Voice Assistant"; ValueType: string; ValueName: "DisplayIcon"; Data: "{app}\NovaVoiceAssistant.exe"
 ValueName: "DisplayName"; Data: "Nova Voice Assistant"
-ValueName: "DisplayVersion"; Data: "2.0"
+ValueName: "DisplayVersion"; Data: "2.1"
 ValueName: "UninstallString"; Data: '"{uninstallexe}" / uninstall'
 
 [Run]

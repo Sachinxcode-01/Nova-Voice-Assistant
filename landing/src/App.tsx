@@ -481,7 +481,7 @@ export function App() {
                     aria-busy={downloadBusy}
                     onClick={() => handleDownloadIntent('hero')}
                   >
-                    {downloadBusy ? 'Starting Setup...' : 'Download Nova v2.0.0'}
+                    {downloadBusy ? 'Starting Setup...' : 'Download Nova v2.1'}
                   </a>
                 </div>
               </div>
@@ -740,7 +740,7 @@ export function App() {
                   <AnimatedHeading
                     as="h2"
                     id="install-heading"
-                    text="Install Nova Voice Assistant v2.0.0 on Windows."
+                    text="Install Nova Voice Assistant v2.1 on Windows."
                   />
                   <p className="lead" style={{ color: 'var(--color-ink-2)' }}>
                     Run the setup wizard, store your GOOGLE_API_KEY in the DPAPI vault, and launch hands-free automation immediately.
@@ -773,7 +773,7 @@ export function App() {
                         aria-busy={downloadBusy}
                         onClick={() => handleDownloadIntent('install-band')}
                       >
-                        {downloadBusy ? 'Downloading v2.0.0...' : `Download ${INSTALLER_FILENAME}`}
+                        {downloadBusy ? 'Downloading v2.1...' : `Download ${INSTALLER_FILENAME}`}
                       </a>
                     </span>
                     <GitHubStarButton source="install-band" />
@@ -836,7 +836,7 @@ export function App() {
       {showStickyMobileCta && (
         <div className="mobile-sticky-cta" role="region" aria-label="Sticky download action">
           <div className="mobile-sticky-cta__meta">
-            <span className="mobile-sticky-cta__title">Nova v2.0.0</span>
+            <span className="mobile-sticky-cta__title">Nova v2.1</span>
             <span className="mobile-sticky-cta__sub">{INSTALLER_SIZE_LABEL} · Win x64</span>
           </div>
           <a
