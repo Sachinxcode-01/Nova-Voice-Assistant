@@ -32,9 +32,14 @@ _POLITE = re.compile(
     r"^(?:please\s+|hey\s+nova[,\s]+|nova[,\s]+|can\s+you\s+|could\s+you\s+)+", re.I
 )
 _SCROLL = re.compile(
-    r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?)?$",
+    r"^scroll\s+(up|down|left|right)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?)?$",
     re.I,
 )
+_PAGE = re.compile(
+    r"^(?:(?:scroll|go|move)\s+(up|down)\s+(?:a\s+|one\s+|1\s+)?(?:full\s+|whole\s+)?page|page\s+(up|down))$",
+    re.I,
+)
+_CLICK = re.compile(r"^(?:(double|right)[\s-]+)?click$", re.I)
 _REPEAT = re.compile(
     r"^(?:again|once\s+more|one\s+more\s+time|keep\s+scrolling|scroll\s+more|more|"
     r"repeat|(?:a\s+)?(?:little|tiny|bit)(?:\s+bit)?\s+more)$",
@@ -119,6 +124,25 @@ def match(text: str, now: Optional[float] = None) -> Optional[InstantAction]:
             reply=f"Scrolled {direction}.",
         )
 
+    m = _PAGE.match(low)
+    if m:
+        direction = (m.group(1) or m.group(2) or "down").lower()
+        return InstantAction(
+            "press",
+            value="pagedown" if direction == "down" else "pageup",
+            reply=f"Page {direction}.",
+        )
+
+    m = _CLICK.match(low)
+    if m:
+        mod = (m.group(1) or "left").lower()
+        return InstantAction(
+            "click",
+            value=mod,
+            amount=2 if mod == "double" else 1,
+            reply=f"{mod.title()} clicked.",
+        )
+
     if low.startswith(("open ", "launch ", "start ")):
         return _match_open(s)
 
@@ -201,6 +225,22 @@ async def execute_instant(text: str) -> tuple[bool, str]:
             result = await scroll_content(direction=action.value, amount=action.amount)
             remember_scroll(action.value, action.amount)
             return True, str(result)
+        if action.kind == "click":
+            from safety_gate import get_mode, is_aborted, safety_gate
+            from win32_input import win32_input
+
+            mode = get_mode()
+            if mode == "dry-run":
+                return True, f"Dry-run: would {action.value}-click at cursor."
+            if mode == "guide":
+                return True, "Guide mode: never clicks."
+            if is_aborted():
+                return True, "Stopped (abort active)."
+            btn = "right" if action.value == "right" else "left"
+            count = 2 if action.value == "double" else 1
+            with safety_gate.internal_action():
+                win32_input.click(button=btn, count=count)
+            return True, action.reply
         if action.kind == "press":
             from Tools.press_key import press_key
 

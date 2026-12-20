@@ -1,4 +1,5 @@
 import asyncio
+import unicodedata
 import pyautogui
 import logging
 from typing import Any, Dict, Literal, Optional, Tuple
@@ -25,6 +26,12 @@ except Exception:  # pragma: no cover - standalone fallback
             return contextlib.nullcontext()
 
     safety_gate = _NullSafety()
+
+try:
+    from win32_input import map_shot_to_screen, win32_input
+except Exception:  # pragma: no cover - standalone fallback
+    map_shot_to_screen = None
+    win32_input = None
 
 
 class DesktopAction(Enum):
@@ -83,28 +90,35 @@ class DesktopController:
         return wrapper
 
     async def _get_current_mouse_position(self) -> MousePosition:
-        """Get current mouse position with caching"""
-        cache_key = "mouse_position"
-        if cache_key in self._performance_cache:
-            return self._performance_cache[cache_key]
-
+        """Get current live mouse position (never cached)."""
         try:
+            if win32_input is not None:
+                x, y = await asyncio.to_thread(win32_input.get_cursor_pos)
+                return MousePosition(x=x, y=y)
             x, y = await self._async_executor(pyautogui.position)()
-            position = MousePosition(x=x, y=y)
-            self._performance_cache[cache_key] = position
-            return position
+            return MousePosition(x=x, y=y)
         except Exception as e:
             raise DesktopControlError(f"Failed to get mouse position: {str(e)}")
 
     async def _restore_mouse_position(self, original_pos: MousePosition):
         """Restore mouse position with smooth animation"""
         try:
-            await self._async_executor(
-                pyautogui.moveTo,
-                original_pos.x,
-                original_pos.y,
-                duration=self.animation_duration
-            )()
+            with safety_gate.internal_action():
+                if win32_input is not None:
+                    await asyncio.to_thread(
+                        win32_input.move_mouse,
+                        original_pos.x,
+                        original_pos.y,
+                        smooth=True,
+                        duration=self.animation_duration,
+                    )
+                else:
+                    await self._async_executor(
+                        pyautogui.moveTo,
+                        original_pos.x,
+                        original_pos.y,
+                        duration=self.animation_duration,
+                    )()
             self.logger.debug("Mouse position restored successfully")
         except Exception as e:
             self.logger.warning(f"Failed to restore mouse position: {str(e)}")
@@ -253,13 +267,53 @@ async def desktop_control(action: Literal["show"]) -> str:
 # Windows UI Automation (#N element indexing) using pywinauto
 # ============================================================================
 
-INTERACTIVE_TYPES = {"Button", "Edit", "MenuItem", "TabItem", "Hyperlink"}
-MAX_UIA_ELEMENTS = 80
+INTERACTIVE_TYPES = {
+    "Button",
+    "Edit",
+    "MenuItem",
+    "TabItem",
+    "Hyperlink",
+    "ComboBox",
+    "CheckBox",
+    "RadioButton",
+    "ListItem",
+    "MenuButton",
+    "Slider",
+}
+MAX_UIA_ELEMENTS = 100
 MAX_UIA_DEPTH = 6
 
-# Cache of the latest scanned foreground window: {index: {wrapper, name, type}}
+# Cache of the latest scanned foreground window: {index: {control, name, type, rect, cx, cy, enabled, value}}
 _last_uia_elements: Dict[int, Dict[str, Any]] = {}
 _last_uia_title: str = ""
+
+
+def _clean_uia_text(raw: Any, max_len: int = 120) -> str:
+    """Drop invisible format chars (e.g. zero-width spaces) and collapse spaces."""
+    s = str(raw or "")
+    if not s.isprintable():
+        s = "".join(
+            ch if ch.isprintable() else ("" if unicodedata.category(ch) == "Cf" else " ")
+            for ch in s
+        )
+    return " ".join(s.split())[:max_len]
+
+
+def _resolve_xy(x: float, y: float, coordinate_space: str = "screen") -> Tuple[int, int]:
+    """Convert 'screen' pixels or 'norm1000' (0..1000 grid) into physical screen pixels."""
+    space = (coordinate_space or "screen").strip().lower()
+    if space == "norm1000":
+        if win32_input is not None:
+            left, top, width, height = win32_input.virtual_screen_rect()
+            if map_shot_to_screen is not None:
+                return map_shot_to_screen(x, y, 1000, 1000, left, top, width, height)
+            return (
+                int(round(left + x * width / 1000.0)),
+                int(round(top + y * height / 1000.0)),
+            )
+        sw, sh = pyautogui.size()
+        return int(round(x * sw / 1000.0)), int(round(y * sh / 1000.0))
+    return int(round(x)), int(round(y))
 
 
 def foreground_window_title() -> str:
@@ -321,10 +375,30 @@ def _uia_control_type(wrapper: Any) -> str:
 
 def _uia_name(wrapper: Any) -> str:
     try:
-        name = wrapper.window_text()
-        return " ".join(str(name or "").split())
+        return _clean_uia_text(wrapper.window_text())
     except Exception:
         return ""
+
+
+def _uia_rect(wrapper: Any) -> Optional[Tuple[int, int, int, int]]:
+    try:
+        r = wrapper.rectangle()
+        w, h = int(r.right - r.left), int(r.bottom - r.top)
+        if w <= 0 or h <= 0:
+            return None
+        return (int(r.left), int(r.top), w, h)
+    except Exception:
+        return None
+
+
+def _uia_value(wrapper: Any) -> str:
+    try:
+        iface = getattr(wrapper, "iface_value", None)
+        if iface is not None:
+            return _clean_uia_text(iface.CurrentValue, max_len=60)
+    except Exception:
+        pass
+    return ""
 
 
 def _walk_uia(
@@ -343,12 +417,26 @@ def _walk_uia(
         ctype = _uia_control_type(wrapper)
         if ctype in INTERACTIVE_TYPES:
             name = _uia_name(wrapper)
-            if name or ctype == "Edit":
+            rect = _uia_rect(wrapper)
+            if rect is not None and (name or ctype in ("Edit", "ComboBox", "Slider")):
+                lx, ly, rw, rh = rect
+                enabled = True
+                try:
+                    ef = getattr(wrapper, "is_enabled", None)
+                    if callable(ef) and ef() is False:
+                        enabled = False
+                except Exception:
+                    pass
                 out.append(
                     {
                         "control": wrapper,
                         "name": name or "(unnamed)",
                         "type": ctype,
+                        "rect": rect,
+                        "cx": lx + rw // 2,
+                        "cy": ly + rh // 2,
+                        "enabled": enabled,
+                        "value": _uia_value(wrapper) if ctype in ("Edit", "ComboBox") else "",
                         "password": False,
                     }
                 )
@@ -411,7 +499,15 @@ def scan_active_window_elements(
         for idx, item in enumerate(found[:max_elements], start=1):
             elements[idx] = item
             role = str(item["type"]).lower()
-            rows.append(f'#{idx} {role} "{str(item["name"])[:80]}"')
+            line = f'#{idx} {role} "{str(item["name"])[:80]}"'
+            val = item.get("value") or ""
+            if val and val != item.get("name"):
+                line += f' = "{val[:40]}"'
+            if not item.get("enabled", True):
+                line += " (disabled)"
+            if "cx" in item and "cy" in item:
+                line += f" @{item['cx']},{item['cy']}"
+            rows.append(line)
         _last_uia_elements = elements
         if not rows:
             return elements, f'Active Window: "{_last_uia_title}"' if _last_uia_title else ""
@@ -422,8 +518,30 @@ def scan_active_window_elements(
         return {}, ""
 
 
+def _is_stale_element(item: Dict[str, Any]) -> bool:
+    """Detect when a cached UIA control changed role, name, or position."""
+    ctrl = item.get("control")
+    if ctrl is None:
+        return True
+    try:
+        cur_type = _uia_control_type(ctrl)
+        cur_name = _uia_name(ctrl) or "(unnamed)"
+        if cur_type and cur_type != item.get("type"):
+            return True
+        if cur_name != item.get("name"):
+            return True
+        old_rect = item.get("rect")
+        cur_rect = _uia_rect(ctrl)
+        if old_rect and cur_rect:
+            if any(abs(a - b) > 12 for a, b in zip(old_rect, cur_rect)):
+                return True
+    except Exception:
+        return True
+    return False
+
+
 def _get_element(index: int) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Look up #index; scan the foreground window again when the cache is empty."""
+    """Look up #index; re-scan if empty, missing, or stale (freefall-style)."""
     if not _last_uia_elements:
         scan_active_window_elements()
     item = _last_uia_elements.get(int(index))
@@ -431,9 +549,13 @@ def _get_element(index: int) -> Tuple[Optional[Dict[str, Any]], str]:
         scan_active_window_elements()
         item = _last_uia_elements.get(int(index))
     if not item:
-        return None, f"❌ Element #{index} not found. Scanned window: {_last_uia_title or 'unknown'}"
+        return None, f"Element #{index} not found. Scanned window: {_last_uia_title or 'unknown'}"
+    if _is_stale_element(item):
+        return None, f"Stale target: element #{index} changed since scan. Call inspect_active_window() first."
     if _uia_is_password(item.get("control")):
-        return None, f"⛔ Element #{index} is a password field and cannot be used."
+        return None, f"Element #{index} is a password field and cannot be used."
+    if not item.get("enabled", True):
+        return None, f"Element #{index} is disabled."
     return item, ""
 
 
@@ -442,8 +564,11 @@ def _click_control_visually(wrapper: Any) -> None:
     cx = int((rect.left + rect.right) / 2)
     cy = int((rect.top + rect.bottom) / 2)
     with safety_gate.internal_action():
-        pyautogui.moveTo(cx, cy, duration=0.05)
-        pyautogui.click(cx, cy)
+        if win32_input is not None:
+            win32_input.click(cx, cy, smooth=True, duration=0.06)
+        else:
+            pyautogui.moveTo(cx, cy, duration=0.05)
+            pyautogui.click(cx, cy)
 
 
 @function_tool()
@@ -523,8 +648,12 @@ async def type_element(index: int, text: str) -> str:
     def _do_drive() -> None:
         _click_control_visually(ctrl)
         with safety_gate.internal_action():
-            pyautogui.hotkey("ctrl", "a")
-            pyautogui.write(text, interval=0.01)
+            if win32_input is not None:
+                win32_input.press_combo(["ctrl", "a"])
+                win32_input.type_text(text, abort_check=is_aborted)
+            else:
+                pyautogui.hotkey("ctrl", "a")
+                pyautogui.write(text, interval=0.01)
 
     try:
         if mode == "drive":
@@ -538,3 +667,187 @@ async def type_element(index: int, text: str) -> str:
             return f"✅ Typed into {label} (visual fallback)."
     except Exception as exc:
         return f"❌ Could not type into {label}: {exc}"
+
+
+# ============================================================================
+# Direct Freefall-style mouse, cursor, keyboard & window inspection tools
+# ============================================================================
+
+
+@function_tool()
+async def click_at(
+    x: float,
+    y: float,
+    button: Literal["left", "right", "middle"] = "left",
+    double_click: bool = False,
+    count: int = 1,
+    coordinate_space: Literal["screen", "norm1000"] = "screen",
+) -> str:
+    """
+    Click at exact coordinates (physical screen pixels or 0-1000 normalized grid).
+    In background mode tries PostMessageW without moving the cursor first.
+    """
+    mode = get_mode()
+    px, py = _resolve_xy(x, y, coordinate_space)
+    clicks = 2 if double_click else max(1, min(3, int(count)))
+    if mode == "dry-run":
+        return f"Dry-run: would {button}-click x{clicks} at ({px},{py})."
+    if mode == "guide":
+        return f"Guide mode: target is at ({px},{py}), never clicks."
+    if is_aborted():
+        return "Stopped (abort active)."
+
+    try:
+        if mode == "background" and win32_input is not None:
+            posted = await asyncio.to_thread(
+                win32_input.post_click_background, px, py, button=button, count=clicks
+            )
+            if posted:
+                return f"Background-clicked ({button} x{clicks}) at ({px},{py}) without moving cursor."
+        with safety_gate.internal_action():
+            if win32_input is not None:
+                await asyncio.to_thread(
+                    win32_input.click, px, py, button=button, count=clicks, smooth=True, duration=0.08
+                )
+            else:
+                pyautogui.moveTo(px, py, duration=0.08)
+                pyautogui.click(px, py, button=button, clicks=clicks)
+        return f"Clicked ({button} x{clicks}) at ({px},{py})."
+    except Exception as exc:
+        return f"Click failed at ({px},{py}): {exc}"
+
+
+@function_tool()
+async def move_cursor(
+    x: float,
+    y: float,
+    smooth: bool = True,
+    coordinate_space: Literal["screen", "norm1000"] = "screen",
+) -> str:
+    """Move the mouse cursor to (x, y) in screen pixels or 0-1000 normalized grid."""
+    mode = get_mode()
+    px, py = _resolve_xy(x, y, coordinate_space)
+    if mode == "dry-run":
+        return f"Dry-run: would move cursor to ({px},{py})."
+    if is_aborted():
+        return "Stopped (abort active)."
+    try:
+        with safety_gate.internal_action():
+            if win32_input is not None:
+                await asyncio.to_thread(
+                    win32_input.move_mouse, px, py, smooth=smooth, duration=0.14 if smooth else 0.0
+                )
+            else:
+                pyautogui.moveTo(px, py, duration=0.14 if smooth else 0.0)
+        return f"Cursor moved to ({px},{py})."
+    except Exception as exc:
+        return f"Cursor move failed: {exc}"
+
+
+@function_tool()
+async def drag_mouse(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    button: Literal["left", "right", "middle"] = "left",
+    coordinate_space: Literal["screen", "norm1000"] = "screen",
+) -> str:
+    """Drag from (x1, y1) to (x2, y2). Releases safely back to start if aborted."""
+    mode = get_mode()
+    sx, sy = _resolve_xy(x1, y1, coordinate_space)
+    ex, ey = _resolve_xy(x2, y2, coordinate_space)
+    if mode == "dry-run":
+        return f"Dry-run: would drag ({sx},{sy}) -> ({ex},{ey})."
+    if mode == "guide":
+        return f"Guide mode: would drag ({sx},{sy}) -> ({ex},{ey}), never acts."
+    if is_aborted():
+        return "Stopped (abort active)."
+    try:
+        with safety_gate.internal_action():
+            if win32_input is not None:
+                await asyncio.to_thread(
+                    win32_input.drag, sx, sy, ex, ey, button=button, abort_check=is_aborted
+                )
+            else:
+                pyautogui.moveTo(sx, sy)
+                pyautogui.dragTo(ex, ey, duration=0.2, button=button)
+        return f"Dragged ({sx},{sy}) -> ({ex},{ey})."
+    except Exception as exc:
+        return f"Drag failed: {exc}"
+
+
+@function_tool()
+async def type_text(
+    text: str,
+    clear_first: bool = False,
+    press_enter: bool = False,
+) -> str:
+    """
+    Type full Unicode text into the focused control using paced Win32 SendInput
+    (supports English, Hindi, symbols, emoji, newlines, and tabs; max 1000 chars).
+    """
+    mode = get_mode()
+    if mode == "dry-run":
+        return f"Dry-run: would type {len(text or '')} chars."
+    if mode == "guide":
+        return "Guide mode: never types."
+    if is_aborted():
+        return "Stopped (abort active)."
+    if not text:
+        return "Nothing to type (empty text)."
+    try:
+        with safety_gate.internal_action():
+            if win32_input is not None:
+                if clear_first:
+                    await asyncio.to_thread(win32_input.press_combo, ["ctrl", "a"])
+                typed = await asyncio.to_thread(
+                    win32_input.type_text, text, abort_check=is_aborted
+                )
+                if press_enter and not is_aborted():
+                    await asyncio.to_thread(win32_input.press_combo, ["enter"])
+                return f"Typed {typed} characters{' and pressed Enter' if press_enter else ''}."
+            if clear_first:
+                await asyncio.to_thread(pyautogui.hotkey, "ctrl", "a")
+            await asyncio.to_thread(pyautogui.write, text, interval=0.015)
+            if press_enter:
+                await asyncio.to_thread(pyautogui.press, "enter")
+        return f"Typed {len(text)} characters."
+    except Exception as exc:
+        return f"Type failed: {exc}"
+
+
+@function_tool()
+async def inspect_active_window(max_elements: int = MAX_UIA_ELEMENTS) -> str:
+    """
+    Scan the active window's UI Automation tree and return numbered controls
+    (#1, #2, ...) with roles, labels, values, enabled state, and @x,y centers.
+    Password fields are always skipped.
+    """
+    _, text = await asyncio.to_thread(scan_active_window_elements, MAX_UIA_DEPTH, max_elements)
+    return text or "No accessible elements found in the active window."
+
+
+@function_tool()
+async def get_cursor_and_displays() -> str:
+    """Return current DPI-aware cursor position, foreground window, and monitor rects."""
+    try:
+        if win32_input is not None:
+            cx, cy = win32_input.get_cursor_pos()
+            fg = win32_input.foreground_window_info()
+            displays = win32_input.list_displays()
+            disp_lines = [
+                f"  Display {d.display_id}{' (primary)' if d.is_primary else ''}: "
+                f"{d.width}x{d.height} at ({d.left},{d.top})"
+                for d in displays
+            ]
+            return (
+                f"Cursor: ({cx},{cy})\n"
+                f"Active Window: \"{fg['title']}\" (pid={fg['pid']})\n"
+                f"Displays:\n" + "\n".join(disp_lines)
+            )
+        cx, cy = pyautogui.position()
+        sw, sh = pyautogui.size()
+        return f"Cursor: ({cx},{cy})\nActive Window: \"{foreground_window_title()}\"\nDisplay: {sw}x{sh}"
+    except Exception as exc:
+        return f"Could not inspect cursor/displays: {exc}"

@@ -65,6 +65,29 @@ try:
 except ImportError:
     _MSS_OK = False
 
+try:
+    from safety_gate import get_mode, is_aborted, safety_gate
+except Exception:
+    import contextlib
+
+    class _NullSafety:
+        def internal_action(self):
+            return contextlib.nullcontext()
+
+    safety_gate = _NullSafety()
+
+    def get_mode():
+        return "background"
+
+    def is_aborted():
+        return False
+
+try:
+    from win32_input import ensure_dpi_aware, win32_input
+except Exception:
+    ensure_dpi_aware = lambda: False
+    win32_input = None
+
 
 # ── translation ───────────────────────────────────────────────────────────────
 
@@ -137,9 +160,9 @@ async def translate_to_english(text: str) -> str:
 def _grab(region: Optional[Tuple[int, int, int, int]] = None) -> "Image.Image":
     """
     DPI-correct screenshot.
-    mss always returns true pixels on Windows HiDPI.
-    PIL ImageGrab may return scaled-down images at >100% DPI.
+    Per-monitor DPI awareness keeps mss physical pixels aligned with SendInput.
     """
+    ensure_dpi_aware()
     if _MSS_OK:
         with mss.mss() as sct:
             if region:
@@ -259,13 +282,8 @@ def _clean(raw: str) -> str:
 
 
 def _tess_config(psm: int) -> str:
-    return (
-        f"--psm {psm} --oem 3 "
-        "-c tessedit_char_whitelist="
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-        "0123456789 .,!?-@#$%&*()/\\:;_+="
-        " -c preserve_interword_spaces=1"
-    )
+    # No ASCII whitelist when lang="eng+hin" so Devanagari text isn't dropped.
+    return f"--psm {psm} --oem 3 -c preserve_interword_spaces=1"
 
 
 async def _ocr_pass(
@@ -433,30 +451,51 @@ async def _do_click(
     item: "TextItem", score: float, t0: float,
     double_click: bool, right_click: bool, scroll: int,
 ) -> str:
-    sw, sh = pyautogui.size()
-    x = max(0, min(x, sw - 1))
-    y = max(0, min(y, sh - 1))
+    mode = get_mode()
+    if mode == "dry-run":
+        return f"Dry-run: would click '{item.text}' at ({x},{y}) [score:{score:.2f}]."
+    if mode == "guide":
+        return f"Guide mode: '{item.text}' is at ({x},{y}) [score:{score:.2f}]."
+    if is_aborted():
+        return "FAIL: Stopped (abort active)."
 
-    cx, cy = pyautogui.position()
-    dist = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
-    dur = min(0.30, max(0.06, dist / 2500))
+    ensure_dpi_aware()
+    btn = "right" if right_click else "left"
+    count = 2 if double_click else 1
+    verb = "right-clicked" if right_click else ("double-clicked" if double_click else "clicked")
 
     try:
-        pyautogui.moveTo(x, y, duration=dur, tween=pyautogui.easeInOutQuad)
-        await asyncio.sleep(0.04)
+        with safety_gate.internal_action():
+            if win32_input is not None:
+                await asyncio.to_thread(
+                    win32_input.click,
+                    x, y,
+                    button=btn,
+                    count=count,
+                    smooth=True,
+                    duration=0.14,
+                )
+            else:
+                sw, sh = pyautogui.size()
+                cx = max(0, min(x, sw - 1))
+                cy = max(0, min(y, sh - 1))
+                pyautogui.moveTo(cx, cy, duration=0.14, tween=pyautogui.easeInOutQuad)
+                await asyncio.sleep(0.02)
+                if right_click:
+                    pyautogui.rightClick()
+                elif double_click:
+                    pyautogui.doubleClick()
+                else:
+                    pyautogui.click()
 
-        if right_click:
-            pyautogui.rightClick(); verb = "right-clicked"
-        elif double_click:
-            pyautogui.doubleClick(); verb = "double-clicked"
-        else:
-            pyautogui.click(); verb = "clicked"
-
-        scroll_note = ""
-        if scroll:
-            await asyncio.sleep(0.07)
-            pyautogui.scroll(scroll)
-            scroll_note = f", scrolled {'down' if scroll > 0 else 'up'} {abs(scroll)}"
+            scroll_note = ""
+            if scroll:
+                await asyncio.sleep(0.06)
+                if win32_input is not None:
+                    await asyncio.to_thread(win32_input.scroll, dy=int(scroll), x=x, y=y)
+                else:
+                    pyautogui.scroll(int(scroll) * 120)
+                scroll_note = f", scrolled {'up' if scroll > 0 else 'down'} {abs(scroll)}"
 
         elapsed = time.time() - t0
         return (
@@ -568,8 +607,16 @@ async def click_on_screen_text(
             msg += "\nNo text found at all — check Tesseract install with verify_ocr_setup()."
         return msg
 
+    # Map screenshot pixels through primary monitor origin for multi-display accuracy.
     ox = region[0] if region else 0
     oy = region[1] if region else 0
+    if region is None and _MSS_OK:
+        try:
+            with mss.mss() as sct:
+                mon = sct.monitors[1]
+                ox, oy = int(mon["left"]), int(mon["top"])
+        except Exception:
+            pass
     click_x = ox + match.x + match.w // 2 + random.randint(-1, 1)
     click_y = oy + match.y + match.h // 2 + random.randint(-1, 1)
 

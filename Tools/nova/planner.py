@@ -29,8 +29,10 @@ click X Y [left|right]    -> Click pixel coordinates (1280px coordinate space)
 double X Y                -> Double-click pixel coordinates
 drag X1 Y1 X2 Y2          -> Drag from (X1,Y1) to (X2,Y2)
 scroll X Y DX DY          -> Scroll at (X,Y) by DY (negative = down, positive = up)
-type "text"               -> Type text at current cursor focus
+type "text"               -> Type text at current cursor focus (Unicode safe)
 press key[+key]           -> Press hotkey (e.g., ctrl+t, alt+tab, enter, win+d)
+hold key|mouse [button]   -> Hold a key or mouse button down
+release key|mouse|all     -> Release a held key, mouse button, or everything
 open "App or URL"         -> Launch a Windows app or open an https:// URL
 wait MS                   -> Pause execution for MS milliseconds
 say "short reply"         -> Speak a concise 1-sentence answer to the user

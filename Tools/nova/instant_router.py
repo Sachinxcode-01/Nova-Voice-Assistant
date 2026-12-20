@@ -180,7 +180,8 @@ class InstantRouter:
 
         m = _SCROLL.match(low)
         if m:
-            sign = 1 if m.group(1) == "down" else -1
+            # Windows wheel sign convention: negative = down, positive = up.
+            sign = -1 if m.group(1) == "down" else 1
             notches = DEFAULT_NOTCHES
             if m.group(2):
                 notches = int(m.group(2))
@@ -194,8 +195,7 @@ class InstantRouter:
         m = _PAGE.match(low)
         if m:
             direction = (m.group(2) or m.group(3) or "").lower()
-            sign = 1 if direction == "down" else -1
-            _, (_, sh) = self._grid()
+            sign = -1 if direction == "down" else 1
             (_, gh), _ = self._grid()
             return Intent("scroll", dy=sign * int(gh * PAGE_FRACTION))
 

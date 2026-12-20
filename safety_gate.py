@@ -328,7 +328,14 @@ class SafetyGate:
         self.publish_state()
 
     def release_modifiers(self) -> None:
-        """Release ctrl / alt / shift / win so no key stays stuck down."""
+        """Release held mouse buttons (dragging back first) and modifier keys."""
+        try:
+            from win32_input import win32_input
+
+            win32_input.release_all()
+            return
+        except Exception:
+            pass
         try:
             import pyautogui
         except Exception:

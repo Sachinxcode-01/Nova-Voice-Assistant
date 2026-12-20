@@ -1,14 +1,14 @@
 import asyncio
-import pyautogui
-from typing import Optional, Literal
-from functools import wraps
 import logging
 from dataclasses import dataclass
 from enum import Enum
-from livekit.agents import function_tool  # ✅ Correct import
+from typing import Literal, Optional
+
+import pyautogui
+from livekit.agents import function_tool
 
 try:
-    from safety_gate import safety_gate, is_aborted
+    from safety_gate import get_mode, is_aborted, safety_gate
 except Exception:
     import contextlib
 
@@ -18,152 +18,142 @@ except Exception:
 
     safety_gate = _NullSafety()
 
+    def get_mode():
+        return "background"
+
     def is_aborted():
         return False
+
+try:
+    from win32_input import win32_input
+except Exception:
+    win32_input = None
+
 
 class ScrollDirection(Enum):
     UP = "up"
     DOWN = "down"
+    LEFT = "left"
+    RIGHT = "right"
+
 
 @dataclass
 class ScreenDimensions:
     width: int
     height: int
 
+
 class ScrollControllerError(Exception):
     """Custom exception for scroll operations"""
     pass
 
+
 class ScrollController:
-    """
-    Advanced Scroll Controller with optimized scrolling operations
-    """
-    
+    """Advanced Scroll Controller using tagged Win32 wheel events."""
+
     def __init__(self):
         self.logger = self._setup_logger()
-        self.scroll_speed_factor = 0.5
-        self.animation_duration = 0.1
-        
+        self.animation_duration = 0.08
+
     def _setup_logger(self) -> logging.Logger:
-        """Setup advanced logging"""
-        logger = logging.getLogger('ScrollController')
+        logger = logging.getLogger("ScrollController")
         if not logger.handlers:
             handler = logging.StreamHandler()
             formatter = logging.Formatter(
-                '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+                "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
             )
             handler.setFormatter(formatter)
             logger.addHandler(handler)
             logger.setLevel(logging.INFO)
         return logger
 
-    async def _get_screen_dimensions(self) -> ScreenDimensions:
-        """Get screen dimensions asynchronously"""
-        try:
-            width, height = await asyncio.to_thread(pyautogui.size)
-            return ScreenDimensions(width=width, height=height)
-        except Exception as e:
-            raise ScrollControllerError(f"Failed to get screen dimensions: {str(e)}")
-
-    async def _move_to_center(self, screen: ScreenDimensions):
-        """Move mouse to screen center for optimal scrolling"""
-        try:
-            with safety_gate.internal_action():
-                await asyncio.to_thread(
-                    pyautogui.moveTo,
-                    screen.width // 2,
-                    screen.height // 2,
-                    duration=self.animation_duration
-                )
-            self.logger.debug("Mouse moved to screen center")
-        except Exception as e:
-            raise ScrollControllerError(f"Failed to move mouse to center: {str(e)}")
-
-    async def _calculate_scroll_amount(
-        self, 
-        direction: Literal["up", "down"], 
-        amount: int
-    ) -> int:
-        """Calculate final scroll amount with direction"""
-        base_amount = amount * self.scroll_speed_factor
-        
+    async def _calculate_scroll_delta(
+        self,
+        direction: Literal["up", "down", "left", "right"],
+        amount: int,
+    ) -> tuple[int, int]:
+        """Return (dx, dy) wheel notches without silently truncating small amounts to 0."""
+        notches = max(1, min(50, int(amount)))
         if direction == ScrollDirection.UP.value:
-            return int(base_amount)
-        elif direction == ScrollDirection.DOWN.value:
-            return int(-base_amount)
-        else:
-            raise ScrollControllerError(f"Invalid scroll direction: {direction}")
-
-    async def _perform_scroll(self, scroll_amount: int):
-        """Perform the actual scroll operation"""
-        try:
-            with safety_gate.internal_action():
-                await asyncio.to_thread(pyautogui.scroll, scroll_amount)
-            self.logger.debug(f"Scrolled by {scroll_amount} units")
-        except Exception as e:
-            raise ScrollControllerError(f"Scroll execution failed: {str(e)}")
+            return 0, notches
+        if direction == ScrollDirection.DOWN.value:
+            return 0, -notches
+        if direction == ScrollDirection.RIGHT.value:
+            return notches, 0
+        if direction == ScrollDirection.LEFT.value:
+            return -notches, 0
+        raise ScrollControllerError(f"Invalid scroll direction: {direction}")
 
     async def scroll_content(
-        self, 
-        direction: Optional[Literal["up", "down"]] = None,
-        amount: Optional[int] = 3
+        self,
+        direction: Optional[Literal["up", "down", "left", "right"]] = None,
+        amount: Optional[int] = 3,
+        x: Optional[int] = None,
+        y: Optional[int] = None,
     ) -> str:
         """
-        Advanced scrolling functionality with optimized performance
-        
+        Scroll vertically or horizontally at the current cursor (or given x, y).
+
         Args:
-            direction: Scroll direction ("up" or "down")
-            amount: Number of scroll units (default: 3)
-            
-        Returns:
-            str: Scroll confirmation in Hindi
+            direction: "up", "down", "left", or "right" (default: "down")
+            amount: Number of wheel notches (1-50, default: 3)
+            x: Optional screen X coordinate to scroll over
+            y: Optional screen Y coordinate to scroll over
         """
-        # Set defaults
-        direction = direction or ScrollDirection.UP.value
-        amount = amount or 3
-        
-        self.logger.info(f"Scroll requested: direction={direction}, amount={amount}")
-        
-        # Validate inputs
-        if direction not in [ScrollDirection.UP.value, ScrollDirection.DOWN.value]:
-            raise ScrollControllerError(f"Invalid scroll direction: {direction}")
-        
+        direction = (direction or ScrollDirection.UP.value).strip().lower()
+        amount = 3 if amount is None else int(amount)
+
+        self.logger.info("Scroll requested: direction=%s, amount=%s", direction, amount)
+
+        if direction not in {d.value for d in ScrollDirection}:
+            return f"Invalid scroll direction: {direction}"
         if amount <= 0:
-            raise ScrollControllerError("Scroll amount must be positive")
-        
+            return "Scroll amount must be positive"
+
+        mode = get_mode()
+        if mode == "dry-run":
+            return f"Dry-run: would scroll {direction} by {amount}."
+        if mode == "guide":
+            return f"Guide mode: would scroll {direction} by {amount}, never acts."
+        if is_aborted():
+            return "Stopped (abort active)."
+
         try:
-            if is_aborted():
-                return "⛔ Stopped (abort active)."
-            # Get screen dimensions and move to center
-            screen = await self._get_screen_dimensions()
-            await self._move_to_center(screen)
-            
-            # Calculate and perform scroll
-            scroll_amount = await self._calculate_scroll_amount(direction, amount)
-            await self._perform_scroll(scroll_amount)
-            
-            return f"✅ सफलतापूर्वक {direction} की ओर {amount} यूनिट स्क्रॉल किया।"
-            
+            dx, dy = await self._calculate_scroll_delta(direction, amount)
+            with safety_gate.internal_action():
+                if win32_input is not None:
+                    try:
+                        await asyncio.to_thread(win32_input.scroll, dx=dx, dy=dy, x=x, y=y)
+                        return f"Scrolled {direction} by {amount} notches."
+                    except RuntimeError:
+                        pass
+                if x is not None and y is not None:
+                    await asyncio.to_thread(pyautogui.moveTo, x, y, duration=self.animation_duration)
+                if dy:
+                    await asyncio.to_thread(pyautogui.scroll, dy * 120)
+                if dx:
+                    await asyncio.to_thread(pyautogui.hscroll, dx * 120)
+            return f"Scrolled {direction} by {amount} notches."
         except Exception as e:
-            self.logger.error(f"Scroll operation failed: {str(e)}")
-            return f"❌ स्क्रॉल करने में विफल: {str(e)}"
+            self.logger.error("Scroll operation failed: %s", e)
+            return f"Scroll failed: {str(e)}"
 
     async def scroll_up(self, amount: int = 3) -> str:
-        """Convenience method for scrolling up"""
         return await self.scroll_content("up", amount)
 
     async def scroll_down(self, amount: int = 3) -> str:
-        """Convenience method for scrolling down"""
         return await self.scroll_content("down", amount)
 
-# Global instance for easy access
+
 scroll_controller = ScrollController()
 
-# Direct function access with LiveKit function_tool decorator
+
 @function_tool()
 async def scroll_content(
-    direction: Optional[Literal["up", "down"]] = None,
-    amount: Optional[int] = 3
+    direction: Optional[Literal["up", "down", "left", "right"]] = None,
+    amount: Optional[int] = 3,
+    x: Optional[int] = None,
+    y: Optional[int] = None,
 ) -> str:
-    """Main scroll function with LiveKit function_tool decorator"""
-    return await scroll_controller.scroll_content(direction, amount)
+    """Scroll up, down, left, or right at the current cursor or given (x, y) coordinates."""
+    return await scroll_controller.scroll_content(direction, amount, x=x, y=y)

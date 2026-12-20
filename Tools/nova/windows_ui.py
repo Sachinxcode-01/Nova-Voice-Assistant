@@ -17,6 +17,7 @@ import shlex
 import subprocess
 import sys
 import time
+import unicodedata
 import webbrowser
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -26,6 +27,33 @@ try:
 except ImportError:  # run as a plain script
     from config import SCREEN_WIDTH
 
+try:
+    from win32_input import (
+        map_shot_to_screen,
+        parse_combo,
+        wheel_notches_from_delta,
+        win32_input,
+    )
+except Exception:
+    # Ensure repo root is on sys.path when invoked as a plain script.
+    from pathlib import Path
+
+    _root = str(Path(__file__).resolve().parents[2])
+    if _root not in sys.path:
+        sys.path.append(_root)
+    try:
+        from win32_input import (
+            map_shot_to_screen,
+            parse_combo,
+            wheel_notches_from_delta,
+            win32_input,
+        )
+    except Exception:
+        map_shot_to_screen = None
+        parse_combo = None
+        wheel_notches_from_delta = None
+        win32_input = None
+
 INTERACTIVE_TYPES = {
     "Button",
     "Edit",
@@ -34,9 +62,12 @@ INTERACTIVE_TYPES = {
     "Hyperlink",
     "ComboBox",
     "CheckBox",
+    "RadioButton",
     "ListItem",
+    "MenuButton",
+    "Slider",
 }
-MAX_ELEMENTS = 80
+MAX_ELEMENTS = 120
 MAX_DEPTH = 6
 
 KEY_ALIASES = {
@@ -61,6 +92,13 @@ class ExecResult:
 
 
 def _screen_size() -> tuple[int, int]:
+    if win32_input is not None:
+        try:
+            displays = win32_input.list_displays()
+            if displays:
+                return displays[0].width, displays[0].height
+        except Exception:
+            pass
     try:
         import pyautogui
 
@@ -120,9 +158,37 @@ def _uia_type(wrapper: Any) -> str:
 
 def _uia_name(wrapper: Any) -> str:
     try:
-        return " ".join(str(wrapper.window_text() or "").split())
+        raw = str(wrapper.window_text() or "")
+        if not raw.isprintable():
+            raw = "".join(
+                ch if ch.isprintable() else ("" if unicodedata.category(ch) == "Cf" else " ")
+                for ch in raw
+            )
+        return " ".join(raw.split())
     except Exception:
         return ""
+
+
+def _uia_rect(wrapper: Any) -> Optional[tuple[int, int, int, int]]:
+    try:
+        r = wrapper.rectangle()
+        w, h = int(r.right - r.left), int(r.bottom - r.top)
+        if w <= 0 or h <= 0:
+            return None
+        return (int(r.left), int(r.top), w, h)
+    except Exception:
+        return None
+
+
+def _uia_value(wrapper: Any) -> str:
+    try:
+        iface = getattr(wrapper, "iface_value", None)
+        if iface is not None:
+            raw = str(iface.CurrentValue or "")
+            return " ".join(raw.split())[:60]
+    except Exception:
+        pass
+    return ""
 
 
 def _walk_uia(wrapper: Any, depth: int, max_depth: int, out: list, max_elements: int) -> None:
@@ -135,8 +201,28 @@ def _walk_uia(wrapper: Any, depth: int, max_depth: int, out: list, max_elements:
         ctype = _uia_type(wrapper)
         if ctype in INTERACTIVE_TYPES:
             name = _uia_name(wrapper)
-            if name or ctype == "Edit":
-                out.append({"control": wrapper, "name": name or "(unnamed)", "type": ctype})
+            rect = _uia_rect(wrapper)
+            if rect is not None and (name or ctype in ("Edit", "ComboBox", "Slider")):
+                lx, ly, rw, rh = rect
+                enabled = True
+                try:
+                    ef = getattr(wrapper, "is_enabled", None)
+                    if callable(ef) and ef() is False:
+                        enabled = False
+                except Exception:
+                    pass
+                out.append(
+                    {
+                        "control": wrapper,
+                        "name": name or "(unnamed)",
+                        "type": ctype,
+                        "rect": rect,
+                        "cx": lx + rw // 2,
+                        "cy": ly + rh // 2,
+                        "enabled": enabled,
+                        "value": _uia_value(wrapper) if ctype in ("Edit", "ComboBox") else "",
+                    }
+                )
         children = wrapper.children()
     except Exception:
         children = []
@@ -196,10 +282,22 @@ def scan_active_window(
                 "control": item["control"],
                 "name": item["name"],
                 "type": item["type"],
-                "enabled": True,
+                "rect": item.get("rect"),
+                "cx": item.get("cx"),
+                "cy": item.get("cy"),
+                "enabled": item.get("enabled", True),
+                "value": item.get("value", ""),
             }
             role = str(item["type"]).lower()
-            rows.append(f'#{idx} {role} "{str(item["name"])[:80]}"')
+            row = f'#{idx} {role} "{str(item["name"])[:80]}"'
+            val = item.get("value") or ""
+            if val and val != item["name"]:
+                row += f' = "{val[:40]}"'
+            if not item.get("enabled", True):
+                row += " (disabled)"
+            if item.get("cx") is not None and item.get("cy") is not None:
+                row += f" @{item['cx']},{item['cy']}"
+            rows.append(row)
         if not rows:
             header = f'Active Window: "{window_title}"' if window_title else "Active Window:"
             return elements, header
@@ -313,6 +411,20 @@ def parse_command(line: str) -> Optional[ParsedCommand]:
             return None
         return ParsedCommand("wait", raw, numbers=(ms,))
 
+    if verb == "hold":
+        target = rest.lower().strip()
+        if not target:
+            return None
+        parts_h = target.split()
+        if parts_h[0] == "mouse":
+            btn = parts_h[1] if len(parts_h) > 1 and parts_h[1] in ("left", "right", "middle") else "left"
+            return ParsedCommand("hold", raw, text="mouse", button=btn)
+        return ParsedCommand("hold", raw, text=KEY_ALIASES.get(parts_h[0], parts_h[0]))
+
+    if verb == "release":
+        target = rest.lower().strip() or "all"
+        return ParsedCommand("release", raw, text=KEY_ALIASES.get(target, target))
+
     if verb in ("say", "done", "note"):
         return ParsedCommand(verb, raw, text=_unquote(rest))
 
@@ -353,10 +465,11 @@ class WindowsExecutor:
 
     def _to_screen(self, x: float, y: float) -> tuple[int, int]:
         sw, sh = _screen_size()
+        scale_y = sh * (self.screen_width / float(sw)) if sw else sh
+        if map_shot_to_screen is not None:
+            return map_shot_to_screen(x, y, self.screen_width, max(1, int(round(scale_y))), 0.0, 0.0, sw, sh)
         scale_x = sw / float(self.screen_width)
-        # Commands use the 1280px-wide grid; scale Y by the same factor.
-        scale_y = scale_x
-        return int(round(x * scale_x)), int(round(y * scale_y))
+        return int(round(x * scale_x)), int(round(y * scale_x))
 
     # ------------------------------------------------------------------
     def execute_line(
@@ -411,6 +524,10 @@ class WindowsExecutor:
                 return self._run_drag(cmd)
             if cmd.verb == "scroll":
                 return self._run_scroll(cmd)
+            if cmd.verb == "hold":
+                return self._run_hold(cmd)
+            if cmd.verb == "release":
+                return self._run_release(cmd)
             if cmd.verb == "open":
                 return self._run_open(cmd)
         except Exception as exc:
@@ -420,10 +537,31 @@ class WindowsExecutor:
     # ------------------------------------------------------------------
     # Element commands (background friendly)
     # ------------------------------------------------------------------
+    def _is_stale(self, entry: dict[str, Any]) -> bool:
+        ctrl = entry.get("control")
+        if ctrl is None:
+            return True
+        try:
+            cur_type = _uia_type(ctrl)
+            cur_name = _uia_name(ctrl) or "(unnamed)"
+            if cur_type and cur_type != entry.get("type"):
+                return True
+            if cur_name != entry.get("name"):
+                return True
+            old_rect = entry.get("rect")
+            cur_rect = _uia_rect(ctrl)
+            if old_rect and cur_rect and any(abs(a - b) > 12 for a, b in zip(old_rect, cur_rect)):
+                return True
+        except Exception:
+            return True
+        return False
+
     def _run_element(self, cmd: ParsedCommand, elements: dict[int, dict[str, Any]]) -> ExecResult:
         entry = elements.get(int(cmd.element or 0))
         if not entry or "control" not in entry:
             return ExecResult(False, "error", f"no element #{cmd.element} in the active window")
+        if self._is_stale(entry):
+            return ExecResult(False, "error", f"stale_target: element #{cmd.element} changed since scan")
         ctrl = entry["control"]
         try:
             enabled_fn = getattr(ctrl, "is_enabled", None)
@@ -444,124 +582,182 @@ class WindowsExecutor:
     def _invoke_element(self, ctrl: Any, cmd: ParsedCommand, entry: dict[str, Any]) -> ExecResult:
         ctype = str(entry.get("type", ""))
         # Background: accessibility invoke / select, cursor does not move.
-        try:
-            if ctype == "TabItem":
-                ctrl.select()
-            else:
-                ctrl.invoke()
-            return ExecResult(True, "ok", f"pressed #{cmd.element} ({entry.get('name', '')})")
-        except Exception:
-            pass
-        # Fallback: click the center of the control.
+        if self.mode != "drive":
+            try:
+                if ctype == "TabItem":
+                    ctrl.select()
+                else:
+                    ctrl.invoke()
+                return ExecResult(True, "ok", f"pressed #{cmd.element} ({entry.get('name', '')})")
+            except Exception:
+                pass
+        # Fallback or drive mode: click the center of the control.
         try:
             rect = ctrl.rectangle()
             cx = int((rect.left + rect.right) / 2)
             cy = int((rect.top + rect.bottom) / 2)
-            import pyautogui
-
             with self._internal():
-                pyautogui.click(cx, cy)
+                if win32_input is not None:
+                    win32_input.click(cx, cy, smooth=True, duration=0.05)
+                else:
+                    import pyautogui
+
+                    pyautogui.click(cx, cy)
             return ExecResult(True, "ok", f"clicked #{cmd.element} at {cx},{cy}")
         except Exception as exc:
             return ExecResult(False, "error", f"press #{cmd.element} failed: {exc}")
 
     def _type_into_element(self, ctrl: Any, cmd: ParsedCommand, entry: dict[str, Any]) -> ExecResult:
         text = cmd.text
-        # Background: set the edit value through UIA, cursor does not move.
+        if self.mode != "drive":
+            try:
+                ctrl.set_focus()
+                ctrl.set_edit_text(text)
+                return ExecResult(True, "ok", f"typed into #{cmd.element} ({entry.get('name', '')})")
+            except Exception:
+                pass
         try:
             ctrl.set_focus()
-            ctrl.set_edit_text(text)
-            return ExecResult(True, "ok", f"typed into #{cmd.element} ({entry.get('name', '')})")
-        except Exception:
-            pass
-        try:
-            ctrl.set_focus()
-            import pyautogui
-
             with self._internal():
-                pyautogui.hotkey("ctrl", "a")
-                pyautogui.write(text, interval=0.01)
+                if win32_input is not None:
+                    win32_input.press_combo(["ctrl", "a"])
+                    win32_input.type_text(text, abort_check=self._aborted)
+                else:
+                    import pyautogui
+
+                    pyautogui.hotkey("ctrl", "a")
+                    pyautogui.write(text, interval=0.01)
             return ExecResult(True, "ok", f"typed into #{cmd.element}")
         except Exception as exc:
             return ExecResult(False, "error", f"type #{cmd.element} failed: {exc}")
 
     # ------------------------------------------------------------------
-    # Keyboard and mouse commands
+    # Keyboard and mouse commands (tagged SendInput when on Windows)
     # ------------------------------------------------------------------
     def _run_press(self, cmd: ParsedCommand) -> ExecResult:
-        keys = [k for k in cmd.text.split("+") if k]
+        keys = (parse_combo(cmd.text) if parse_combo else None) or [k for k in cmd.text.split("+") if k]
         if not keys:
             return ExecResult(False, "error", "no key given")
-        import pyautogui
-
         with self._internal():
-            for _ in range(max(1, cmd.repeat)):
-                if len(keys) > 1:
-                    pyautogui.hotkey(*keys)
-                else:
-                    pyautogui.press(keys[0])
+            if win32_input is not None:
+                win32_input.press_combo(keys, repeat=max(1, cmd.repeat), abort_check=self._aborted)
+            else:
+                import pyautogui
+
+                for _ in range(max(1, cmd.repeat)):
+                    if len(keys) > 1:
+                        pyautogui.hotkey(*keys)
+                    else:
+                        pyautogui.press(keys[0])
         return ExecResult(True, "ok", "pressed " + "+".join(keys))
 
     def _run_type(self, cmd: ParsedCommand) -> ExecResult:
-        import pyautogui
-
         with self._internal():
-            pyautogui.write(cmd.text, interval=0.008)
+            if win32_input is not None:
+                win32_input.type_text(cmd.text, abort_check=self._aborted)
+            else:
+                import pyautogui
+
+                pyautogui.write(cmd.text, interval=0.015)
         return ExecResult(True, "ok", f'typed "{cmd.text[:60]}"')
 
     def _run_click(self, cmd: ParsedCommand) -> ExecResult:
-        import pyautogui
-
         x, y = self._to_screen(cmd.numbers[0], cmd.numbers[1])
+        btn = cmd.button or "left"
+        if self.mode == "background" and win32_input is not None:
+            if win32_input.post_click_background(x, y, button=btn, count=1):
+                return ExecResult(True, "ok", f"background-clicked {x},{y}")
         with self._internal():
-            pyautogui.click(x, y, button=cmd.button or "left")
+            if win32_input is not None:
+                win32_input.click(x, y, button=btn)
+            else:
+                import pyautogui
+
+                pyautogui.click(x, y, button=btn)
         return ExecResult(True, "ok", f"clicked {x},{y}")
 
     def _run_double(self, cmd: ParsedCommand) -> ExecResult:
-        import pyautogui
-
         x, y = self._to_screen(cmd.numbers[0], cmd.numbers[1])
+        if self.mode == "background" and win32_input is not None:
+            if win32_input.post_click_background(x, y, button="left", count=2):
+                return ExecResult(True, "ok", f"background-double-clicked {x},{y}")
         with self._internal():
-            pyautogui.doubleClick(x, y)
+            if win32_input is not None:
+                win32_input.click(x, y, button="left", count=2)
+            else:
+                import pyautogui
+
+                pyautogui.doubleClick(x, y)
         return ExecResult(True, "ok", f"double-clicked {x},{y}")
 
     def _run_move(self, cmd: ParsedCommand) -> ExecResult:
-        import pyautogui
-
         x, y = self._to_screen(cmd.numbers[0], cmd.numbers[1])
         with self._internal():
-            pyautogui.moveTo(x, y, duration=0.05)
+            if win32_input is not None:
+                win32_input.move_mouse(x, y, smooth=True, duration=0.06)
+            else:
+                import pyautogui
+
+                pyautogui.moveTo(x, y, duration=0.05)
         return ExecResult(True, "ok", f"moved to {x},{y}")
 
     def _run_drag(self, cmd: ParsedCommand) -> ExecResult:
-        import pyautogui
-
         x1, y1 = self._to_screen(cmd.numbers[0], cmd.numbers[1])
         x2, y2 = self._to_screen(cmd.numbers[2], cmd.numbers[3])
         with self._internal():
-            pyautogui.moveTo(x1, y1)
-            pyautogui.dragTo(x2, y2, duration=0.2, button=cmd.button or "left")
+            if win32_input is not None:
+                win32_input.drag(x1, y1, x2, y2, button=cmd.button or "left", abort_check=self._aborted)
+            else:
+                import pyautogui
+
+                pyautogui.moveTo(x1, y1)
+                pyautogui.dragTo(x2, y2, duration=0.2, button=cmd.button or "left")
         return ExecResult(True, "ok", f"dragged {x1},{y1} -> {x2},{y2}")
 
     def _run_scroll(self, cmd: ParsedCommand) -> ExecResult:
-        import pyautogui
-
         x, y = self._to_screen(cmd.numbers[0], cmd.numbers[1])
         dx, dy = cmd.numbers[2], cmd.numbers[3]
-        # Big values are in pixels (120 px per notch); small values are clicks.
-        dy_clicks = int(round(dy / 120.0)) if abs(dy) >= 120 else int(round(dy))
-        dx_clicks = int(round(dx / 120.0)) if abs(dx) >= 120 else int(round(dx))
-        if dy and dy_clicks == 0:
-            dy_clicks = 1 if dy > 0 else -1
-        if dx and dx_clicks == 0:
-            dx_clicks = 1 if dx > 0 else -1
+        if wheel_notches_from_delta is not None:
+            dy_clicks = wheel_notches_from_delta(dy)
+            dx_clicks = wheel_notches_from_delta(dx)
+        else:
+            dy_clicks = int(round(dy / 120.0)) if abs(dy) >= 120 else int(round(dy))
+            dx_clicks = int(round(dx / 120.0)) if abs(dx) >= 120 else int(round(dx))
         with self._internal():
-            pyautogui.moveTo(x, y)
-            if dy_clicks:
-                pyautogui.scroll(dy_clicks)
-            if dx_clicks:
-                pyautogui.hscroll(dx_clicks)
+            if win32_input is not None:
+                win32_input.scroll(dx=dx_clicks, dy=dy_clicks, x=x, y=y)
+            else:
+                import pyautogui
+
+                pyautogui.moveTo(x, y)
+                if dy_clicks:
+                    pyautogui.scroll(dy_clicks)
+                if dx_clicks:
+                    pyautogui.hscroll(dx_clicks)
         return ExecResult(True, "ok", f"scrolled at {x},{y} dy={dy_clicks} dx={dx_clicks}")
+
+    def _run_hold(self, cmd: ParsedCommand) -> ExecResult:
+        with self._internal():
+            if win32_input is not None:
+                if cmd.text == "mouse":
+                    win32_input.mouse_down(button=cmd.button or "left")
+                    return ExecResult(True, "ok", f"holding mouse {cmd.button}")
+                win32_input.key_down(cmd.text)
+                return ExecResult(True, "ok", f"holding {cmd.text}")
+        return ExecResult(False, "error", "hold requires win32_input")
+
+    def _run_release(self, cmd: ParsedCommand) -> ExecResult:
+        with self._internal():
+            if win32_input is not None:
+                if cmd.text == "all":
+                    win32_input.release_all()
+                    return ExecResult(True, "ok", "released all held keys and buttons")
+                if cmd.text == "mouse":
+                    win32_input.mouse_up(button=cmd.button or "left")
+                    return ExecResult(True, "ok", f"released mouse {cmd.button}")
+                win32_input.key_up(cmd.text)
+                return ExecResult(True, "ok", f"released {cmd.text}")
+        return ExecResult(False, "error", "release requires win32_input")
 
     def _run_open(self, cmd: ParsedCommand) -> ExecResult:
         target = cmd.text.strip()

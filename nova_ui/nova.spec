@@ -87,7 +87,7 @@ for pkg in [
 
 # Every module the backend imports at runtime (agent.py is run via runpy, so its
 # imports must be forced in here). collect_submodules grabs all of Tools/*.
-hiddenimports += ["agent", "prompts", "tools", "instant_router", "safety_gate", "win32_polling", "token_server", "win32_overlay", "security_vault"]
+hiddenimports += ["agent", "prompts", "tools", "instant_router", "safety_gate", "win32_input", "win32_polling", "token_server", "win32_overlay", "security_vault"]
 hiddenimports += collect_submodules("Tools")
 hiddenimports += [
     # pywin32 bits commonly missed by static analysis
@@ -116,6 +116,7 @@ data(os.path.join(ROOT,    "prompts.py"))
 data(os.path.join(ROOT,    "tools.py"))
 data(os.path.join(ROOT,    "instant_router.py"))
 data(os.path.join(ROOT,    "safety_gate.py"))
+data(os.path.join(ROOT,    "win32_input.py"))
 data(os.path.join(ROOT,    "win32_polling.py"))
 data(os.path.join(ROOT,    "Tools"), "Tools")
 data(os.path.join(ROOT,    "assets"), "assets")   # icons + any bundled art
