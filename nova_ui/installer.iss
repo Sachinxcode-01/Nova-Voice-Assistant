@@ -11,7 +11,7 @@
 
 #define MyAppName      "NovaVoiceAssistant"
 #define MyAppShortName "NovaVoiceAssistant"
-#define MyAppVersion   "5.0.0"
+#define MyAppVersion   "2.1"
 #define MyAppPublisher "Nova"
 #define MyAppURL       "https://github.com/Sachinxcode-01"
 #define MyAppExeName   "NovaVoiceAssistant.exe"
@@ -28,7 +28,7 @@ AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 
 ; Version metadata stamped onto Setup EXE
-VersionInfoVersion=5.0.0.0
+VersionInfoVersion=2.1.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
