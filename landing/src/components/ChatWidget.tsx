@@ -31,7 +31,7 @@ const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     id: 'install',
     keywords: ['download', 'install', 'installer', 'setup', 'exe', 'get started', 'windows'],
     answer:
-      'Download NovaVoiceAssistant-Setup.exe (121.9 MB) for Windows 10/11 x64 from the install section. Run it, finish the 6-step wizard, and add your GOOGLE_API_KEY. The installer needs no Python or Node.js.',
+      'Download NovaVoiceAssistant-Setup.exe (55.4 MB) for Windows 10/11 x64 from the install section. Run it, finish the 6-step wizard, and add your GOOGLE_API_KEY. The installer needs no Python or Node.js.',
     actions: [
       { label: 'Go to Download', hash: '#install' },
       { label: 'Setup guide', hash: '#setup' },
@@ -64,10 +64,10 @@ const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     id: 'tools',
-    keywords: ['tool', 'tools', '201', 'automation', 'feature', 'capability', 'vscode', 'excel', 'whatsapp', 'what can'],
+    keywords: ['tool', 'tools', '242', '201', 'automation', 'feature', 'capability', 'vscode', 'excel', 'whatsapp', 'what can'],
     answer:
-      'Nova has 201 tools across 10 suites: Windows and apps, VS Code and code, Excel, PDF and documents, messaging (WhatsApp, email), web search, Spotify and YouTube, screen and camera vision, reminders and scheduled tasks, and file operations. Open the Tools section to search all 201.',
-    actions: [{ label: 'Explore 201 tools', hash: '#tools' }],
+      'Nova has 242 tools across 10 suites: Windows and apps, VS Code and code, Excel, PDF and documents, messaging (WhatsApp, Telegram, Discord, email), web search, Spotify/ByTune/VLC/YouTube, screen and camera vision, reminders and scheduled tasks, and file operations. Open the Tools section to search all 242.',
+    actions: [{ label: 'Explore 242 tools', hash: '#tools' }],
   },
   {
     id: 'voices',
@@ -131,7 +131,7 @@ const QUICK_PROMPTS = [
   'How do I install Nova?',
   'How do I set up my API key?',
   'Does it work offline?',
-  'What are the 201 tools?',
+  'What are the 242 tools?',
 ];
 
 const AI_ENABLED = isAiChatConfigured();

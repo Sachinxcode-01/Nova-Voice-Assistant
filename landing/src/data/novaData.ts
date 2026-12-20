@@ -68,11 +68,11 @@ export const RELEASE_URL =
 export const DIRECT_INSTALLER_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest/download/NovaVoiceAssistant-Setup.exe';
 export const INSTALLER_FILENAME = 'NovaVoiceAssistant-Setup.exe';
-export const INSTALLER_SIZE_LABEL = '121.9 MB';
+export const INSTALLER_SIZE_LABEL = '55.4 MB';
 export const REPO_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant';
 export const INSTALLER_SHA256 =
-  '0648E52125388370F5632882EBEF41921861DBC8F4B0284EC722B725040BD531';
+  '550BF6A2130B9651739B3950BF79F8561FEEA86148B0063D4ADC1682CA1559E3';
 export const APP_EXE_SHA256 =
   'C4C657C4C447D5E4DCCE73A42E219B54CFCC4E435CEDC174003BFC3C640B07A6';
 export const CONTACT_EMAIL = 'kalinganavarsachin@gmail.com';
@@ -124,7 +124,7 @@ export const ORB_STATES: OrbStateSpec[] = [
   {
     id: 'tool',
     label: 'Tool call',
-    telemetry: 'state: tool  registry: 201 Windows modules  rings: active',
+    telemetry: 'state: tool  registry: 242 Windows modules  rings: active',
     morph: 0.38,
     ring: 1.0,
     spin: 1.25,
@@ -177,7 +177,7 @@ export const NOVA_WORKFLOW_STEPS: TraceStep[] = [
   },
   {
     actor: 'Tool dispatch',
-    detail: 'agent.py routes across 201 Windows, VS Code, Excel, PDF, and messaging modules.',
+    detail: 'agent.py routes across 242 Windows, VS Code, Excel, PDF, and messaging modules.',
   },
   {
     actor: 'Live telemetry',

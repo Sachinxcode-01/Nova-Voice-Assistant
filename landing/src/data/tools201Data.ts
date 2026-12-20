@@ -1,4 +1,4 @@
-// Auto-verified registry of all 201 Python function tools registered in Extracted/agent.py
+// Auto-verified registry of all 242 Python function tools registered in Extracted/agent.py
 
 export type ToolCategoryIconKey =
   | 'code'
@@ -120,7 +120,7 @@ export const TOOL_SUITE_CATEGORIES: AssistantToolCategory[] = [
     "command": "Play Focus Synthwave on Spotify and generate a dark isometric desktop concept art.",
     "toolCall": "spotify_search_play_quick -> generate_ai_image",
     "response": "Queued Spotify playback via quick search and saved generated artwork to disk.",
-    "description": "Hands-free Spotify transport and search, YouTube media playback, AI image generation, and wallpaper updates."
+    "description": "Hands-free Spotify, ByTune, and VLC transport, YouTube playback, Loggy3 screen recording, AI image generation, and wallpapers."
   },
   {
     "id": "memory-learning",
@@ -142,11 +142,11 @@ export const TOOL_SUITE_CATEGORIES: AssistantToolCategory[] = [
     "command": "Set a 20-minute build reminder, check system volume, and send the update on WhatsApp.",
     "toolCall": "set_reminder -> get_system_status -> send_whatsapp_message",
     "response": "Armed 20-minute timer, verified audio/battery telemetry, and dispatched WhatsApp message.",
-    "description": "WhatsApp text and media, Gmail SMTP, web search, RSS news, Defender scan, hardware telemetry, volume, brightness, and schedulers."
+    "description": "WhatsApp, Telegram, Discord, Gmail SMTP, web search, RSS news, Defender scan, hardware telemetry, volume, brightness, and schedulers."
   }
 ];
 
-export const ALL_201_TOOLS: AssistantToolItem[] = [
+export const ALL_242_TOOLS: AssistantToolItem[] = [
   {
     "id": 1,
     "name": "search_web",
@@ -2118,5 +2118,347 @@ export const ALL_201_TOOLS: AssistantToolItem[] = [
       "new_name",
       "base_path"
     ]
+  }
+,
+  {
+    "id": 202,
+    "name": "press_element",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Press a numbered control (#N) of the active foreground window found by the Windows UI Automation scanner. In background mode it uses accessibility (Invoke/Select) without moving the mouse.",
+    "args": [
+      "index"
+    ]
+  },
+  {
+    "id": 203,
+    "name": "type_element",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Focus a numbered control (#N) of the active foreground window and type text. In background mode it sets the edit value through Windows UI Automation without moving the mouse.",
+    "args": [
+      "index",
+      "text"
+    ]
+  },
+  {
+    "id": 204,
+    "name": "open_bytune",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Open ByTune application.",
+    "args": []
+  },
+  {
+    "id": 205,
+    "name": "bytune_play",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Play or resume ByTune music.",
+    "args": []
+  },
+  {
+    "id": 206,
+    "name": "bytune_pause",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Pause ByTune music.",
+    "args": []
+  },
+  {
+    "id": 207,
+    "name": "bytune_next",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Next track in ByTune.",
+    "args": []
+  },
+  {
+    "id": 208,
+    "name": "bytune_previous",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Previous track in ByTune.",
+    "args": []
+  },
+  {
+    "id": 209,
+    "name": "bytune_play_song",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Search and play a specific song on ByTune.",
+    "args": [
+      "song_name"
+    ]
+  },
+  {
+    "id": 210,
+    "name": "bytune_play_liked",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Play Liked Songs playlist on ByTune.",
+    "args": []
+  },
+  {
+    "id": 211,
+    "name": "bytune_search_play_quick",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Search song on ByTune using Ctrl+K and play first result.",
+    "args": [
+      "song_name"
+    ]
+  },
+  {
+    "id": 212,
+    "name": "open_vlc",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Open VLC media player.",
+    "args": []
+  },
+  {
+    "id": 213,
+    "name": "vlc_play",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Play or resume VLC video/audio.",
+    "args": []
+  },
+  {
+    "id": 214,
+    "name": "vlc_pause",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Pause VLC video/audio.",
+    "args": []
+  },
+  {
+    "id": 215,
+    "name": "vlc_next",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Next track in VLC.",
+    "args": []
+  },
+  {
+    "id": 216,
+    "name": "vlc_previous",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Previous track in VLC.",
+    "args": []
+  },
+  {
+    "id": 217,
+    "name": "vlc_volume_up",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Increase VLC volume.",
+    "args": []
+  },
+  {
+    "id": 218,
+    "name": "vlc_volume_down",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Decrease VLC volume.",
+    "args": []
+  },
+  {
+    "id": 219,
+    "name": "vlc_fullscreen",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Toggle VLC fullscreen.",
+    "args": []
+  },
+  {
+    "id": 220,
+    "name": "vlc_stop",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Stop VLC playback.",
+    "args": []
+  },
+  {
+    "id": 221,
+    "name": "open_discord",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Discord application.",
+    "args": []
+  },
+  {
+    "id": 222,
+    "name": "discord_mute",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle mute in Discord (Ctrl+Shift+M).",
+    "args": []
+  },
+  {
+    "id": 223,
+    "name": "discord_deafen",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle deafen in Discord (Ctrl+Shift+D).",
+    "args": []
+  },
+  {
+    "id": 224,
+    "name": "discord_push_to_talk",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle push-to-talk in Discord.",
+    "args": []
+  },
+  {
+    "id": 225,
+    "name": "discord_toggle_screen_share",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle screen share in Discord.",
+    "args": []
+  },
+  {
+    "id": 226,
+    "name": "open_loggy3",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Open Loggy3 application.",
+    "args": []
+  },
+  {
+    "id": 227,
+    "name": "loggy3_start",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Start recording in Loggy3 using image recognition first, then keyboard shortcut.",
+    "args": []
+  },
+  {
+    "id": 228,
+    "name": "loggy3_stop",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Stop recording in Loggy3 using image recognition first, then keyboard shortcut.",
+    "args": []
+  },
+  {
+    "id": 229,
+    "name": "loggy3_open_sessions",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Open Sessions view in Loggy3.",
+    "args": []
+  },
+  {
+    "id": 230,
+    "name": "loggy3_open_account",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Open Account settings in Loggy3.",
+    "args": []
+  },
+  {
+    "id": 231,
+    "name": "open_telegram",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Telegram Desktop application.",
+    "args": []
+  },
+  {
+    "id": 232,
+    "name": "telegram_search",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Search for chats, contacts, or messages in Telegram.",
+    "args": [
+      "query"
+    ]
+  },
+  {
+    "id": 233,
+    "name": "telegram_send_message",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Send a message in the currently open Telegram chat.",
+    "args": [
+      "message"
+    ]
+  },
+  {
+    "id": 234,
+    "name": "telegram_open_saved_messages",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Saved Messages (personal storage) in Telegram.",
+    "args": []
+  },
+  {
+    "id": 235,
+    "name": "telegram_open_archived",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Archived Chats in Telegram.",
+    "args": []
+  },
+  {
+    "id": 236,
+    "name": "telegram_navigate_next",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Navigate to next chat in Telegram (Ctrl+Tab or Alt+Down).",
+    "args": []
+  },
+  {
+    "id": 237,
+    "name": "telegram_navigate_prev",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Navigate to previous chat in Telegram (Ctrl+Shift+Tab or Alt+Up).",
+    "args": []
+  },
+  {
+    "id": 238,
+    "name": "telegram_reply_message",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Reply to the last message in Telegram (Ctrl+Up).",
+    "args": []
+  },
+  {
+    "id": 239,
+    "name": "telegram_edit_last_message",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Edit your last sent message in Telegram (Up arrow).",
+    "args": []
+  },
+  {
+    "id": 240,
+    "name": "telegram_attach_file",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Attach a file in Telegram (Ctrl+O).",
+    "args": []
+  },
+  {
+    "id": 241,
+    "name": "telegram_mute_chat",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Mute/unmute current Telegram chat (Ctrl+L).",
+    "args": []
+  },
+  {
+    "id": 242,
+    "name": "telegram_new_chat",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Start a new chat in Telegram (Ctrl+N).",
+    "args": []
   }
 ];

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Cpu, Search, Terminal, X } from 'lucide-react';
 import {
-  ALL_201_TOOLS,
+  ALL_242_TOOLS,
   TOOL_SUITE_CATEGORIES,
   type AssistantToolItem,
 } from '../data/tools201Data';
@@ -55,14 +55,14 @@ export function CommandPaletteModal({
 
     const matchingTools = (
       q
-        ? ALL_201_TOOLS.filter(
+        ? ALL_242_TOOLS.filter(
             (t) =>
               t.name.toLowerCase().includes(q) ||
               t.module.toLowerCase().includes(q) ||
               t.description.toLowerCase().includes(q) ||
               t.args.some((a) => a.toLowerCase().includes(q))
           )
-        : ALL_201_TOOLS.slice(0, 12)
+        : ALL_242_TOOLS.slice(0, 12)
     )
       .slice(0, 18)
       .map((t) => ({ kind: 'tool' as const, tool: t }));
@@ -90,7 +90,7 @@ export function CommandPaletteModal({
       className="cmdk-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Quick search 201 assistant tools and sections"
+      aria-label="Quick search 242 assistant tools and sections"
       onClick={onClose}
     >
       <div className="cmdk-dialog" onClick={(e) => e.stopPropagation()}>
@@ -100,7 +100,7 @@ export function CommandPaletteModal({
             ref={inputRef}
             type="search"
             className="cmdk-input"
-            placeholder="Jump to any of 201 tools or sections (e.g. vscode, excel, ocr, security)..."
+            placeholder="Jump to any of 242 tools or sections (e.g. vscode, excel, ocr, security)..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

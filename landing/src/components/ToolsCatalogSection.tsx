@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
-  ALL_201_TOOLS,
+  ALL_242_TOOLS,
   TOOL_SUITE_CATEGORIES,
   type AssistantToolItem,
   type ToolCategoryIconKey,
@@ -57,7 +57,7 @@ export function ToolsCatalogSection({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedToolName, setCopiedToolName] = useState<string | null>(null);
-  const [selectedTool, setSelectedTool] = useState<AssistantToolItem>(ALL_201_TOOLS[0]);
+  const [selectedTool, setSelectedTool] = useState<AssistantToolItem>(ALL_242_TOOLS[0]);
   const [expandedAll, setExpandedAll] = useState(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
 
@@ -77,7 +77,7 @@ export function ToolsCatalogSection({
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const cat of TOOL_SUITE_CATEGORIES) map[cat.id] = 0;
-    for (const tool of ALL_201_TOOLS) {
+    for (const tool of ALL_242_TOOLS) {
       map[tool.categoryId] = (map[tool.categoryId] ?? 0) + 1;
     }
     return map;
@@ -85,7 +85,7 @@ export function ToolsCatalogSection({
 
   const filteredTools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return ALL_201_TOOLS.filter((tool) => {
+    return ALL_242_TOOLS.filter((tool) => {
       if (selectedCategoryId !== 'all' && tool.categoryId !== selectedCategoryId) {
         return false;
       }
@@ -154,8 +154,8 @@ export function ToolsCatalogSection({
           <AnimatedHeading
             as="h2"
             id="tools-heading"
-            text="All 201 assistant tools organized by capability."
-            highlightWords={['201', 'assistant', 'tools']}
+            text="All 242 assistant tools organized by capability."
+            highlightWords={['242', 'assistant', 'tools']}
             className="section-head__title"
           />
           <p className="section-head__lead lead">
@@ -164,7 +164,7 @@ export function ToolsCatalogSection({
         </div>
 
         {/* Category Overview Bento Strip */}
-        <div className="tools-suite-strip" role="tablist" aria-label="201 assistant tool categories">
+        <div className="tools-suite-strip" role="tablist" aria-label="242 assistant tool categories">
           <button
             type="button"
             role="tab"
@@ -176,9 +176,9 @@ export function ToolsCatalogSection({
               <span className="suite-filter-card__icon">
                 <Layers size={16} strokeWidth={1.85} aria-hidden="true" />
               </span>
-              <span className="suite-filter-card__count">{ALL_201_TOOLS.length}</span>
+              <span className="suite-filter-card__count">{ALL_242_TOOLS.length}</span>
             </div>
-            <span className="suite-filter-card__name">All 201 Tools</span>
+            <span className="suite-filter-card__name">All 242 Tools</span>
           </button>
 
           {TOOL_SUITE_CATEGORIES.map((cat) => {
@@ -215,8 +215,8 @@ export function ToolsCatalogSection({
               <input
                 type="search"
                 className="tools-search-input"
-                placeholder="Search 201 tools by name, module, or argument (e.g. vscode, excel, ocr, whatsapp)..."
-                aria-label="Search 201 assistant tools"
+                placeholder="Search 242 tools by name, module, or argument (e.g. vscode, excel, ocr, whatsapp)..."
+                aria-label="Search 242 assistant tools"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -234,7 +234,7 @@ export function ToolsCatalogSection({
 
             <div className="tools-toolbar-meta">
               <span className="tools-count-readout">
-                Showing <strong>{filteredTools.length}</strong> of {ALL_201_TOOLS.length} tools
+                Showing <strong>{filteredTools.length}</strong> of {ALL_242_TOOLS.length} tools
               </span>
               <button
                 type="button"

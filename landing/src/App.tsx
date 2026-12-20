@@ -472,7 +472,7 @@ export function App() {
                   Voice &amp; Windows.
                 </h1>
                 <p>
-                  Real-time Gemini voice, screen vision, and 201 desktop tools built to feel effortless.
+                  Real-time Gemini voice, screen vision, and 242 desktop tools built to feel effortless.
                 </p>
                 <div className="cta">
                   <a
@@ -503,7 +503,7 @@ export function App() {
                   <svg viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M1 5q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0zm0 7q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0z" />
                   </svg>
-                  201 Tools
+                  242 Tools
                 </span>
                 <span>
                   <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -649,12 +649,12 @@ export function App() {
               </div>
             </section>
 
-            {/* 5. All 201 Tools Category-Wise Explorer */}
+            {/* 5. All 242 Tools Category-Wise Explorer */}
             <Suspense
               fallback={
                 <section id="tools" className="section section--compact">
                   <div className="container">
-                    <p className="lead">Loading 201 assistant tools...</p>
+                    <p className="lead">Loading 242 assistant tools...</p>
                   </div>
                 </section>
               }

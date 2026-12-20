@@ -256,7 +256,7 @@ export function TermsPage({ onNavigate }: PageProps) {
           <div className="legal-block">
             <h2>2. Desktop Automation &amp; Pilot Mode Responsibility</h2>
             <p>
-              Nova executes real Windows desktop, filesystem, editor, email, and messaging actions across 201 tool modules. You are responsible for reviewing actions taken on your machine, keeping Pilot Mode under supervision, and using the global <code>Esc × 2</code> emergency halt whenever needed.
+              Nova executes real Windows desktop, filesystem, editor, email, and messaging actions across 242 tool modules. You are responsible for reviewing actions taken on your machine, keeping Pilot Mode under supervision, and using the global <code>Esc × 2</code> emergency halt whenever needed.
             </p>
           </div>
 
@@ -306,7 +306,7 @@ export function NotFoundPage({ onNavigate }: PageProps) {
             This route is outside the Nova bridge.
           </h1>
           <p className="lead" style={{ color: 'var(--color-ink-2)' }}>
-            The page you requested does not exist or moved. Return to the main studio page to test the Neural Orb, inspect the 201 Windows tools, or download v2.1.
+            The page you requested does not exist or moved. Return to the main studio page to test the Neural Orb, inspect the 242 Windows tools, or download v2.1.
           </p>
           <div className="hero-actions">
             <button type="button" className="btn btn--primary" onClick={() => onNavigate('/')}>

@@ -8,7 +8,7 @@
 
 **Built by Sachin**
 
-A production-ready **Windows real-time voice, vision, and desktop automation AI assistant** powered by **LiveKit Agents**, **Google Gemini 2.5 Flash Native Audio Realtime**, **Hybrid Screen & Camera Vision**, and **200+ Windows automation tools** — running with a **Chrome / Browser App UI** synchronized with a **live emoji diagnostic terminal**.
+A production-ready **Windows real-time voice, vision, and desktop automation AI assistant** powered by **LiveKit Agents**, **Google Gemini 2.5 Flash Native Audio Realtime**, **Hybrid Screen & Camera Vision**, and **242 Windows automation tools** — running with a **Chrome / Browser App UI** synchronized with a **live emoji diagnostic terminal**.
 
 ---
 
@@ -20,7 +20,7 @@ A production-ready **Windows real-time voice, vision, and desktop automation AI 
   - First-run 6-step Setup Wizard (name, preferred address, voice, `GOOGLE_API_KEY`, real-time voiceprint recording)
   - Windows **DPAPI** encrypted credential vault + NTFS user-only ACLs
 - **SHA-256 Verification (`v2.1`):**
-  - `NovaVoiceAssistant-Setup.exe`: `977DAE103BACDBC0A2B2278E122E6B932E7170FA08B0D41CB429EB63DB0BA3D9`
+  - `NovaVoiceAssistant-Setup.exe`: `550BF6A2130B9651739B3950BF79F8561FEEA86148B0063D4ADC1682CA1559E3` (55.4 MB)
 
 > After installing, enter your own `GOOGLE_API_KEY` in the first-run setup wizard (or set it in Windows Environment Variables) and start speaking immediately.
 
@@ -62,7 +62,7 @@ A production-ready **Windows real-time voice, vision, and desktop automation AI 
 - **Live Camera Vision (`Tools/camera_analysis.py`):** Real-time webcam frame inspection from the UI's Vision drawer.
 - **Pilot Mode:** Captures live screen context, plans desktop actions with Gemini function calling, updates the Win32 Pilot Pill in real time, and supports instant `Esc × 2` cancellation.
 
-### 4. 200+ Desktop, Developer & Productivity Tools (`Tools/`)
+### 4. 242 Desktop, Developer & Productivity Tools (`Tools/`)
 - **Windows & App Control:** Open apps/websites (`open_app.py`), list/focus/resize windows (`manage_windows.py`), keyboard/clipboard automation (`press_key.py`), mouse/desktop control (`desktop_control.py`), smooth scrolling (`scroll_content.py`), volume/brightness/system status/weather (`time_volume_bright.py`), power actions (`system_power_action.py`), OCR text click/find (`click_on_text.py`), Windows toast notification reader (`notification_monitor.py`).
 - **Developer & VS Code Suite:** Full VS Code automation (`Tools/vscode_tools.py`), AI code fixer (`code_handler.py`), multi-file code generator & runner (`code_generator.py`), multi-file HTML/CSS/JS website builder (`website_maker.py`).
 - **Documents & Media:** PDF question solver & generator (`pdf_reader.py`), Excel sheet automation (`excel_data_entery.py`), Word/Excel/PPT/Image-to-PDF conversion (`document_converter.py`), screenshot capture (`screen_short.py`), AI image generation (`generate_ai_image.py`), Spotify/YouTube playback (`youtube_videos.py`), web search & scraping (`search_web.py`, `webScrping.py`).
@@ -83,7 +83,7 @@ A production-ready **Windows real-time voice, vision, and desktop automation AI 
 
 ```text
 .
-├── agent.py                     # LiveKit Agents worker (201 tools, Native Audio, event bridge)
+├── agent.py                     # LiveKit Agents worker (242 tools, Native Audio, event bridge)
 ├── prompts.py                   # Humanlike conversational prompt builder & rolling memory loader
 ├── tools.py                     # Shared runtime hooks for reminders & scheduled tasks
 ├── requirements.txt             # Python dependencies

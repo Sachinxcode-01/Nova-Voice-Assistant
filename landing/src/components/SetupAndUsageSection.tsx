@@ -94,7 +94,7 @@ const PROCESS_PIPELINE = [
   {
     step: '03',
     tag: 'Tool Dispatch',
-    title: '201 Modular Windows Tools',
+    title: '242 Modular Windows Tools',
     detail:
       'Dispatches verified calls across Tools/ (VS Code, Excel, PDF, OCR click, messaging) while streaming diffs to the live console.',
   },

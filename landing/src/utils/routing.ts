@@ -59,7 +59,7 @@ export const PAGE_META: Record<AppRoute, PageMetaSpec> = {
   '/': {
     title: 'Nova Voice Assistant: Real-Time Windows Voice, Vision & Desktop Automation',
     description:
-      'Real-time Gemini Live voice, hybrid screen and camera vision, and 201 Windows desktop automation tools secured by a local DPAPI vault.',
+      'Real-time Gemini Live voice, hybrid screen and camera vision, and 242 Windows desktop automation tools secured by a local DPAPI vault.',
     robots: 'index, follow',
   },
   '/privacy': {
@@ -83,7 +83,7 @@ export const PAGE_META: Record<AppRoute, PageMetaSpec> = {
   '404': {
     title: '404 — Page Not Found | Nova Voice Assistant',
     description:
-      'The requested Nova Voice Assistant page could not be found. Return home to download v2.1 or inspect the 201 Windows automation tools.',
+      'The requested Nova Voice Assistant page could not be found. Return home to download v2.1 or inspect the 242 Windows automation tools.',
     robots: 'noindex, follow',
   },
 };

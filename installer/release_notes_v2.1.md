@@ -33,7 +33,7 @@ A fast, natural voice assistant for Windows. It listens to your tone, answers qu
 
 | File | Size | SHA256 |
 |---|---|---|
-| `NovaVoiceAssistant-Setup.exe` | 154,992,644 bytes | `40122F40F6C9587A562F3A86BB19CAAA4BEE754972ADD6F2793EBB62EB4B59F9` |
+| `NovaVoiceAssistant-Setup.exe` | 58,106,884 bytes (55.4 MB) | `550BF6A2130B9651739B3950BF79F8561FEEA86148B0063D4ADC1682CA1559E3` |
 | `NovaVoiceAssistant-Setup.sha256.txt` | 65 bytes | hash file |
 
 To check the file: run `certutil -hashfile NovaVoiceAssistant-Setup.exe SHA256` in Command Prompt.
