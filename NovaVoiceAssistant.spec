@@ -1,11 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-
 a = Analysis(
     ['agent.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('nova_ui/dist', 'nova_ui/dist')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
