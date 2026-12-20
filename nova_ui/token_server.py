@@ -686,7 +686,9 @@ def _health_payload() -> dict[str, Any]:
             "wakeWord": os.environ.get("NOVA_WAKE_WORD", "1")
             not in ("0", "false", "no"),
             "bargeIn": os.environ.get("NOVA_BARGE_IN", "1") not in ("0", "false", "no"),
-            "pauseMs": max(150, min(1500, int(os.environ.get("NOVA_PAUSE_MS", "300") or "300"))),
+            "pauseMs": max(
+                150, min(1500, int(os.environ.get("NOVA_PAUSE_MS", "300") or "300"))
+            ),
             "ownerLock": os.environ.get("NOVA_OWNER_LOCK", "0") in ("1", "true", "yes"),
             "voiceprintEnrolled": vp_info["enrolled"],
             "tourDone": (
@@ -1211,8 +1213,10 @@ class BridgeHub:
                         updates["USER_NAME"] = str(s["callUser"]).strip()
                 if s.get("lang"):
                     updates["LAN"] = lang_map.get(str(s["lang"]), str(s["lang"]))
-                # Fixed default voice: keep Leda for the native LiveKit audio.
-                updates["NOVA_VOICE"] = "Leda"
+                if s.get("ttsEngine") in (None, "ultron"):
+                    voice_choice = str(s.get("voiceId") or "").strip()
+                    if voice_choice in gemini_voices:
+                        updates["NOVA_VOICE"] = voice_choice
                 if s.get("replies"):
                     updates["NOVA_REPLIES"] = str(s["replies"])
                 if "wakeWord" in s:
@@ -1445,13 +1449,26 @@ class BridgeHub:
             if lang_pref == "hi-IN"
             else f" Preferred language context: {lang_pref}."
         )
-        sys_prompt = (
-            f"You are {assistant_name} (Nova Voice Assistant on Windows), built and created by {creator_name}. "
-            f"Your creator and owner is {owner_name}. {style_note} "
-            "Talk like a warm, emotionally aware human friend: natural sentences, contractions, "
-            "brief and never robotic."
-            f"{user_note}{lang_note}"
-        )
+        try:
+            from prompts import build_text_chat_instruction
+
+            sys_prompt = build_text_chat_instruction(
+                assistant_name=assistant_name,
+                creator_name=creator_name,
+                owner_name=owner_name,
+                style_note=style_note,
+                user_note=user_note,
+                lang_note=lang_note,
+            )
+        except Exception:
+            sys_prompt = (
+                f"You are {assistant_name} (Nova Voice Assistant on Windows), built and created by {creator_name}. "
+                f"Your creator and owner is {owner_name}. {style_note} "
+                "Respond directly like a warm, emotionally aware human teammate. "
+                "Never label or announce what type of expression, emotion, or reply you are giving "
+                "(no 'Greeting:', 'It is a greeting', '(laughs)', or stage directions)."
+                f"{user_note}{lang_note}"
+            )
 
         reply_text = ""
         api_key = _clean_val("GOOGLE_API_KEY")
@@ -2213,7 +2230,10 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                 "tool": str(ev.get("tool") or ""),
                 "summary": str(ev.get("summary") or "")[:300],
             }
-            _tlog("SAFETY", f"confirmation requested: {HUB.safety_state['pending']['tool']}")
+            _tlog(
+                "SAFETY",
+                f"confirmation requested: {HUB.safety_state['pending']['tool']}",
+            )
             await HUB.broadcast({"type": "safety_state", "state": HUB.safety_state})
         elif etype == "instant_action":
             _tlog("INSTANT", f"{ev.get('text')} -> {ev.get('reply')}")

@@ -3,7 +3,6 @@ import asyncio
 import importlib
 import json
 import logging
-import math
 import os
 import re
 import sys
@@ -18,6 +17,7 @@ from dotenv import load_dotenv
 if os.name == "nt":
     try:
         import ctypes
+
         ctypes.windll.kernel32.SetConsoleOutputCP(65001)
         ctypes.windll.kernel32.SetConsoleCP(65001)
     except Exception:
@@ -81,6 +81,7 @@ except Exception:
 
 try:
     from livekit.plugins.google.realtime import RealtimeModel
+
     network_available = True
 except ImportError as _imp_err:
     print(f"Warning: Google RealtimeModel unavailable: {_imp_err}")
@@ -94,11 +95,12 @@ from prompts import (
     build_agent_instruction,
     build_session_instruction,
     get_memory_path,
+    sanitize_spoken_reply,
 )
 import instant_router
 from safety_gate import safety_gate, handle_voice_reply as safety_voice_reply
-from Tools.context_aware import context_engine, record_command, get_suggestions, predict_next
-from Tools.voice_enhancer import enhance, process_voice_command, get_intent, get_chain
+from Tools.context_aware import predict_next, record_command
+from Tools.voice_enhancer import enhance
 
 # =========================
 # TOOLS (ALL)
@@ -137,7 +139,11 @@ from Tools.code_generator import generate_and_type_code, run_file_in_vscode
 from Tools.news_provider import get_top_news
 from Tools.youtube_videos import play_media
 from Tools.reminder import set_reminder, view_reminders, cancel_reminder
-from Tools.schedule_task import schedule_task, view_scheduled_tasks, cancel_scheduled_task
+from Tools.schedule_task import (
+    schedule_task,
+    view_scheduled_tasks,
+    cancel_scheduled_task,
+)
 from Tools.screen_short import screen_short
 from Tools.pdf_reader import solve_pdf_questions
 from Tools.send_media_whatsapp import send_media_to_whatsapp
@@ -377,7 +383,11 @@ from Tools.notification_monitor import get_active_notifications
 
 def _get_log_path() -> str:
     if getattr(sys, "frozen", False):
-        d = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaVoiceAssistant" / "logs"
+        d = (
+            Path(os.environ.get("LOCALAPPDATA", Path.home()))
+            / "NovaVoiceAssistant"
+            / "logs"
+        )
         d.mkdir(parents=True, exist_ok=True)
         return str(d / "chat_log.txt")
     return "chat_log.txt"
@@ -386,6 +396,24 @@ def _get_log_path() -> str:
 # =========================
 # MAIN AGENT
 # =========================
+_VALID_GEMINI_VOICES = {
+    "Charon",
+    "Aoede",
+    "Kore",
+    "Puck",
+    "Fenrir",
+    "Zephyr",
+    "Leda",
+    "Orus",
+}
+
+
+def _resolve_gemini_voice() -> str:
+    """Return the configured Gemini Live voice profile, defaulting to Leda."""
+    raw = os.getenv("NOVA_VOICE", "Leda").strip() or "Leda"
+    return raw if raw in _VALID_GEMINI_VOICES else "Leda"
+
+
 class UltimateAdvancedNova(Agent):
     def __init__(self):
         import tools
@@ -403,6 +431,7 @@ class UltimateAdvancedNova(Agent):
         self._current_session: Optional[AgentSession] = None
         self._chat_log_path = _get_log_path()
         self._memory_path = get_memory_path()
+        self._voice_name = _resolve_gemini_voice()
 
         self._seen_notifications: set = set()
         self._notifications_primed = False
@@ -675,20 +704,31 @@ class UltimateAdvancedNova(Agent):
             return None
         api_key = os.getenv("GOOGLE_API_KEY", "").strip()
         if not api_key:
-            print("Warning: GOOGLE_API_KEY is not set; voice LLM disabled until configured.", flush=True)
+            print(
+                "Warning: GOOGLE_API_KEY is not set; voice LLM disabled until configured.",
+                flush=True,
+            )
             return None
 
-        model_name = os.getenv("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025").strip()
-        # Fixed default: Leda is the native Gemini voice with the Indian-language delivery.
-        voice_name = "Leda"
+        model_name = os.getenv(
+            "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+        ).strip()
+        voice_name = _resolve_gemini_voice()
+        self._voice_name = voice_name
 
         try:
             pause_ms = int(os.getenv("NOVA_PAUSE_MS", "250").strip() or "250")
         except ValueError:
             pause_ms = 250
         # Balanced endpointing: fast enough for responsiveness, slow enough for natural pauses
-        silence_ms = max(150, min(400, pause_ms if os.getenv("NOVA_PAUSE_MS") else 250))
-        proactive = os.getenv("NOVA_PROACTIVE", "0").strip().lower() in ("1", "true", "yes")
+        silence_ms = max(
+            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 250)
+        )
+        proactive = os.getenv("NOVA_PROACTIVE", "0").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
 
         return RealtimeModel(
             model=model_name,
@@ -705,7 +745,9 @@ class UltimateAdvancedNova(Agent):
             ),
             # Keep the server-side session state so a dropped link can resume.
             session_resumption=genai_types.SessionResumptionConfig(),
-            conn_options=APIConnectOptions(max_retry=5, retry_interval=1.0, timeout=15.0),
+            conn_options=APIConnectOptions(
+                max_retry=5, retry_interval=1.0, timeout=15.0
+            ),
             context_window_compression=genai_types.ContextWindowCompressionConfig(
                 sliding_window=genai_types.SlidingWindow(),
             ),
@@ -758,7 +800,9 @@ class UltimateAdvancedNova(Agent):
                 data = data[-200:]
             store["turns"] = data
             store.setdefault("app_notes", {})
-            p.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
+            p.write_text(
+                json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
         except Exception as e:
             logger.debug(f"Memory save skipped: {e}")
 
@@ -769,9 +813,15 @@ class UltimateAdvancedNova(Agent):
     def set_session(self, session: AgentSession):
         self._current_session = session
 
-        if os.getenv("NOVA_NOTIFICATIONS", "1").strip().lower() not in ("0", "false", "no"):
+        if os.getenv("NOVA_NOTIFICATIONS", "1").strip().lower() not in (
+            "0",
+            "false",
+            "no",
+        ):
             if self._notification_task is None or self._notification_task.done():
-                self._notification_task = asyncio.create_task(self._monitor_notifications())
+                self._notification_task = asyncio.create_task(
+                    self._monitor_notifications()
+                )
 
     async def _monitor_notifications(self):
         """Poll Windows notifications every 4s and announce only newly arrived ones."""
@@ -780,12 +830,12 @@ class UltimateAdvancedNova(Agent):
                 notifications = await asyncio.to_thread(get_active_notifications)
                 if not self._notifications_primed:
                     for notif in notifications:
-                        nid = f"{notif.get('app','')}|{notif.get('title','')}|{notif.get('body','')}"
+                        nid = f"{notif.get('app', '')}|{notif.get('title', '')}|{notif.get('body', '')}"
                         self._seen_notifications.add(nid)
                     self._notifications_primed = True
                 else:
                     for notif in notifications:
-                        nid = f"{notif.get('app','')}|{notif.get('title','')}|{notif.get('body','')}"
+                        nid = f"{notif.get('app', '')}|{notif.get('title', '')}|{notif.get('body', '')}"
                         if nid not in self._seen_notifications:
                             self._seen_notifications.add(nid)
                             await self._trigger_notification(notif)
@@ -816,7 +866,9 @@ class UltimateAdvancedNova(Agent):
                 await self._current_session.generate_reply(instructions=instruction)
             except Exception as e:
                 logger.debug(f"Failed to announce notification: {e}")
-        await self._log_conversation("System", f"Notification [{app}]: {title} — {body}")
+        await self._log_conversation(
+            "System", f"Notification [{app}]: {title} — {body}"
+        )
 
     # =========================
     # REMINDER SYSTEM
@@ -870,7 +922,7 @@ class UltimateAdvancedNova(Agent):
     async def _trigger_reminder(self, reminder_id: str, reminder: Dict[str, Any]):
         text = reminder["text"]
         instruction = (
-            f"The user's reminder is due right now: \"{text}\". "
+            f'The user\'s reminder is due right now: "{text}". '
             f"Speak up warmly and clearly to remind them in their preferred language."
         )
         if self._current_session:
@@ -878,7 +930,9 @@ class UltimateAdvancedNova(Agent):
                 await self._current_session.generate_reply(instructions=instruction)
             except Exception as e:
                 logger.debug(f"Failed to deliver reminder: {e}")
-        await self._log_conversation("System", f"Reminder triggered [{reminder_id}]: {text}")
+        await self._log_conversation(
+            "System", f"Reminder triggered [{reminder_id}]: {text}"
+        )
 
     # =========================
     # SCHEDULED TASKS SYSTEM
@@ -950,7 +1004,10 @@ class UltimateAdvancedNova(Agent):
         bridge = os.getenv("NOVA_BRIDGE_URL", "http://127.0.0.1:8787").rstrip("/")
         try:
             import aiohttp
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1.0)) as s:
+
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=1.0)
+            ) as s:
                 await s.post(f"{bridge}/agent/event", json=payload)
         except Exception:
             pass
@@ -977,19 +1034,27 @@ async def entrypoint(ctx: agents.JobContext):
             "Set GOOGLE_API_KEY in Nova settings or .env."
         )
 
-    allow_barge_in = os.getenv("NOVA_BARGE_IN", "1").strip().lower() not in ("0", "false", "no")
+    allow_barge_in = os.getenv("NOVA_BARGE_IN", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
     try:
         pause_raw = int(os.getenv("NOVA_PAUSE_MS", "250").strip() or "250")
     except ValueError:
         pause_raw = 250
-    endpoint_delay = max(0.2, min(0.5, pause_raw / 1000.0))
+    endpoint_delay = max(0.15, min(1.5, pause_raw / 1000.0))
 
     # Auto-reconnect settings (0 disables the feature).
     try:
         keepalive_interval = float(os.getenv("NOVA_GEMINI_KEEPALIVE_SEC", "45") or "45")
     except ValueError:
         keepalive_interval = 45.0
-    auto_reconnect = os.getenv("NOVA_GEMINI_RECONNECT", "1").strip().lower() not in ("0", "false", "no")
+    auto_reconnect = os.getenv("NOVA_GEMINI_RECONNECT", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
 
     # Global safety gate: double-Esc abort, drive-mode takeover, mode state.
     safety_gate.start_listener()
@@ -1007,7 +1072,9 @@ async def entrypoint(ctx: agents.JobContext):
 
     def _on_safety_abort() -> None:
         try:
-            event_loop.call_soon_threadsafe(lambda: asyncio.create_task(_stop_playback()))
+            event_loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(_stop_playback())
+            )
         except Exception:
             pass
 
@@ -1033,7 +1100,9 @@ async def entrypoint(ctx: agents.JobContext):
             return
         print(f"⚡ [INSTANT] {txt} -> {reply}", flush=True)
         asyncio.create_task(
-            agent._emit_bridge_event({"type": "instant_action", "text": txt, "reply": reply})
+            agent._emit_bridge_event(
+                {"type": "instant_action", "text": txt, "reply": reply}
+            )
         )
         state = str(getattr(session, "agent_state", "") or "").lower()
         if state in ("thinking", "speaking"):
@@ -1061,20 +1130,30 @@ async def entrypoint(ctx: agents.JobContext):
 
     # Idle follow-up: when the user is quiet for a while, Nova asks one short,
     # human follow-up question about the last topic. No tool calls.
-    idle_enabled = os.getenv("NOVA_IDLE_FOLLOWUP", "1").strip().lower() not in ("0", "false", "no")
+    idle_enabled = os.getenv("NOVA_IDLE_FOLLOWUP", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
     try:
         idle_after = max(30.0, float(os.getenv("NOVA_IDLE_AFTER_SEC", "120") or "120"))
     except ValueError:
         idle_after = 120.0
     try:
-        idle_repeat = max(30.0, float(os.getenv("NOVA_IDLE_REPEAT_SEC", "180") or "180"))
+        idle_repeat = max(
+            30.0, float(os.getenv("NOVA_IDLE_REPEAT_SEC", "180") or "180")
+        )
     except ValueError:
         idle_repeat = 180.0
     try:
         idle_max = max(0, int(os.getenv("NOVA_IDLE_MAX", "2") or "2"))
     except ValueError:
         idle_max = 2
-    instant_stop_enabled = os.getenv("NOVA_INSTANT_STOP", "1").strip().lower() not in ("0", "false", "no")
+    instant_stop_enabled = os.getenv("NOVA_INSTANT_STOP", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
     idle: Dict[str, Any] = {
         "last_user_at": None,
         "last_followup_at": None,
@@ -1130,7 +1209,9 @@ async def entrypoint(ctx: agents.JobContext):
                 idle["last_followup_at"] = now
                 waited = since_user if since_followup is None else since_followup
                 mins = max(1, int(round(waited / 60.0)))
-                recent_user = " | ".join(idle["user_texts"][-2:]) or "(no words captured)"
+                recent_user = (
+                    " | ".join(idle["user_texts"][-2:]) or "(no words captured)"
+                )
                 last_reply = (idle["assistant_text"] or "(no reply captured)")[:240]
                 instruction = (
                     f"The user has been quiet for about {mins} minute(s) after your last exchange. "
@@ -1146,7 +1227,9 @@ async def entrypoint(ctx: agents.JobContext):
                     flush=True,
                 )
                 try:
-                    handle = session.generate_reply(instructions=instruction, tool_choice="none")
+                    handle = session.generate_reply(
+                        instructions=instruction, tool_choice="none"
+                    )
                     await asyncio.wait_for(handle, timeout=30.0)
                 except Exception as idle_err:
                     logger.debug(f"Idle follow-up failed: {idle_err}")
@@ -1169,10 +1252,12 @@ async def entrypoint(ctx: agents.JobContext):
                 return
             import numpy as np
 
-            samples = np.frombuffer(frame.data.tobytes(), dtype=np.int16).astype(np.float32)
+            samples = np.frombuffer(frame.data.tobytes(), dtype=np.int16).astype(
+                np.float32
+            )
             if samples.size == 0:
                 return
-            rms = float(np.sqrt(np.mean(samples ** 2))) / 32768.0
+            rms = float(np.sqrt(np.mean(samples**2))) / 32768.0
             now = time.monotonic()
             if rms >= 0.015:
                 latency["last_voice"] = now
@@ -1180,7 +1265,9 @@ async def entrypoint(ctx: agents.JobContext):
                     latency["user_speaking"] = True
                     latency["speech_start"] = now
                     latency["generation_at"] = None
-            elif latency["user_speaking"] and now - float(latency["last_voice"]) >= 0.35:
+            elif (
+                latency["user_speaking"] and now - float(latency["last_voice"]) >= 0.35
+            ):
                 latency["user_speaking"] = False
                 started = latency.get("speech_start")
                 last_voice = float(latency.get("last_voice") or now)
@@ -1201,7 +1288,9 @@ async def entrypoint(ctx: agents.JobContext):
             spectrum["last_print"] = now
             import numpy as np
 
-            samples = np.frombuffer(frame.data.tobytes(), dtype=np.int16).astype(np.float32)
+            samples = np.frombuffer(frame.data.tobytes(), dtype=np.int16).astype(
+                np.float32
+            )
             if samples.size < 256:
                 return
             if samples.size > 1024:
@@ -1226,9 +1315,10 @@ async def entrypoint(ctx: agents.JobContext):
             spectrum["bands"] = prev
             chars = " ▁▂▃▄▅▆▇█"
             bar = "".join(
-                chars[min(len(chars) - 1, int(v * (len(chars) - 1) + 0.5))] for v in prev
+                chars[min(len(chars) - 1, int(v * (len(chars) - 1) + 0.5))]
+                for v in prev
             )
-            rms = float(np.sqrt(np.mean(samples ** 2))) / 32768.0
+            rms = float(np.sqrt(np.mean(samples**2))) / 32768.0
             vol = min(100, int(rms * 220))
             sys.stdout.write(f"[SPECTRUM] 🎤 MIC {bar} {vol:3d}%\n")
             sys.stdout.flush()
@@ -1291,7 +1381,9 @@ async def entrypoint(ctx: agents.JobContext):
             try:
                 st = str(getattr(ev, "new_state", "") or "").lower()
                 if st in ("listening", "thinking", "speaking", "idle"):
-                    asyncio.create_task(agent._emit_bridge_event({"type": "agent_state", "state": st}))
+                    asyncio.create_task(
+                        agent._emit_bridge_event({"type": "agent_state", "state": st})
+                    )
             except Exception:
                 pass
 
@@ -1309,7 +1401,9 @@ async def entrypoint(ctx: agents.JobContext):
                         return
                     speech_end = last_voice
                     started = latency.get("speech_start")
-                    latency["detect_s"] = max(0.0, last_voice - started) if started else 0.0
+                    latency["detect_s"] = (
+                        max(0.0, last_voice - started) if started else 0.0
+                    )
                     latency["user_speaking"] = False
                 latency["speech_end"] = None
                 if now - speech_end > 30.0:
@@ -1346,19 +1440,25 @@ async def entrypoint(ctx: agents.JobContext):
                     args = str(getattr(call, "arguments", "{}"))
                     out_obj = outputs[idx] if idx < len(outputs) else None
                     res_txt = str(getattr(out_obj, "output", "") or "Done")[:400]
-                    print(f"🛠️ [TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True)
-                    asyncio.create_task(agent._emit_bridge_event({
-                        "type": "tool_event",
-                        "item": {
-                            "id": f"tool-{int(time.time()*1000)}-{idx}",
-                            "name": name,
-                            "args": args,
-                            "result": res_txt,
-                            "ts": int(time.time() * 1000),
-                            "channel": "voice",
-                            "status": "done",
-                        },
-                    }))
+                    print(
+                        f"🛠️ [TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True
+                    )
+                    asyncio.create_task(
+                        agent._emit_bridge_event(
+                            {
+                                "type": "tool_event",
+                                "item": {
+                                    "id": f"tool-{int(time.time() * 1000)}-{idx}",
+                                    "name": name,
+                                    "args": args,
+                                    "result": res_txt,
+                                    "ts": int(time.time() * 1000),
+                                    "channel": "voice",
+                                    "status": "done",
+                                },
+                            }
+                        )
+                    )
             except Exception:
                 pass
 
@@ -1391,7 +1491,9 @@ async def entrypoint(ctx: agents.JobContext):
                 if instant_stop_enabled and _INSTANT_STOP_RE.match(txt.lower()):
                     state = str(getattr(session, "agent_state", "") or "").lower()
                     if state in ("thinking", "speaking"):
-                        print("⚡ [INSTANT] Stop command heard. Interrupting.", flush=True)
+                        print(
+                            "⚡ [INSTANT] Stop command heard. Interrupting.", flush=True
+                        )
                         asyncio.create_task(session.interrupt())
             except Exception:
                 pass
@@ -1414,6 +1516,8 @@ async def entrypoint(ctx: agents.JobContext):
                         text = c
                 if role in ("user", "assistant") and text:
                     clean_text = str(text).strip()
+                    if role == "assistant":
+                        clean_text = sanitize_spoken_reply(clean_text) or clean_text
                     who = "user" if role == "user" else "ultron"
                     if role == "user":
                         _mark_user_activity(clean_text, remember=True)
@@ -1421,25 +1525,36 @@ async def entrypoint(ctx: agents.JobContext):
                         try:
                             nxt = predict_next(clean_text)
                             if nxt:
-                                asyncio.create_task(agent._emit_bridge_event({
-                                    "type": "context_suggestion",
-                                    "item": {"predicted_next": nxt, "ts": int(time.time() * 1000)},
-                                }))
+                                asyncio.create_task(
+                                    agent._emit_bridge_event(
+                                        {
+                                            "type": "context_suggestion",
+                                            "item": {
+                                                "predicted_next": nxt,
+                                                "ts": int(time.time() * 1000),
+                                            },
+                                        }
+                                    )
+                                )
                         except Exception:
                             pass
                     else:
                         idle["assistant_text"] = clean_text[:400]
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
                     agent.append_memory_turn(role, clean_text)
-                    asyncio.create_task(agent._emit_bridge_event({
-                        "type": "transcript",
-                        "item": {
-                            "id": f"lk-{int(time.time()*1000)}",
-                            "who": who,
-                            "text": clean_text,
-                            "ts": int(time.time() * 1000),
-                        },
-                    }))
+                    asyncio.create_task(
+                        agent._emit_bridge_event(
+                            {
+                                "type": "transcript",
+                                "item": {
+                                    "id": f"lk-{int(time.time() * 1000)}",
+                                    "who": who,
+                                    "text": clean_text,
+                                    "ts": int(time.time() * 1000),
+                                },
+                            }
+                        )
+                    )
             except Exception:
                 pass
 
@@ -1447,7 +1562,9 @@ async def entrypoint(ctx: agents.JobContext):
         def _on_room_data(packet):
             try:
                 topic = getattr(packet, "topic", "")
-                raw = bytes(getattr(packet, "data", b"") or b"").decode("utf-8", errors="replace")
+                raw = bytes(getattr(packet, "data", b"") or b"").decode(
+                    "utf-8", errors="replace"
+                )
                 if topic == "lk.control" and raw:
                     payload = json.loads(raw)
                     if payload.get("type") == "interrupt":
@@ -1458,7 +1575,9 @@ async def entrypoint(ctx: agents.JobContext):
 
         return session, _on_room_data
 
-    async def keepalive_watchdog(session: AgentSession, restart_needed: asyncio.Event, started_at: float):
+    async def keepalive_watchdog(
+        session: AgentSession, restart_needed: asyncio.Event, started_at: float
+    ):
         """Send quiet keep-alive audio and restart the session if Gemini does not come back."""
         # 100 ms of silence at 16 kHz mono. Server VAD ignores it, but the socket sees traffic.
         silent_frame = rtc.AudioFrame(
@@ -1475,13 +1594,20 @@ async def entrypoint(ctx: agents.JobContext):
             await asyncio.sleep(2)
             try:
                 activity = getattr(session, "_activity", None)
-                rt = getattr(activity, "realtime_llm_session", None) if activity is not None else None
+                rt = (
+                    getattr(activity, "realtime_llm_session", None)
+                    if activity is not None
+                    else None
+                )
             except Exception:
                 rt = None
 
             if rt is None:
                 if auto_reconnect and time.monotonic() - started_at > 20:
-                    print("♻️ [GEMINI] No voice link found. Restarting voice session...", flush=True)
+                    print(
+                        "♻️ [GEMINI] No voice link found. Restarting voice session...",
+                        flush=True,
+                    )
                     restart_needed.set()
                     return
                 continue
@@ -1511,6 +1637,7 @@ async def entrypoint(ctx: agents.JobContext):
             # Real Gemini turn start: emitted when the model starts its reply.
             if not getattr(rt, "_nova_latency_hooked", False):
                 try:
+
                     def _on_model_generation(_ev):
                         latency["generation_at"] = time.monotonic()
 
@@ -1521,7 +1648,10 @@ async def entrypoint(ctx: agents.JobContext):
 
             main_task = getattr(rt, "_main_atask", None)
             if auto_reconnect and main_task is not None and main_task.done():
-                print("♻️ [GEMINI] Voice link task stopped. Restarting voice session...", flush=True)
+                print(
+                    "♻️ [GEMINI] Voice link task stopped. Restarting voice session...",
+                    flush=True,
+                )
                 restart_needed.set()
                 return
 
@@ -1536,9 +1666,19 @@ async def entrypoint(ctx: agents.JobContext):
             else:
                 if had_connection and dropped_at is None:
                     dropped_at = time.monotonic()
-                    print("♻️ [GEMINI] Voice link dropped. Auto-reconnecting...", flush=True)
-                if auto_reconnect and dropped_at is not None and time.monotonic() - dropped_at > 20:
-                    print("♻️ [GEMINI] Auto-reconnect timed out. Restarting voice session...", flush=True)
+                    print(
+                        "♻️ [GEMINI] Voice link dropped. Auto-reconnecting...",
+                        flush=True,
+                    )
+                if (
+                    auto_reconnect
+                    and dropped_at is not None
+                    and time.monotonic() - dropped_at > 20
+                ):
+                    print(
+                        "♻️ [GEMINI] Auto-reconnect timed out. Restarting voice session...",
+                        flush=True,
+                    )
                     restart_needed.set()
                     return
 
@@ -1561,7 +1701,9 @@ async def entrypoint(ctx: agents.JobContext):
     # Per-app notes: track the foreground window and refresh instructions on change.
     app_notes_state: Dict[str, Any] = {"title": None, "instructions": None}
 
-    async def app_notes_watchdog(session: AgentSession, stop_event: asyncio.Event) -> None:
+    async def app_notes_watchdog(
+        session: AgentSession, stop_event: asyncio.Event
+    ) -> None:
         while not room_closed.is_set() and not stop_event.is_set():
             try:
                 title = await asyncio.to_thread(foreground_window_title)
@@ -1616,9 +1758,14 @@ async def entrypoint(ctx: agents.JobContext):
                         "type": "agent_runtime",
                         "livekitConnected": True,
                         "aiConnected": agent.llm is not None,
-                        "voice": os.getenv("NOVA_VOICE", "Leda").strip() or "Leda",
-                        "model": os.getenv("NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025").strip(),
-                        "room": getattr(ctx.room, "name", os.getenv("NOVA_ROOM", "nova-room")),
+                        "voice": agent._voice_name,
+                        "model": os.getenv(
+                            "NOVA_GEMINI_MODEL",
+                            "gemini-2.5-flash-native-audio-preview-12-2025",
+                        ).strip(),
+                        "room": getattr(
+                            ctx.room, "name", os.getenv("NOVA_ROOM", "nova-room")
+                        ),
                     }
                 )
 
@@ -1644,8 +1791,13 @@ async def entrypoint(ctx: agents.JobContext):
             if restart_count == 0:
                 print("🎙️ Nova is LIVE & READY (listening in real time)", flush=True)
             else:
-                print(f"♻️ [AGENT] Voice session reconnected automatically (restart #{restart_count})", flush=True)
-                await agent._emit_bridge_event({"type": "agent_state", "state": "listening"})
+                print(
+                    f"♻️ [AGENT] Voice session reconnected automatically (restart #{restart_count})",
+                    flush=True,
+                )
+                await agent._emit_bridge_event(
+                    {"type": "agent_state", "state": "listening"}
+                )
 
             waiters = [
                 asyncio.create_task(session_closed.wait()),
@@ -1662,7 +1814,9 @@ async def entrypoint(ctx: agents.JobContext):
             notes_stop.set()
             notes_task.cancel()
             watchdog_task.cancel()
-            await asyncio.gather(watchdog_task, idle_task, notes_task, return_exceptions=True)
+            await asyncio.gather(
+                watchdog_task, idle_task, notes_task, return_exceptions=True
+            )
             current_session["session"] = None
 
             intentional["closing"] = True
@@ -1689,7 +1843,11 @@ async def entrypoint(ctx: agents.JobContext):
             safety_gate.stop_listener()
         except Exception:
             pass
-        for task in (agent._notification_task, agent._reminder_task, agent._scheduler_task):
+        for task in (
+            agent._notification_task,
+            agent._reminder_task,
+            agent._scheduler_task,
+        ):
             if task and not task.done():
                 task.cancel()
                 try:
