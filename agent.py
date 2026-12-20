@@ -97,6 +97,8 @@ from prompts import (
 )
 import instant_router
 from safety_gate import safety_gate, handle_voice_reply as safety_voice_reply
+from Tools.context_aware import context_engine, record_command, get_suggestions, predict_next
+from Tools.voice_enhancer import enhance, process_voice_command, get_intent, get_chain
 
 # =========================
 # TOOLS (ALL)
@@ -1372,9 +1374,19 @@ async def entrypoint(ctx: agents.JobContext):
                 safety_voice_reply(txt)
                 if final:
                     safety_gate.reset_abort()
+                # Enhance voice command: fuzzy correct, translate Hindi, NLU parse.
+                try:
+                    enhanced = enhance(txt)
+                except Exception:
+                    enhanced = txt
+                # Record command for pattern learning and proactive suggestions.
+                try:
+                    record_command(enhanced or txt, "unknown")
+                except Exception:
+                    pass
                 # Zero-LLM instant commands (~20 ms) before the model reply.
-                if instant_router.looks_instant(txt):
-                    asyncio.create_task(_run_instant(txt, session))
+                if instant_router.looks_instant(enhanced):
+                    asyncio.create_task(_run_instant(enhanced, session))
                 # Freefall-style instant stop: no model needed while Nova talks.
                 if instant_stop_enabled and _INSTANT_STOP_RE.match(txt.lower()):
                     state = str(getattr(session, "agent_state", "") or "").lower()
@@ -1405,6 +1417,16 @@ async def entrypoint(ctx: agents.JobContext):
                     who = "user" if role == "user" else "ultron"
                     if role == "user":
                         _mark_user_activity(clean_text, remember=True)
+                        # Proactive suggestion based on learned patterns.
+                        try:
+                            nxt = predict_next(clean_text)
+                            if nxt:
+                                asyncio.create_task(agent._emit_bridge_event({
+                                    "type": "context_suggestion",
+                                    "item": {"predicted_next": nxt, "ts": int(time.time() * 1000)},
+                                }))
+                        except Exception:
+                            pass
                     else:
                         idle["assistant_text"] = clean_text[:400]
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
