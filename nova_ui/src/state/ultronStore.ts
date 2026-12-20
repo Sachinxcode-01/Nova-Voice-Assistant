@@ -16,6 +16,7 @@ import {
   type ApprovalItem,
   type BountyState,
   type ChatThread,
+  type ContextSuggestionState,
   type EffortLevel,
   type ModelOption,
   type OrbState,
@@ -260,6 +261,7 @@ const [pilot, setPilot] = createSignal<PilotState>({
   elapsed_s: 0,
 });
 const [approvals, setApprovals] = createSignal<ApprovalItem[]>([]);
+const [contextSuggestion, setContextSuggestion] = createSignal<ContextSuggestionState | null>(null);
 
 const [chats, setChats] = createSignal<ChatThread[]>(loadSavedChats());
 const [activeChatId, setActiveChatId] = createSignal<string>(loadSavedChats()[0]?.id ?? 'thread-1');
@@ -726,6 +728,30 @@ function handleBackendMessage(msg: Record<string, any>) {
     }
     case 'approvals': {
       setApprovals((msg.items as ApprovalItem[]) || []);
+      break;
+    }
+    case 'context_suggestion': {
+      const item = msg.item as Record<string, unknown> | undefined;
+      if (item && typeof item === 'object') {
+        const app = typeof item.app === 'string' ? item.app : '';
+        const predictedNext =
+          typeof item.predicted_next === 'string' && item.predicted_next.trim()
+            ? item.predicted_next.trim()
+            : null;
+        const suggestions = Array.isArray(item.suggestions)
+          ? item.suggestions.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 3)
+          : [];
+        if (predictedNext || suggestions.length > 0) {
+          setContextSuggestion({
+            app,
+            predictedNext,
+            suggestions,
+            ts: typeof item.ts === 'number' ? item.ts : Date.now(),
+          });
+        } else {
+          setContextSuggestion(null);
+        }
+      }
       break;
     }
     case 'wrapped': {
@@ -1224,6 +1250,10 @@ export function decideApproval(id: string, approved: boolean) {
   sendWs('approval_decide', { id, approved });
 }
 
+export function dismissContextSuggestion() {
+  setContextSuggestion(null);
+}
+
 export function updateSettings(patch: Partial<UltronSettings>) {
   setSettingsSignal((prev) => {
     const next = { ...prev, ...patch };
@@ -1499,6 +1529,8 @@ export const ultronStore = {
   stopPilot,
   approvals,
   decideApproval,
+  contextSuggestion,
+  dismissContextSuggestion,
   chats,
   activeChatId,
   setActiveChatId,

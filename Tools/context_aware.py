@@ -16,12 +16,11 @@ This module provides:
 from __future__ import annotations
 
 import json
-import os
 import time
+from collections import defaultdict, deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from collections import defaultdict, deque
 
 # ── storage ───────────────────────────────────────────────────────────
 
@@ -48,7 +47,42 @@ def _save_patterns(data: dict) -> None:
         pass
 
 
-# ── context tracking ──────────────────────────────────────────────────
+_APP_ALIASES = (
+    ("visual studio code", "VS Code"),
+    ("google chrome", "Chrome"),
+    ("microsoft edge", "Edge"),
+    ("windows terminal", "Terminal"),
+    ("powershell", "PowerShell"),
+    ("command prompt", "Command Prompt"),
+    ("file explorer", "Explorer"),
+    ("discord", "Discord"),
+    ("telegram", "Telegram"),
+    ("spotify", "Spotify"),
+    ("vlc media player", "VLC"),
+    ("bytune", "ByTune"),
+    ("loggy3", "Loggy3"),
+    ("notepad", "Notepad"),
+    ("excel", "Excel"),
+    ("word", "Word"),
+    ("powerpoint", "PowerPoint"),
+)
+
+
+def normalize_app_name(window_title: str) -> str:
+    """Normalize a noisy desktop window title into a stable application name."""
+    raw = " ".join((window_title or "").split()).strip()
+    if not raw or raw.lower() == "unknown":
+        return "unknown"
+    low = raw.lower()
+    for needle, label in _APP_ALIASES:
+        if needle in low:
+            return label
+    for sep in (" — ", " - ", " | "):
+        if sep in raw:
+            tail = raw.rsplit(sep, 1)[-1].strip()
+            if tail and len(tail) <= 40:
+                return tail
+    return raw[:40]
 
 class ContextAwareEngine:
     """Learns user patterns and provides predictive suggestions."""
@@ -71,28 +105,23 @@ class ContextAwareEngine:
         # Build context key
         hour = datetime.now().hour
         time_bucket = f"{hour // 4 * 4}-{hour // 4 * 4 + 3}"  # 0-3, 4-7, etc.
-        app_key = app.strip() or "unknown"
+        app_key = normalize_app_name(app)
 
         # Update app context
         app_ctx = self._data.setdefault("app_context", {}).setdefault(app_key, {})
-        cmd_count = app_ctx.setdefault("commands", defaultdict(int))
-        if isinstance(cmd_count, dict):
-            cmd_count[cmd] = cmd_count.get(cmd, 0) + 1
-        else:
-            # Convert to dict if needed
-            new_dict = dict(cmd_count)
-            new_dict[cmd] = new_dict.get(cmd, 0) + 1
-            app_ctx["commands"] = new_dict
+        cmd_count = app_ctx.setdefault("commands", {})
+        if not isinstance(cmd_count, dict):
+            cmd_count = dict(cmd_count)
+            app_ctx["commands"] = cmd_count
+        cmd_count[cmd] = cmd_count.get(cmd, 0) + 1
 
         # Update time context
         time_ctx = self._data.setdefault("time_context", {}).setdefault(time_bucket, {})
-        time_cmd_count = time_ctx.setdefault("commands", defaultdict(int))
-        if isinstance(time_cmd_count, dict):
-            time_cmd_count[cmd] = time_cmd_count.get(cmd, 0) + 1
-        else:
-            new_dict = dict(time_cmd_count)
-            new_dict[cmd] = new_dict.get(cmd, 0) + 1
-            time_ctx["commands"] = new_dict
+        time_cmd_count = time_ctx.setdefault("commands", {})
+        if not isinstance(time_cmd_count, dict):
+            time_cmd_count = dict(time_cmd_count)
+            time_ctx["commands"] = time_cmd_count
+        time_cmd_count[cmd] = time_cmd_count.get(cmd, 0) + 1
 
         # Record full pattern
         pattern = {
@@ -120,7 +149,7 @@ class ContextAwareEngine:
         """Get suggested commands for the current context."""
         hour = datetime.now().hour
         time_bucket = f"{hour // 4 * 4}-{hour // 4 * 4 + 3}"
-        app_key = app.strip() or "unknown"
+        app_key = normalize_app_name(app)
 
         # Score commands by frequency in current context
         scores: Dict[str, float] = defaultdict(float)
@@ -169,15 +198,16 @@ class ContextAwareEngine:
 
     def predict_next(self, last_command: str = "") -> Optional[str]:
         """Predict the user's next command based on patterns."""
-        if not last_command:
+        normalized = " ".join((last_command or "").split()).strip().lower()
+        if not normalized:
             if self._recent_commands:
-                last_command = self._recent_commands[-1]
+                normalized = self._recent_commands[-1]
             else:
                 return None
 
         sequences = self.detect_sequences(min_freq=2)
         for (a, b) in sequences:
-            if a == last_command:
+            if a == normalized:
                 return b
         return None
 

@@ -377,6 +377,68 @@
   .jv-pilot-desktop-only { display: none; }
 }
 
+.jv-suggestions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: min(560px, 90vw);
+}
+
+.jv-suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 0.16s, color 0.16s, background 0.16s;
+}
+
+.jv-suggest-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jv-suggest-chip:hover {
+  border-color: var(--acc);
+  color: var(--text);
+}
+
+.jv-suggest-chip.is-next {
+  border-color: color-mix(in srgb, var(--acc) 55%, var(--line));
+  color: var(--text);
+}
+
+.jv-suggest-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.jv-suggest-dismiss:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+
 .jv-live {
   max-width: min(560px, 86vw);
   text-align: center;

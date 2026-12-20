@@ -241,3 +241,10 @@ export interface ModelOption {
   kind: 'installed' | 'catalogue' | 'cloud';
   badge?: string;
 }
+
+export interface ContextSuggestionState {
+  app: string;
+  predictedNext: string | null;
+  suggestions: string[];
+  ts: number;
+}

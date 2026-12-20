@@ -763,6 +763,7 @@ _LOG_ICONS = {
     "UI": "🎨",
     "MIC": "🎙️",
     "TONE": "🎭",
+    "CONTEXT": "💡",
     "ERROR": "❌",
 }
 
@@ -1111,6 +1112,7 @@ class BridgeHub:
         self.ai_model_connected: bool | None = None
         self.runtime_voice = ""
         self.runtime_model = ""
+        self.last_context_suggestion: dict[str, Any] | None = None
         self.safety_state: dict[str, Any] = {
             "mode": "background",
             "mode_label": "Background",
@@ -1181,6 +1183,8 @@ class BridgeHub:
                     wake=bool(s.get("wakeWord", True)),
                     theme=str(s.get("theme", "ultron")),
                 )
+            if mtype == "hello" and self.last_context_suggestion:
+                await self.broadcast(self.last_context_suggestion)
             if mtype == "set_settings" and isinstance(s, dict):
                 lang_map = {
                     "en-IN": "English and Hindi",
@@ -2251,6 +2255,14 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             HUB.runtime_voice = str(ev.get("voice") or HUB.runtime_voice)
             HUB.runtime_model = str(ev.get("model") or HUB.runtime_model)
             _print_status_dashboard(HUB)
+        elif etype == "context_suggestion":
+            item = ev.get("item")
+            if isinstance(item, dict):
+                HUB.last_context_suggestion = ev
+                app_name = str(item.get("app") or "").strip()
+                nxt = str(item.get("predicted_next") or "").strip()
+                if nxt:
+                    _tlog("CONTEXT", f"{app_name or 'desktop'} -> next: {nxt}")
         elif etype == "error":
             HUB.ai_model_connected = False
             _tlog("ERROR", str(ev.get("message") or ev), err=True)

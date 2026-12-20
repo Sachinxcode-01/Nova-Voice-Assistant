@@ -99,7 +99,13 @@ from prompts import (
 )
 import instant_router
 from safety_gate import safety_gate, handle_voice_reply as safety_voice_reply
-from Tools.context_aware import predict_next, record_command
+from Tools.context_aware import (
+    context_engine,
+    get_suggestions,
+    normalize_app_name,
+    predict_next,
+    record_command,
+)
 from Tools.voice_enhancer import enhance
 
 # =========================
@@ -1329,6 +1335,36 @@ async def entrypoint(ctx: agents.JobContext):
     def _on_room_disconnected(*_args):
         room_closed.set()
 
+    # Per-app notes & learned context state (populated by app_notes_watchdog).
+    app_notes_state: Dict[str, Any] = {
+        "title": None,
+        "app": None,
+        "instructions": None,
+    }
+
+    async def _emit_context_suggestions(title: str, last_command: str = "") -> None:
+        try:
+            app_name = normalize_app_name(title)
+            nxt = predict_next(last_command) if last_command else None
+            suggestions = [
+                s for s in get_suggestions(app_name, limit=4) if s and s != nxt
+            ][:3]
+            if not nxt and not suggestions:
+                return
+            await agent._emit_bridge_event(
+                {
+                    "type": "context_suggestion",
+                    "item": {
+                        "app": app_name,
+                        "predicted_next": nxt,
+                        "suggestions": suggestions,
+                        "ts": int(time.time() * 1000),
+                    },
+                }
+            )
+        except Exception:
+            pass
+
     def build_room_options():
         room_options = room_io.RoomOptions(
             audio_input=True,
@@ -1479,11 +1515,12 @@ async def entrypoint(ctx: agents.JobContext):
                     enhanced = enhance(txt)
                 except Exception:
                     enhanced = txt
-                # Record command for pattern learning and proactive suggestions.
-                try:
-                    record_command(enhanced or txt, "unknown")
-                except Exception:
-                    pass
+                # Record final commands with the active foreground app for pattern learning.
+                if final:
+                    try:
+                        record_command(enhanced or txt, app_notes_state.get("title") or "")
+                    except Exception:
+                        pass
                 # Zero-LLM instant commands (~20 ms) before the model reply.
                 if instant_router.looks_instant(enhanced):
                     asyncio.create_task(_run_instant(enhanced, session))
@@ -1521,23 +1558,12 @@ async def entrypoint(ctx: agents.JobContext):
                     who = "user" if role == "user" else "ultron"
                     if role == "user":
                         _mark_user_activity(clean_text, remember=True)
-                        # Proactive suggestion based on learned patterns.
-                        try:
-                            nxt = predict_next(clean_text)
-                            if nxt:
-                                asyncio.create_task(
-                                    agent._emit_bridge_event(
-                                        {
-                                            "type": "context_suggestion",
-                                            "item": {
-                                                "predicted_next": nxt,
-                                                "ts": int(time.time() * 1000),
-                                            },
-                                        }
-                                    )
-                                )
-                        except Exception:
-                            pass
+                        # Proactive suggestion based on learned per-app and sequence patterns.
+                        asyncio.create_task(
+                            _emit_context_suggestions(
+                                app_notes_state.get("title") or "", clean_text
+                            )
+                        )
                     else:
                         idle["assistant_text"] = clean_text[:400]
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
@@ -1698,9 +1724,6 @@ async def entrypoint(ctx: agents.JobContext):
                 except Exception as keep_err:
                     logger.debug(f"Gemini keep-alive failed: {keep_err}")
 
-    # Per-app notes: track the foreground window and refresh instructions on change.
-    app_notes_state: Dict[str, Any] = {"title": None, "instructions": None}
-
     async def app_notes_watchdog(
         session: AgentSession, stop_event: asyncio.Event
     ) -> None:
@@ -1710,6 +1733,10 @@ async def entrypoint(ctx: agents.JobContext):
                 safety_gate.set_target(title)
                 if title != app_notes_state["title"]:
                     app_notes_state["title"] = title
+                    app_name = normalize_app_name(title)
+                    if app_name != app_notes_state["app"]:
+                        app_notes_state["app"] = app_name
+                        await _emit_context_suggestions(title)
                     instr = build_agent_instruction(title)
                     if instr != app_notes_state["instructions"]:
                         app_notes_state["instructions"] = instr
@@ -1839,6 +1866,10 @@ async def entrypoint(ctx: agents.JobContext):
         pass
     finally:
         print("Nova stopped", flush=True)
+        try:
+            context_engine.save()
+        except Exception:
+            pass
         try:
             safety_gate.stop_listener()
         except Exception:

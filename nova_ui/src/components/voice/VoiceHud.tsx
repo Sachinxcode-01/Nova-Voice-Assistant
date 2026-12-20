@@ -5,6 +5,7 @@ import {
   Mic,
   MicOff,
   Settings2,
+  Sparkles,
   Square,
   X,
 } from 'lucide-solid';
@@ -464,6 +465,58 @@ export function VoiceHud() {
               </span>
             </button>
           </div>
+
+          <Show
+            when={(() => {
+              const ctx = ultronStore.contextSuggestion();
+              if (!ctx) return null;
+              const items: { text: string; isNext: boolean }[] = [];
+              if (ctx.predictedNext) items.push({ text: ctx.predictedNext, isNext: true });
+              for (const s of ctx.suggestions) {
+                if (s !== ctx.predictedNext && items.length < 3) {
+                  items.push({ text: s, isNext: false });
+                }
+              }
+              return items.length > 0 ? { app: ctx.app, items } : null;
+            })()}
+          >
+            {(ctx) => (
+              <div class="jv-suggestions" aria-label="Suggested next actions">
+                <For each={ctx().items}>
+                  {(entry) => (
+                    <button
+                      type="button"
+                      class="jv-suggest-chip"
+                      classList={{ 'is-next': entry.isNext }}
+                      title={
+                        ctx().app && ctx().app !== 'unknown'
+                          ? `Learned for ${ctx().app}`
+                          : 'Learned from your recent commands'
+                      }
+                      onClick={() => {
+                        ultronStore.dismissContextSuggestion();
+                        void ultronStore.sendCommand(entry.text);
+                      }}
+                    >
+                      <Show when={entry.isNext}>
+                        <Sparkles size={11} />
+                      </Show>
+                      <span>{entry.text}</span>
+                    </button>
+                  )}
+                </For>
+                <button
+                  type="button"
+                  class="jv-suggest-dismiss"
+                  aria-label="Dismiss suggestions"
+                  title="Dismiss"
+                  onClick={() => ultronStore.dismissContextSuggestion()}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )}
+          </Show>
 
           <div class="jv-live" aria-live="polite">
             <Show when={ultronStore.heardLive()}>
