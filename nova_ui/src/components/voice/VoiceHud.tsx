@@ -736,11 +736,19 @@ export function VoiceHud() {
                     </Show>
 
                     <dt>Speed</dt>
-                    <dd>
+                    <dd
+                      title={
+                        ultronStore.stats().model_latency_s != null
+                          ? `Model TTFT: ${ultronStore.stats().model_latency_s!.toFixed(2)}s · Conversational target: ≤0.80s`
+                          : 'Conversational target: ≤0.80s (Google Live benchmark)'
+                      }
+                    >
                       {!ultronStore.wsConnected()
                         ? 'connecting…'
                         : ultronStore.stats().first_word_s != null
-                          ? `${ultronStore.stats().first_word_s!.toFixed(1)} s to first word`
+                          ? ultronStore.stats().avg_response_s != null
+                            ? `${ultronStore.stats().first_word_s!.toFixed(2)}s (avg ${ultronStore.stats().avg_response_s!.toFixed(2)}s)`
+                            : `${ultronStore.stats().first_word_s!.toFixed(2)}s response`
                           : 'no reply yet'}
                     </dd>
 
@@ -827,8 +835,8 @@ export function VoiceHud() {
                         class="jv-meter-fill"
                         style={{
                           width: `${ultronStore.selfTest().total > 0
-                              ? (ultronStore.selfTest().done / ultronStore.selfTest().total) * 100
-                              : 0
+                            ? (ultronStore.selfTest().done / ultronStore.selfTest().total) * 100
+                            : 0
                             }%`,
                         }}
                       />

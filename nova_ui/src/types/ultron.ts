@@ -107,6 +107,8 @@ export interface SystemStats {
     tools: number;
   };
   first_word_s?: number | null;
+  avg_response_s?: number | null;
+  model_latency_s?: number | null;
 }
 
 export interface SelfTestCheck {

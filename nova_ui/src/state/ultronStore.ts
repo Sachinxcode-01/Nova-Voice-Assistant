@@ -647,6 +647,15 @@ function handleBackendMessage(msg: Record<string, any>) {
       });
       break;
     }
+    case 'latency': {
+      setStats((prev) => ({
+        ...prev,
+        first_word_s: typeof msg.response_s === 'number' ? msg.response_s : prev.first_word_s,
+        avg_response_s: typeof msg.avg_s === 'number' ? msg.avg_s : prev.avg_response_s,
+        model_latency_s: typeof msg.model_s === 'number' ? msg.model_s : prev.model_latency_s,
+      }));
+      break;
+    }
     case 'health': {
       const h = msg.data as Partial<HealthInfo>;
       setHealth((prev) => ({ ...prev, ...h }));

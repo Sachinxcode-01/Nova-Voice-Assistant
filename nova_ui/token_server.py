@@ -509,7 +509,11 @@ def _gpu_stats():
     return data
 
 
-def read_stats(first_word_s: float | None = None) -> dict[str, Any]:
+def read_stats(
+    first_word_s: float | None = None,
+    avg_response_s: float | None = None,
+    model_latency_s: float | None = None,
+) -> dict[str, Any]:
     ps = _get_psutil()
     has_google = bool(_clean_val("GOOGLE_API_KEY"))
     has_lk = bool(
@@ -559,6 +563,8 @@ def read_stats(first_word_s: float | None = None) -> dict[str, Any]:
             "tools": tools_score,
         },
         "first_word_s": first_word_s,
+        "avg_response_s": avg_response_s,
+        "model_latency_s": model_latency_s,
     }
     if ps:
         try:
@@ -764,6 +770,7 @@ _LOG_ICONS = {
     "MIC": "🎙️",
     "TONE": "🎭",
     "CONTEXT": "💡",
+    "LATENCY": "⏱️",
     "ERROR": "❌",
 }
 
@@ -1096,6 +1103,8 @@ class BridgeHub:
     def __init__(self) -> None:
         self.clients: set[web.WebSocketResponse] = set()
         self.first_word_s: float | None = None
+        self.avg_response_s: float | None = None
+        self.model_latency_s: float | None = None
         self.pilot_task: asyncio.Task | None = None
         self.pilot_active = False
         self.actions_count = 0
@@ -1936,7 +1945,9 @@ async def handle_open_windows_env(_request: web.Request) -> web.Response:
 
 
 async def handle_stats(_request: web.Request) -> web.Response:
-    return web.json_response(read_stats(HUB.first_word_s))
+    return web.json_response(
+        read_stats(HUB.first_word_s, HUB.avg_response_s, HUB.model_latency_s)
+    )
 
 
 async def handle_config(request: web.Request) -> web.Response:
@@ -2263,6 +2274,23 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                 nxt = str(item.get("predicted_next") or "").strip()
                 if nxt:
                     _tlog("CONTEXT", f"{app_name or 'desktop'} -> next: {nxt}")
+        elif etype == "latency":
+            resp_s = ev.get("response_s")
+            if isinstance(resp_s, (int, float)):
+                HUB.first_word_s = round(float(resp_s), 2)
+            avg_s = ev.get("avg_s")
+            if isinstance(avg_s, (int, float)):
+                HUB.avg_response_s = round(float(avg_s), 2)
+            mod_s = ev.get("model_s")
+            if isinstance(mod_s, (int, float)):
+                HUB.model_latency_s = round(float(mod_s), 2)
+            if HUB.first_word_s is not None:
+                avg_lbl = (
+                    f", avg {HUB.avg_response_s:.2f}s"
+                    if HUB.avg_response_s is not None
+                    else ""
+                )
+                _tlog("LATENCY", f"response={HUB.first_word_s:.2f}s{avg_lbl}")
         elif etype == "error":
             HUB.ai_model_connected = False
             _tlog("ERROR", str(ev.get("message") or ev), err=True)
@@ -2315,7 +2343,7 @@ async def _telemetry_loop(app: web.Application) -> None:
     try:
         while True:
             now = time.monotonic()
-            st = read_stats(HUB.first_word_s)
+            st = read_stats(HUB.first_word_s, HUB.avg_response_s, HUB.model_latency_s)
             if HUB.clients:
                 await HUB.broadcast({"type": "stats", "data": st})
 

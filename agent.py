@@ -723,12 +723,12 @@ class UltimateAdvancedNova(Agent):
         self._voice_name = voice_name
 
         try:
-            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "250").strip() or "250")
+            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "350").strip() or "350")
         except ValueError:
-            pause_ms = 250
-        # Balanced endpointing: fast enough for responsiveness, slow enough for natural pauses
+            pause_ms = 350
+        # Google Assistant / Gemini Live sweet spot: fast trigger without clipping breath pauses
         silence_ms = max(
-            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 250)
+            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 350)
         )
         proactive = os.getenv("NOVA_PROACTIVE", "0").strip().lower() in (
             "1",
@@ -762,7 +762,7 @@ class UltimateAdvancedNova(Agent):
                     disabled=False,
                     start_of_speech_sensitivity=genai_types.StartSensitivity.START_SENSITIVITY_HIGH,
                     end_of_speech_sensitivity=genai_types.EndSensitivity.END_SENSITIVITY_HIGH,
-                    prefix_padding_ms=50,
+                    prefix_padding_ms=80,
                     silence_duration_ms=silence_ms,
                 )
             ),
@@ -1046,10 +1046,11 @@ async def entrypoint(ctx: agents.JobContext):
         "no",
     )
     try:
-        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "250").strip() or "250")
+        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "350").strip() or "350")
     except ValueError:
-        pause_raw = 250
+        pause_raw = 350
     endpoint_delay = max(0.15, min(1.5, pause_raw / 1000.0))
+    mic_silence_hold = max(0.2, min(0.4, endpoint_delay))
 
     # Auto-reconnect settings (0 disables the feature).
     try:
@@ -1272,7 +1273,8 @@ async def entrypoint(ctx: agents.JobContext):
                     latency["speech_start"] = now
                     latency["generation_at"] = None
             elif (
-                latency["user_speaking"] and now - float(latency["last_voice"]) >= 0.35
+                latency["user_speaking"]
+                and now - float(latency["last_voice"]) >= mic_silence_hold
             ):
                 latency["user_speaking"] = False
                 started = latency.get("speech_start")
@@ -1392,10 +1394,10 @@ async def entrypoint(ctx: agents.JobContext):
     def build_session(session_closed: asyncio.Event, intentional: Dict[str, bool]):
         session = AgentSession(
             turn_handling={
-                # Quick back-and-forth like a real conversation, with a safe maximum wait.
+                # Quick human back-and-forth with headroom for natural thinking pauses.
                 "endpointing": {
                     "min_delay": endpoint_delay,
-                    "max_delay": max(0.5, endpoint_delay * 1.5),
+                    "max_delay": max(0.65, endpoint_delay * 1.8),
                 },
                 "interruption": {
                     "enabled": allow_barge_in,
@@ -1444,24 +1446,40 @@ async def entrypoint(ctx: agents.JobContext):
                 latency["speech_end"] = None
                 if now - speech_end > 30.0:
                     return
-                # Prefer the real Gemini turn start (generation_created).
+                # response_s = true perceived TTFA (end of user speech -> first audio).
+                # model_s = end of user speech -> Gemini generation_created.
+                response_s = round(max(0.0, now - speech_end), 2)
                 model_at = latency.get("generation_at")
-                if model_at is not None and speech_end <= model_at <= now + 0.25:
-                    response = max(0.0, model_at - speech_end)
-                else:
-                    response = max(0.0, now - speech_end)
+                model_s = (
+                    round(max(0.0, model_at - speech_end), 2)
+                    if model_at is not None and speech_end <= model_at <= now + 0.25
+                    else None
+                )
                 latency["generation_at"] = None
                 samples = latency["samples"]
-                samples.append(response)
+                samples.append(response_s)
                 if len(samples) > 50:
                     samples = samples[-50:]
                     latency["samples"] = samples
-                avg = sum(samples) / len(samples)
-                detect = float(latency.get("detect_s") or 0.0)
+                avg_s = round(sum(samples) / len(samples), 2)
+                spoke_s = round(float(latency.get("detect_s") or 0.0), 2)
+                model_label = f"{model_s:.2f}s" if model_s is not None else "n/a"
                 print(
-                    f"⏱️ [LATENCY] detect={detect:.2f}s | response={response:.2f}s "
-                    f"| avg response={avg:.2f}s ({len(samples)} turns)",
+                    f"⏱️ [LATENCY] response={response_s:.2f}s (model={model_label}, "
+                    f"avg={avg_s:.2f}s, target≤0.80s, spoke={spoke_s:.2f}s, {len(samples)} turns)",
                     flush=True,
+                )
+                asyncio.create_task(
+                    agent._emit_bridge_event(
+                        {
+                            "type": "latency",
+                            "response_s": response_s,
+                            "model_s": model_s,
+                            "avg_s": avg_s,
+                            "spoke_s": spoke_s,
+                            "target_s": 0.80,
+                        }
+                    )
                 )
             except Exception:
                 pass
