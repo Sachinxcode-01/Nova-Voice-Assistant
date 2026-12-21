@@ -77,9 +77,10 @@ def fuzzy_correct(word: str) -> str:
     w = word.strip().lower()
     if w in _FUZZY_MAP:
         return _FUZZY_MAP[w]
-    # Try partial match
+    # Try partial match: input must start with a known key (not the reverse,
+    # otherwise short words like "what" wrongly match "whatsapp")
     for k, v in _FUZZY_MAP.items():
-        if w.startswith(k) or k.startswith(w):
+        if w.startswith(k):
             return v
     return word
 
