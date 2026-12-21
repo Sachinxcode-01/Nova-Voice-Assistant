@@ -1,4 +1,7 @@
-import pyautogui
+try:
+    from win32_input import safe_pyautogui as pyautogui
+except Exception:
+    import pyautogui
 import time
 import os
 import subprocess
@@ -46,11 +49,18 @@ async def open_telegram() -> str:
             time.sleep(1)
             return "✅ Telegram already open, brought to foreground."
 
-        # Try common exe paths
+        # Try common exe paths (dynamic across Windows user accounts)
+        appdata = os.environ.get("APPDATA", "")
+        local_app = os.environ.get("LOCALAPPDATA", "")
         exe_paths = [
-            r"C:\Users\kalin\AppData\Roaming\Telegram Desktop\Telegram.exe",
-            r"C:\Program Files\Telegram Desktop\Telegram.exe",
-            r"C:\Program Files (x86)\Telegram Desktop\Telegram.exe",
+            p
+            for p in (
+                os.path.join(appdata, "Telegram Desktop", "Telegram.exe") if appdata else "",
+                os.path.join(local_app, "Programs", "Telegram Desktop", "Telegram.exe") if local_app else "",
+                r"C:\Program Files\Telegram Desktop\Telegram.exe",
+                r"C:\Program Files (x86)\Telegram Desktop\Telegram.exe",
+            )
+            if p
         ]
 
         for exe_path in exe_paths:

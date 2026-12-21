@@ -26,7 +26,10 @@ from typing import Optional, Dict, List, Tuple
 from dataclasses import dataclass, field
 
 import aiohttp
-import pyautogui
+try:
+    from win32_input import safe_pyautogui as pyautogui
+except Exception:
+    import pyautogui
 import pyperclip
 import tkinter as tk
 from tkinter import font as tkfont

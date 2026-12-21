@@ -509,22 +509,12 @@ export function UltronTour() {
             <div style={{ display: 'grid', 'grid-template-columns': '1fr 1.2fr', gap: '8px' }}>
               <div class="jv-field" style={{ 'margin-bottom': 0 }}>
                 <label for="tour-voice">{`${name()} voice`}</label>
-                <select
+                <input
                   id="tour-voice"
-                  value={s().voiceId || 'Leda'}
-                  onChange={(e) =>
-                    ultronStore.updateSettings({ ttsEngine: 'ultron', voiceId: e.currentTarget.value })
-                  }
-                >
-                  <option value="Charon">Charon (Deep, steady)</option>
-                  <option value="Aoede">Aoede (Smooth, natural)</option>
-                  <option value="Kore">Kore (Clear, warm)</option>
-                  <option value="Puck">Puck (Upbeat, lively)</option>
-                  <option value="Fenrir">Fenrir (Bold, expressive)</option>
-                  <option value="Zephyr">Zephyr (Bright)</option>
-                  <option value="Leda">Leda (Calm)</option>
-                  <option value="Orus">Orus (Crisp)</option>
-                </select>
+                  type="text"
+                  value="Leda (LiveKit · Indian English / Hindi)"
+                  readOnly
+                />
               </div>
 
               <div class="jv-field" style={{ 'margin-bottom': 0 }}>

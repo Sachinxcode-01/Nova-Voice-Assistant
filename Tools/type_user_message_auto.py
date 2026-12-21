@@ -1,4 +1,7 @@
-import pyautogui
+try:
+    from win32_input import safe_pyautogui as pyautogui
+except Exception:
+    import pyautogui
 import asyncio
 import requests
 import datetime
@@ -9,26 +12,26 @@ def translate_to_english(text: str) -> str:
     """Translate Hindi/other languages to English for search"""
     translation_map = {
         # Hindi to English
-        "à¤¨à¤¿à¤¬à¤‚à¤§": "essay", "à¤²à¤¿à¤–à¥‹": "write", "à¤¬à¤¨à¤¾à¤“": "make", "à¤•à¤°à¥‹": "do",
-        "à¤Ÿà¥‡à¤•à¥à¤¨à¥‹à¤²à¥‰à¤œà¥€": "technology", "à¤µà¤¿à¤œà¥à¤žà¤¾à¤¨": "science", "à¤¶à¤¿à¤•à¥à¤·à¤¾": "education",
-        "à¤¸à¥à¤µà¤¾à¤¸à¥à¤¥à¥à¤¯": "health", "à¤ªà¤°à¥à¤¯à¤¾à¤µà¤°à¤£": "environment", "à¤•à¤‚à¤ªà¥à¤¯à¥‚à¤Ÿà¤°": "computer",
-        "à¤®à¥‹à¤¬à¤¾à¤‡à¤²": "mobile", "à¤«à¥‹à¤¨": "phone", "à¤‡à¤‚à¤Ÿà¤°à¤¨à¥‡à¤Ÿ": "internet",
-        "à¤•à¥ƒà¤¤à¥à¤°à¤¿à¤®": "artificial", "à¤¬à¥à¤¦à¥à¤§à¤¿à¤®à¤¤à¥à¤¤à¤¾": "intelligence", "à¤—à¥à¤²à¥‹à¤¬à¤²": "global",
-        "à¤µà¤¾à¤°à¥à¤®à¤¿à¤‚à¤—": "warming", "à¤ªà¤¾à¤¨à¥€": "water", "à¤¹à¤µà¤¾": "air", "à¤ªà¥à¤°à¤¦à¥‚à¤·à¤£": "pollution",
-        "à¤œà¤¾à¤¨à¤µà¤°": "animal", "à¤ªà¥‡à¤¡à¤¼": "tree", "à¤ªà¥Œà¤§à¥‡": "plants", "à¤ªà¥à¤°à¤•à¥ƒà¤¤à¤¿": "nature",
+        "निबंध": "essay", "लिखो": "write", "बनाओ": "make", "करो": "do",
+        "टेक्नोलॉजी": "technology", "विज्ञान": "science", "शिक्षा": "education",
+        "स्वास्थ्य": "health", "पर्यावरण": "environment", "कंप्यूटर": "computer",
+        "मोबाइल": "mobile", "फोन": "phone", "इंटरनेट": "internet",
+        "कृत्रिम": "artificial", "बुद्धिमत्ता": "intelligence", "ग्लोबल": "global",
+        "वार्मिंग": "warming", "पानी": "water", "हवा": "air", "प्रदूषण": "pollution",
+        "जानवर": "animal", "पेड़": "tree", "पौधे": "plants", "प्रकृति": "nature",
         
         # Common words
-        "à¤®à¥‡à¤°à¤¾": "my", "à¤¤à¥‡à¤°à¤¾": "your", "à¤¹à¤®à¤¾à¤°à¤¾": "our", "à¤‰à¤¸à¤•à¤¾": "his",
-        "à¤¯à¤¹": "this", "à¤µà¤¹": "that", "à¤•à¥à¤¯à¤¾": "what", "à¤•à¥à¤¯à¥‹à¤‚": "why",
-        "à¤•à¤¬": "when", "à¤•à¤¹à¤¾à¤": "where", "à¤•à¥ˆà¤¸à¥‡": "how", "à¤•à¥Œà¤¨": "who",
+        "मेरा": "my", "तेरा": "your", "हमारा": "our", "उसका": "his",
+        "यह": "this", "वह": "that", "क्या": "what", "क्यों": "why",
+        "कब": "when", "कहां": "where", "कैसे": "how", "कौन": "who",
         
         # Actions
-        "à¤²à¤¿à¤–à¤¨à¤¾": "write", "à¤ªà¤¢à¤¼à¤¨à¤¾": "read", "à¤¸à¥€à¤–à¤¨à¤¾": "learn", "à¤¸à¤¿à¤–à¤¾à¤¨à¤¾": "teach",
-        "à¤¬à¥‹à¤²à¤¨à¤¾": "speak", "à¤¸à¥à¤¨à¤¨à¤¾": "listen", "à¤¦à¥‡à¤–à¤¨à¤¾": "see", "à¤¸à¤®à¤à¤¨à¤¾": "understand",
+        "लिखना": "write", "पढ़ना": "read", "सीखना": "learn", "सिखाना": "teach",
+        "बोलना": "speak", "सुनना": "listen", "देखना": "see", "समझना": "understand",
         
         # Document types
-        "à¤ªà¤¤à¥à¤°": "letter", "à¤†à¤µà¥‡à¤¦à¤¨": "application", "à¤°à¤¿à¤ªà¥‹à¤°à¥à¤Ÿ": "report",
-        "à¤¨à¥‹à¤Ÿ": "note", "à¤¸à¤¾à¤°à¤¾à¤‚à¤¶": "summary", "à¤µà¤¿à¤µà¤°à¤£": "description"
+        "पत्र": "letter", "आवेदन": "application", "रिपोर्ट": "report",
+        "नोट": "note", "सारांश": "summary", "विवरण": "description"
     }
     
     # If text is already in English, return as is
@@ -54,7 +57,6 @@ def translate_to_english(text: str) -> str:
     
     return result
 
-import pyautogui
 import asyncio
 import aiohttp
 import json
@@ -186,18 +188,18 @@ def fallback_translation(text: str) -> str:
     """
     basic_translations = {
         # Hindi
-        "à¤¨à¤®à¤¸à¥à¤¤à¥‡": "hello", "à¤¹à¥ˆà¤²à¥‹": "hello", "à¤¹à¤¾à¤¯": "hi", "à¤•à¥ˆà¤¸à¥‡": "how", "à¤¹à¥‹": "are",
-        "à¤†à¤ª": "you", "à¤¤à¥à¤®": "you", "à¤®à¥ˆà¤‚": "I", "à¤®à¥‡à¤°à¤¾": "my", "à¤¨à¤¾à¤®": "name",
-        "à¤§à¤¨à¥à¤¯à¤µà¤¾à¤¦": "thank you", "à¤¶à¥à¤•à¥à¤°à¤¿à¤¯à¤¾": "thanks", "à¤•à¥ƒà¤ªà¤¯à¤¾": "please",
-        "à¤¹à¤¾à¤": "yes", "à¤¨à¤¾": "no", "à¤¨à¤¹à¥€à¤‚": "no", "à¤ à¥€à¤•": "ok", "à¤…à¤šà¥à¤›à¤¾": "good",
+        "नमस्ते": "hello", "हैलो": "hello", "हाय": "hi", "कैसे": "how", "हो": "are",
+        "आप": "you", "तुम": "you", "मैं": "I", "मेरा": "my", "नाम": "name",
+        "धन्यवाद": "thank you", "शुक्रिया": "thanks", "कृपया": "please",
+        "हां": "yes", "ना": "no", "नहीं": "no", "ठीक": "ok", "अच्छा": "good",
         
         # Actions
-        "à¤²à¤¿à¤–à¥‹": "write", "à¤Ÿà¤¾à¤‡à¤ª": "type", "à¤¬à¤¨à¤¾à¤“": "make", "à¤•à¤°à¥‹": "do",
-        "à¤¦à¤¿à¤–à¤¾à¤“": "show", "à¤­à¥‡à¤œà¥‹": "send", "à¤–à¥‹à¤²à¥‹": "open", "à¤¬à¤‚à¤¦": "close",
+        "लिखो": "write", "टाइप": "type", "बनाओ": "make", "करो": "do",
+        "दिखाओ": "show", "भेजो": "send", "खोलो": "open", "बंद": "close",
         
         # Common words
-        "à¤®à¤¦à¤¦": "help", "à¤¸à¤®à¤¯": "time", "à¤¦à¤¿à¤¨": "day", "à¤°à¤¾à¤¤": "night",
-        "à¤•à¥à¤¯à¤¾": "what", "à¤•à¥à¤¯à¥‹à¤‚": "why", "à¤•à¤¬": "when", "à¤•à¤¹à¤¾à¤": "where"
+        "मदद": "help", "समय": "time", "दिन": "day", "रात": "night",
+        "क्या": "what", "क्यों": "why", "कब": "when", "कहां": "where"
     }
     
     words = text.split()
@@ -226,7 +228,7 @@ async def type_user_message_auto(message: str) -> str:
     """
     
     if not message or not message.strip():
-        return "âš ï¸ Message is empty sir."
+        return "⚠️ Message is empty sir."
     
     try:
         # Store original mouse position
@@ -244,10 +246,10 @@ async def type_user_message_auto(message: str) -> str:
         # Return to original position
         pyautogui.moveTo(original_pos.x, original_pos.y)
         
-        return f"âœ… Typed successfully: \"{english_message}\""
+        return f"✅ Typed successfully: \"{english_message}\""
         
     except Exception as e:
-        return f"âŒ Error while typing: {str(e)}"
+        return f"❌ Error while typing: {str(e)}"
 
 
 
@@ -256,31 +258,31 @@ async def fetch_essay_content(topic: str) -> str:
     try:
         # First translate topic to English for search
         english_topic = translate_to_english(topic)
-        print(f"ðŸ”¤ TOPIC TRANSLATION: '{topic}' â†’ '{english_topic}'")
+        print(f"🔤 TOPIC TRANSLATION: '{topic}' → '{english_topic}'")
         
-        print(f"ðŸš€ FAST SEARCH STARTED FOR: '{english_topic}'")
+        print(f"🚀 FAST SEARCH STARTED FOR: '{english_topic}'")
         print("=" * 50)
         
         # METHOD 1: Quick Wikipedia try (5 seconds timeout)
-        print("1ï¸âƒ£ TRYING WIKIPEDIA API...")
+        print("1️⃣ TRYING WIKIPEDIA API...")
         clean_topic = english_topic.replace(' ', '_')
         wiki_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{clean_topic}"
-        print(f"   ðŸ“¡ URL: {wiki_url}")
+        print(f"   📡 URL: {wiki_url}")
         
         start_time = time.time()
         response = await asyncio.to_thread(requests.get, wiki_url, timeout=5)
         wiki_time = time.time() - start_time
         
-        print(f"   â±ï¸ Response Time: {wiki_time:.2f}s")
-        print(f"   ðŸ“Š Status Code: {response.status_code}")
+        print(f"   ⏱️ Response Time: {wiki_time:.2f}s")
+        print(f"   📊 Status Code: {response.status_code}")
         
         if response.status_code == 200:
             data = response.json()
             if 'extract' in data:
                 content = data['extract']
                 word_count = len(content.split())
-                print(f"   âœ… WIKIPEDIA SUCCESS - {word_count} words")
-                print(f"   ðŸ“„ Preview: {content[:80]}...")
+                print(f"   ✅ WIKIPEDIA SUCCESS - {word_count} words")
+                print(f"   📄 Preview: {content[:80]}...")
                 
                 # Quick content adjustment
                 if word_count > 300:
@@ -291,37 +293,37 @@ async def fetch_essay_content(topic: str) -> str:
                 print("=" * 50)
                 return content
             else:
-                print("   âŒ No extract in response")
+                print("   ❌ No extract in response")
         else:
-            print(f"   âŒ Wikipedia failed: {response.status_code}")
+            print(f"   ❌ Wikipedia failed: {response.status_code}")
         
         # METHOD 2: Quick DuckDuckGo (3 seconds timeout)
-        print("2ï¸âƒ£ TRYING DUCKDUCKGO API...")
+        print("2️⃣ TRYING DUCKDUCKGO API...")
         ddg_url = "https://api.duckduckgo.com/"
         params = {'q': english_topic, 'format': 'json', 'no_html': '1'}
-        print(f"   ðŸ“¡ URL: {ddg_url}")
-        print(f"   ðŸ” Query: {english_topic}")
+        print(f"   📡 URL: {ddg_url}")
+        print(f"   🔍 Query: {english_topic}")
         
         start_time = time.time()
         ddg_response = await asyncio.to_thread(requests.get, ddg_url, params=params, timeout=3)
         ddg_time = time.time() - start_time
         
-        print(f"   â±ï¸ Response Time: {ddg_time:.2f}s")
+        print(f"   ⏱️ Response Time: {ddg_time:.2f}s")
         
         ddg_data = ddg_response.json()
         
         if ddg_data.get('Abstract'):
             content = ddg_data['Abstract']
             word_count = len(content.split())
-            print(f"   âœ… DUCKDUCKGO SUCCESS - {word_count} words")
-            print(f"   ðŸ“„ Preview: {content[:80]}...")
+            print(f"   ✅ DUCKDUCKGO SUCCESS - {word_count} words")
+            print(f"   📄 Preview: {content[:80]}...")
             print("=" * 50)
             return content
         else:
-            print("   âŒ No abstract found")
+            print("   ❌ No abstract found")
         
         # METHOD 3: Ultra-fast generated content
-        print("3ï¸âƒ£ USING INSTANT GENERATED CONTENT...")
+        print("3️⃣ USING INSTANT GENERATED CONTENT...")
         
         # Pre-built templates for common topics
         instant_templates = {
@@ -334,20 +336,20 @@ async def fetch_essay_content(topic: str) -> str:
         topic_lower = english_topic.lower()
         for key, template in instant_templates.items():
             if key in topic_lower:
-                print(f"   âœ… INSTANT TEMPLATE USED: {key}")
+                print(f"   ✅ INSTANT TEMPLATE USED: {key}")
                 print("=" * 50)
                 return template
         
         # Quick generated content
         quick_content = f"""{english_topic} represents a significant subject with broad implications across multiple domains. This topic has evolved through historical developments and continues to demonstrate contemporary relevance through various applications and ongoing research. The importance of {english_topic} extends to technological, social, and economic spheres, influencing modern society in numerous ways. Current advancements and future potential make this an area of continued interest and study for researchers, professionals, and the general public alike. Understanding {english_topic} provides valuable insights into broader trends and developments shaping our world today and in the future."""
         
-        print(f"   âœ… GENERATED INSTANT CONTENT - {len(quick_content.split())} words")
+        print(f"   ✅ GENERATED INSTANT CONTENT - {len(quick_content.split())} words")
         print("=" * 50)
         return quick_content
         
     except Exception as e:
-        print(f"ðŸš¨ SEARCH ERROR: {e}")
-        print("ðŸ”„ USING FALLBACK CONTENT")
+        print(f"🚨 SEARCH ERROR: {e}")
+        print("🔄 USING FALLBACK CONTENT")
         print("=" * 50)
         return f"""The topic of {english_topic} encompasses important concepts and applications relevant to contemporary discussions. This subject has developed through various stages and continues to evolve with new discoveries and innovations. The significance of {english_topic} can be observed across different fields and contexts, making it a valuable area of study and practical application. Ongoing research and development in this domain suggest continued relevance and potential for future advancements that may further enhance our understanding and utilization of related principles and technologies."""
 
@@ -361,7 +363,7 @@ async def create_essay_in_notepad() -> str:
     Returns:
         str: Success confirmation
     """
-    return "ðŸ“ à¤•à¥ƒà¤ªà¤¯à¤¾ à¤¨à¤¿à¤¬à¤‚à¤§ à¤•à¤¾ à¤µà¤¿à¤·à¤¯ à¤¬à¤¤à¤¾à¤à¤‚:\n\nà¤®à¥ˆà¤‚ à¤¤à¥à¤°à¤‚à¤¤ à¤°à¤¿à¤¸à¤°à¥à¤š à¤•à¤°à¤•à¥‡ 300 à¤¶à¤¬à¥à¤¦à¥‹à¤‚ à¤•à¤¾ à¤¨à¤¿à¤¬à¤‚à¤§ à¤…à¤‚à¤—à¥à¤°à¥‡à¤œà¥€ à¤®à¥‡à¤‚ à¤²à¤¿à¤– à¤¦à¥‚à¤‚à¤—à¤¾!\n\nà¤‰à¤¦à¤¾à¤¹à¤°à¤£: à¤Ÿà¥‡à¤•à¥à¤¨à¥‹à¤²à¥‰à¤œà¥€, à¤µà¤¿à¤œà¥à¤žà¤¾à¤¨, à¤¶à¤¿à¤•à¥à¤·à¤¾, à¤¸à¥à¤µà¤¾à¤¸à¥à¤¥à¥à¤¯, à¤ªà¤°à¥à¤¯à¤¾à¤µà¤°à¤£\n\nYou can tell me in Hindi or English - I'll understand both! ðŸ‡®ðŸ‡³ðŸ‡ºðŸ‡¸"
+    return "📝 कृपया निबंध का विषय बताएं:\n\nमैं तुरंत रिसर्च करके 300 शब्दों का निबंध अंग्रेजी में लिख दूंगा!\n\nउदाहरण: टेक्नोलॉजी, विज्ञान, शिक्षा, स्वास्थ्य, पर्यावरण\n\nYou can tell me in Hindi or English - I'll understand both! 🇮🇳🇺🇸"
 
 
 @function_tool()
@@ -378,31 +380,31 @@ async def write_essay_in_notepad(topic: str) -> str:
     """
     
     if not topic.strip():
-        return "âŒ à¤•à¥ƒà¤ªà¤¯à¤¾ à¤¨à¤¿à¤¬à¤‚à¤§ à¤•à¤¾ à¤µà¤¿à¤·à¤¯ à¤¦à¥‡à¤‚à¥¤ | Please provide an essay topic."
+        return "❌ कृपया निबंध का विषय दें। | Please provide an essay topic."
     
     try:
-        print(f"ðŸŽ¯ ESSAY COMMAND RECEIVED: '{topic}'")
+        print(f"🎯 ESSAY COMMAND RECEIVED: '{topic}'")
         
         # Translate topic to English for search
         english_topic = translate_to_english(topic)
-        print(f"ðŸ”¤ TRANSLATED TO ENGLISH: '{english_topic}'")
+        print(f"🔤 TRANSLATED TO ENGLISH: '{english_topic}'")
         
-        print("âš¡ STARTING INSTANT ESSAY CREATION...")
+        print("⚡ STARTING INSTANT ESSAY CREATION...")
         
         # Store original position
         original_pos = pyautogui.position()
         
         # STEP 1: Ultra-fast content fetch
-        print("ðŸ” PHASE 1: Content Research")
+        print("🔍 PHASE 1: Content Research")
         start_fetch = time.time()
         essay_content = await fetch_essay_content(topic)  # Pass original topic for context
         fetch_time = time.time() - start_fetch
         word_count = len(essay_content.split())
         
-        print(f"âœ… CONTENT READY: {word_count} words in {fetch_time:.2f}s")
+        print(f"✅ CONTENT READY: {word_count} words in {fetch_time:.2f}s")
         
         # STEP 2: Quick Notepad opening
-        print("ðŸ–¥ï¸ PHASE 2: Notepad Setup")
+        print("🖥️ PHASE 2: Notepad Setup")
         await asyncio.to_thread(pyautogui.hotkey, 'win', 'r')
         await asyncio.sleep(0.3)
         await asyncio.to_thread(pyautogui.typewrite, 'notepad')
@@ -411,7 +413,7 @@ async def write_essay_in_notepad(topic: str) -> str:
         await asyncio.sleep(1.5)  # Reduced wait time
         
         # STEP 3: Fast typing
-        print("âŒ¨ï¸ PHASE 3: Instant Typing")
+        print("⌨️ PHASE 3: Instant Typing")
         current_date = datetime.datetime.now().strftime("%d/%m/%Y")
         
         essay_text = f"""ESSAY: {english_topic}
@@ -431,7 +433,7 @@ Generated: {datetime.datetime.now().strftime('%H:%M:%S')}"""
                 await asyncio.to_thread(pyautogui.press, 'enter')
         
         # STEP 4: Quick save
-        print("ðŸ’¾ PHASE 4: Quick Save")
+        print("💾 PHASE 4: Quick Save")
         await asyncio.sleep(0.5)
         await asyncio.to_thread(pyautogui.hotkey, 'ctrl', 's')
         await asyncio.sleep(1)
@@ -446,19 +448,19 @@ Generated: {datetime.datetime.now().strftime('%H:%M:%S')}"""
         pyautogui.moveTo(original_pos.x, original_pos.y)
         
         total_time = time.time() - start_fetch
-        print(f"âœ… ESSAY COMPLETED: {total_time:.2f} seconds total")
+        print(f"✅ ESSAY COMPLETED: {total_time:.2f} seconds total")
         
-        return f"""âœ… à¤¨à¤¿à¤¬à¤‚à¤§ à¤¤à¥ˆà¤¯à¤¾à¤°! | Essay Created!
+        return f"""✅ निबंध तैयार! | Essay Created!
 
-ðŸ“– à¤µà¤¿à¤·à¤¯/Topic: {topic} â†’ {english_topic}
-ðŸ“„ à¤«à¤¾à¤‡à¤²/File: {filename}  
-ðŸ“ à¤¶à¤¬à¥à¤¦/Words: {word_count}
-â±ï¸ à¤¸à¤®à¤¯/Time: {total_time:.1f}s
-ðŸŽ¯ à¤¸à¥à¤¥à¤¿à¤¤à¤¿/Status: à¤¤à¥ˆà¤¯à¤¾à¤° | Ready to use"""
+📖 विषय/Topic: {topic} → {english_topic}
+📄 फाइल/File: {filename}  
+📝 शब्द/Words: {word_count}
+⏱️ समय/Time: {total_time:.1f}s
+🎯 स्थिति/Status: तैयार | Ready to use"""
 
     except Exception as e:
-        error_msg = f"âŒ à¤¤à¥à¤°à¥à¤Ÿà¤¿ | Error: {str(e)}"
-        print(f"ðŸš¨ {error_msg}")
+        error_msg = f"❌ त्रुटि | Error: {str(e)}"
+        print(f"🚨 {error_msg}")
         return error_msg
 
 
@@ -483,16 +485,16 @@ async def modify_essay_in_notepad(change_request: str) -> str:
     """
     
     if not change_request.strip():
-        return "âŒ à¤•à¥ƒà¤ªà¤¯à¤¾ à¤¬à¤¤à¤¾à¤à¤‚ à¤•à¥à¤¯à¤¾ à¤¬à¤¦à¤²à¤¾à¤µ à¤•à¤°à¤¨à¥‡ à¤¹à¥ˆà¤‚ | Please specify what changes to make"
+        return "❌ कृपया बताएं क्या बदलाव करने हैं | Please specify what changes to make"
     
     try:
-        print(f"ðŸ”„ ESSAY MODIFICATION REQUEST: '{change_request}'")
+        print(f"🔄 ESSAY MODIFICATION REQUEST: '{change_request}'")
         
         # Store original position
         original_pos = pyautogui.position()
         
         # STEP 1: Make sure Notepad is active and get current content
-        print("ðŸ“‹ PHASE 1: Reading Current Essay...")
+        print("📋 PHASE 1: Reading Current Essay...")
         
         # Click on Notepad to ensure focus
         await asyncio.to_thread(pyautogui.click)
@@ -509,12 +511,12 @@ async def modify_essay_in_notepad(change_request: str) -> str:
             import pyperclip
             current_content = pyperclip.paste()
         except ImportError:
-            return "âŒ pyperclip required for essay modification"
+            return "❌ pyperclip required for essay modification"
         
         if not current_content.strip():
-            return "âŒ No content found in Notepad. Please open an essay first."
+            return "❌ No content found in Notepad. Please open an essay first."
         
-        print(f"âœ… Current essay read: {len(current_content.split())} words")
+        print(f"✅ Current essay read: {len(current_content.split())} words")
         
         # Extract topic from current essay
         lines = current_content.split('\n')
@@ -524,10 +526,10 @@ async def modify_essay_in_notepad(change_request: str) -> str:
                 current_topic = line.replace("ESSAY:", "").strip()
                 break
         
-        print(f"ðŸ“– Topic: {current_topic}")
+        print(f"📖 Topic: {current_topic}")
         
         # STEP 2: Generate modified content using Groq
-        print("ðŸ¤– PHASE 2: Generating Modified Content...")
+        print("🤖 PHASE 2: Generating Modified Content...")
         
         GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
         GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
@@ -561,7 +563,7 @@ Return the complete modified essay with same formatting as original."""
             async with session.post(GROQ_API_URL, headers=headers, json=payload, timeout=60) as res:
                 data = await res.json()
                 if res.status != 200:
-                    return f"âŒ API Error: {data}"
+                    return f"❌ API Error: {data}"
 
                 modified_content = (
                     data.get("choices", [{}])[0]
@@ -576,10 +578,10 @@ Return the complete modified essay with same formatting as original."""
             modified_content = "\n".join(lines[1:-1])
         
         new_word_count = len(modified_content.split())
-        print(f"âœ… Modified content generated: {new_word_count} words")
+        print(f"✅ Modified content generated: {new_word_count} words")
         
         # STEP 3: Replace content in Notepad
-        print("âŒ¨ï¸ PHASE 3: Replacing Essay Content...")
+        print("⌨️ PHASE 3: Replacing Essay Content...")
         
         # Select all existing content
         await asyncio.to_thread(pyautogui.hotkey, 'ctrl', 'a')
@@ -599,7 +601,7 @@ Return the complete modified essay with same formatting as original."""
                 await asyncio.sleep(0.05)
         
         # STEP 4: Save modified essay
-        print("ðŸ’¾ PHASE 4: Saving Changes...")
+        print("💾 PHASE 4: Saving Changes...")
         await asyncio.sleep(0.5)
         await asyncio.to_thread(pyautogui.hotkey, 'ctrl', 's')
         
@@ -607,22 +609,22 @@ Return the complete modified essay with same formatting as original."""
         pyautogui.moveTo(original_pos.x, original_pos.y)
         
         # Prepare response in Hindi/English
-        hindi_response = f"""âœ… à¤¨à¤¿à¤¬à¤‚à¤§ à¤®à¥‡à¤‚ à¤¬à¤¦à¤²à¤¾à¤µ à¤¸à¤«à¤²! | Essay Modified Successfully!
+        hindi_response = f"""✅ निबंध में बदलाव सफल! | Essay Modified Successfully!
 
-ðŸ“– à¤µà¤¿à¤·à¤¯/Topic: {current_topic}
-ðŸ“ à¤¬à¤¦à¤²à¤¾à¤µ/Changes: {change_request}
-ðŸ“Š à¤ªà¥à¤°à¤¾à¤¨à¥‡ à¤¶à¤¬à¥à¤¦/Old Words: {len(current_content.split())}
-ðŸ“Š à¤¨à¤ à¤¶à¤¬à¥à¤¦/New Words: {new_word_count}
-ðŸŽ¯ à¤¸à¥à¤¥à¤¿à¤¤à¤¿/Status: à¤¬à¤¦à¤²à¤¾à¤µ à¤¸à¤«à¤² | Modification Complete
+📖 विषय/Topic: {current_topic}
+📝 बदलाव/Changes: {change_request}
+📊 पुराने शब्द/Old Words: {len(current_content.split())}
+📊 नए शब्द/New Words: {new_word_count}
+🎯 स्थिति/Status: बदलाव सफल | Modification Complete
 
-à¤¬à¤¦à¤²à¤¾à¤µ à¤²à¤¾à¤—à¥‚ à¤•à¤° à¤¦à¤¿à¤ à¤—à¤ à¤¹à¥ˆà¤‚! | Changes have been applied!"""
+बदलाव लागू कर दिए गए हैं! | Changes have been applied!"""
         
-        print(f"âœ… Essay modified: {new_word_count} words")
+        print(f"✅ Essay modified: {new_word_count} words")
         return hindi_response
         
     except Exception as e:
-        error_msg = f"âŒ à¤¤à¥à¤°à¥à¤Ÿà¤¿ | Error: {str(e)}"
-        print(f"ðŸš¨ {error_msg}")
+        error_msg = f"❌ त्रुटि | Error: {str(e)}"
+        print(f"🚨 {error_msg}")
         return error_msg
 
 

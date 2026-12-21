@@ -1,6 +1,4 @@
 import feedparser
-import os
-from datetime import datetime
 from livekit.agents import function_tool
 
 @function_tool()
@@ -45,7 +43,7 @@ async def get_top_news(country: str = "india") -> str:
         print(f"🌐 Fetching RSS feed: {feed_url}")
         
         feed = feedparser.parse(feed_url)
-        print(f"✅ RSS feed fetched successfully")
+        print("✅ RSS feed fetched successfully")
         
         # Check if feed was parsed successfully
         if feed.bozo:
@@ -55,7 +53,7 @@ async def get_top_news(country: str = "india") -> str:
         
         # Check if entries exist
         if not feed.entries:
-            error_msg = f"❌ No news entries found in RSS feed"
+            error_msg = "❌ No news entries found in RSS feed"
             print(error_msg)
             return error_msg
         
@@ -67,7 +65,6 @@ async def get_top_news(country: str = "india") -> str:
         for i, entry in enumerate(feed.entries[:5], 1):  # Top 5 news
             title = entry.get('title', 'No title')
             description = entry.get('description', 'No description')
-            link = entry.get('link', 'No link')
             
             print(f"📖 Processing news {i}: {title[:50]}...")
             

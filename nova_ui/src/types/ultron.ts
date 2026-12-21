@@ -24,6 +24,7 @@ export type RoutePath =
   | '/agents'
   | '/logs'
   | '/settings'
+  | '/privacy'
   | '/get-started'
   | '/profile';
 
@@ -169,7 +170,7 @@ export interface UltronSettings {
   brain: 'cloud' | 'local';
   stt: 'livekit' | 'browser' | 'whisper';
   lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN';
-  ttsEngine: 'ultron' | 'browser' | 'kokoro';
+  ttsEngine: 'ultron';
   voiceId: string;
   speakingSpeed: number;
   replies: 'short' | 'detailed';

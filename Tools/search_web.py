@@ -1,42 +1,104 @@
-"""
-Simple Web Search with Microsoft Edge
-Directly opens Edge browser and searches user's query
+"""Web search for Nova — Tavily API primary, DuckDuckGo HTML fallback, browser optional.
+
+Seedha titles/snippets/links laata hai taaki Nova bol kar answer de sake.
+Agar user ko browser mein kholna ho to `open_in_browser=True` pass karo.
 """
 
-import webbrowser
+from __future__ import annotations
+
+import html
+import os
+import re
 import urllib.parse
+import webbrowser
+
+import httpx
 from livekit.agents import function_tool
 
-@function_tool()
-async def search_web(query: str) -> str:
-    """
-    Opens Microsoft Edge and searches the user's query directly in the browser.
-    
-    Args:
-        query: User's search question or terms
-        
-    Returns:
-        str: Confirmation message that search has been opened
-    """
-    try:
-        # Encode the query for URL
-        encoded_query = urllib.parse.quote_plus(query)
-        
-        # Create search URL
-        search_url = f"https://www.bing.com/search?q={encoded_query}"
-        
-        # Open Microsoft Edge with the search
-        webbrowser.register('edge', None, webbrowser.BackgroundBrowser("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"))
-        webbrowser.get('edge').open_new_tab(search_url)
-        
-        return f"✅ मैंने Microsoft Edge में आपकी query '{query}' के लिए search open कर दिया है। ब्राउज़र में results देखें!"
-        
-    except Exception as e:
-        # Fallback - use default browser
-        try:
-            search_url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}"
-            webbrowser.open_new_tab(search_url)
-            return f"✅ मैंने आपकी query '{query}' के लिए browser में search open कर दिया है।"
-        except Exception as e2:
-            return f"❌ Browser में search open करने में problem आई: {e2}"
+from Tools.nova_store import log_action, wrap_untrusted
 
+
+def _search_tavily(query: str, max_results: int = 5) -> list[dict[str, str]]:
+    api_key = os.getenv("TAVILY_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("TAVILY_API_KEY not set")
+    resp = httpx.post(
+        "https://api.tavily.com/search",
+        json={
+            "api_key": api_key,
+            "query": query,
+            "search_depth": "basic",
+            "max_results": max_results,
+            "include_answer": False,
+        },
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return [
+        {
+            "title": str(item.get("title", ""))[:120],
+            "url": str(item.get("url", "")),
+            "snippet": str(item.get("content", ""))[:260],
+        }
+        for item in (resp.json().get("results") or [])[:max_results]
+    ]
+
+
+def _search_ddg(query: str, max_results: int = 5) -> list[dict[str, str]]:
+    resp = httpx.get(
+        "https://html.duckduckgo.com/html/",
+        params={"q": query},
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+        timeout=15,
+        follow_redirects=True,
+    )
+    resp.raise_for_status()
+    blocks = re.findall(
+        r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+        resp.text,
+        re.S,
+    )
+    snippets = re.findall(
+        r'class="result__snippet"[^>]*>(.*?)</(?:a|div)>',
+        resp.text,
+        re.S,
+    )
+    results: list[dict[str, str]] = []
+    for idx, (href, raw_title) in enumerate(blocks[:max_results]):
+        title = html.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+        snip = html.unescape(re.sub(r"<[^>]+>", "", snippets[idx] if idx < len(snippets) else "")).strip()
+        results.append({"title": title[:120], "url": html.unescape(href), "snippet": snip[:260]})
+    return results
+
+
+@function_tool()
+async def search_web(query: str, open_in_browser: bool = False) -> str:
+    """Search the web and return live results (Tavily + DDG fallback), or open in browser."""
+    q = (query or "").strip()
+    if not q:
+        return "❌ Search query khaali hai."
+
+    if open_in_browser:
+        url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(q)}"
+        try:
+            webbrowser.open_new_tab(url)
+            return f"✅ '{q}' ke liye browser mein search open kar diya hai."
+        except Exception as exc:
+            return f"❌ Browser open karne mein error: {exc}"
+
+    source = "Tavily"
+    try:
+        hits = _search_tavily(q)
+    except Exception:
+        source = "DuckDuckGo"
+        try:
+            hits = _search_ddg(q)
+        except Exception:
+            url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(q)}"
+            webbrowser.open_new_tab(url)
+            return f"⚠️ Live search fail hua, isliye '{q}' browser mein khol diya."
+
+    log_action("voice", "search_web", {"query": q, "source": source}, f"{len(hits)} hits")
+    if not hits:
+        return f"ℹ️ '{q}' ke liye koi result nahi mila."
+    return wrap_untrusted(f"{source} web search", hits)

@@ -329,6 +329,17 @@ def build_agent_instruction(window_title: str | None = None) -> str:
         user_line = "Address the user naturally."
     prefs_line = f"\nUser preferences: {prefs}" if prefs else ""
     notes_line = f"\n{app_notes}" if app_notes else ""
+    try:
+        from Tools.memory_bank import get_memory_facts
+
+        facts = get_memory_facts(limit=15)
+        facts_line = (
+            "\nSAVED USER FACTS (read-only memory):\n" + "\n".join(f"- {f}" for f in facts)
+            if facts
+            else ""
+        )
+    except Exception:
+        facts_line = ""
     reply_guidance = (
         "Give thorough, well-structured spoken explanations when helpful."
         if replies_mode == "detailed"
@@ -359,7 +370,8 @@ USING YOUR DESKTOP & VISION TOOLS:
 - High-risk actions (sending messages or email, system power actions, deleting files) need user confirmation. The tool will ask; wait for the result and tell the user plainly if it was cancelled.
 - When typing text or code into apps, use standard English characters cleanly.
 - After running a tool, summarize what happened naturally like a human teammate ("Done, I turned the volume down to 40%" or "Found a typo on line 18 — here's what's causing it...").
-{notes_line}
+- Additional tools available: long-term memory (`remember_fact`, `forget_fact`, `recall_facts`), persistent reminders (`set_reminder`, `view_reminders`, `cancel_reminder`), Google Calendar (`get_calendar_events`, `add_calendar_event`), daily briefing (`get_morning_brief`), live web search (`search_web`), Gmail inbox & draft-confirm (`check_email`, `draft_email`, `send_email`), app usage & PC maintenance (`get_app_usage`, `close_app`, `clean_temp_files`, `list_startup_apps`, `set_startup_app`, `lock_pc`, `system_health_check`), backend Pilot task runner (`run_pilot_task`), authorized security recon (`recon_scope`, `recon_scan`, `recon_report`), separate-profile browser (`nova_browser_*`), and Voice ID status (`voice_id_status`, `forget_my_voice`).
+{facts_line}{notes_line}
 """
 
 

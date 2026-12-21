@@ -15,6 +15,12 @@ OutputDir=..\output
 OutputBaseFilename=NovaVoiceAssistant-Setup
 DisableProgramGroupPage=yes
 
+; Optional Authenticode signing (pass /DNOVA_USE_SIGNTOOL=1 /Snovasign="..." to ISCC.exe)
+#ifdef NOVA_USE_SIGNTOOL
+SignTool=novasign
+SignedUninstaller=yes
+#endif
+
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 

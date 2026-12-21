@@ -20,6 +20,7 @@ import re
 import time
 import webbrowser
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Optional
 
 REPEAT_WINDOW_S = 15.0
@@ -53,6 +54,28 @@ _TABS = {
     re.compile(r"^zoom\s+in$", re.I): ("ctrl+=", "Zoomed in"),
     re.compile(r"^zoom\s+out$", re.I): ("ctrl+-", "Zoomed out"),
     re.compile(r"^switch\s+window$", re.I): ("alt+tab", "Switched window"),
+    re.compile(r"^(?:go\s+back|previous\s+page|peeche\s+jao)$", re.I): ("alt+left", "Went back"),
+    re.compile(r"^(?:go\s+forward|next\s+page|aage\s+jao)$", re.I): ("alt+right", "Went forward"),
+}
+_TIME_RE = re.compile(
+    r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?time(?:\s+now)?|time\s+kya\s+hai|kitne\s+baje\s+hain)\??$",
+    re.I,
+)
+_DATE_RE = re.compile(
+    r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?(?:date|day)(?:\s+today)?|aaj\s+kya\s+tarikh\s+hai|today'?s\s+date)\??$",
+    re.I,
+)
+_LOCK_RE = re.compile(
+    r"^(?:lock\s+(?:my\s+|the\s+)?(?:pc|computer|laptop|screen|system)|pc\s+lock\s+karo)$",
+    re.I,
+)
+_MEDIA_MAP = {
+    re.compile(r"^(?:mute|unmute)(?:\s+(?:sound|audio|volume))?$", re.I): (0xAD, "Toggled mute."),
+    re.compile(r"^(?:volume\s+up|awaaz\s+badhao)$", re.I): (0xAF, "Volume up."),
+    re.compile(r"^(?:volume\s+down|awaaz\s+kam\s+karo)$", re.I): (0xAE, "Volume down."),
+    re.compile(r"^(?:play|pause|resume|play\s+pause|gaana\s+roko)$", re.I): (0xB3, "Toggled playback."),
+    re.compile(r"^(?:next\s+(?:song|track)|skip\s+(?:song|track)|agla\s+gaana)$", re.I): (0xB0, "Next track."),
+    re.compile(r"^(?:previous\s+(?:song|track)|pichla\s+gaana)$", re.I): (0xB1, "Previous track."),
 }
 _MODE = re.compile(
     r"^(?:(?:switch\s+to|change(?:\s+to)?|set(?:\s+mode\s+to)?|use|go\s+to|enter)\s+)?"
@@ -150,6 +173,25 @@ def match(text: str, now: Optional[float] = None) -> Optional[InstantAction]:
         if pattern.match(low):
             return InstantAction("press", value=chord, reply=reply)
 
+    if _TIME_RE.match(low):
+        return InstantAction(
+            "say",
+            reply=f"Abhi {datetime.now().strftime('%I:%M %p').lstrip('0')} baj rahe hain.",
+        )
+
+    if _DATE_RE.match(low):
+        return InstantAction(
+            "say",
+            reply=f"Aaj {datetime.now().strftime('%A, %d %B %Y')} hai.",
+        )
+
+    if _LOCK_RE.match(low):
+        return InstantAction("lock", reply="PC lock kar diya.")
+
+    for pattern, (vk, reply) in _MEDIA_MAP.items():
+        if pattern.match(low):
+            return InstantAction("media_vk", amount=vk, reply=reply)
+
     if _REPEAT.match(low):
         if not _scroll_memory["direction"]:
             return None
@@ -214,6 +256,21 @@ async def execute_instant(text: str) -> tuple[bool, str]:
     if action is None:
         return False, ""
     try:
+        if action.kind == "say":
+            return True, action.reply
+        if action.kind == "lock":
+            from Tools.pc_maintenance import lock_pc
+
+            result = await lock_pc()
+            return True, str(result)
+        if action.kind == "media_vk":
+            import ctypes
+            import os
+
+            if os.name == "nt":
+                ctypes.windll.user32.keybd_event(action.amount, 0, 0, 0)
+                ctypes.windll.user32.keybd_event(action.amount, 0, 2, 0)
+            return True, action.reply
         if action.kind == "mode":
             from safety_gate import set_mode
 

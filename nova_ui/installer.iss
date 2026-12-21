@@ -66,6 +66,15 @@ UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 InfoBeforeFile=SECURITY_NOTICE.txt
 
+; Optional Authenticode code signing (prevents SmartScreen "Unknown publisher").
+; Enabled automatically by build_installer.bat when NOVA_SIGN_PFX or NOVA_SIGN_THUMBPRINT is set.
+; Manual example:
+;   ISCC.exe /DNOVA_USE_SIGNTOOL=1 /Snovasign="signtool.exe sign /f cert.pfx /p pass /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f" nova_ui\installer.iss
+#ifdef NOVA_USE_SIGNTOOL
+SignTool=novasign
+SignedUninstaller=yes
+#endif
+
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 

@@ -79,17 +79,29 @@ export function SupportModal() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', 'margin-top': '12px' }}>
-          <button
-            type="button"
-            class="jv-btn"
-            onClick={() => {
-              ultronStore.setSupportOpen(false);
-              ultronStore.setSettingsOpen(true);
-            }}
-          >
-            Open Settings
-          </button>
+        <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '8px', 'margin-top': '12px' }}>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              class="jv-btn"
+              onClick={() => {
+                ultronStore.setSupportOpen(false);
+                ultronStore.setSettingsOpen(true);
+              }}
+            >
+              Open Settings
+            </button>
+            <button
+              type="button"
+              class="jv-btn"
+              onClick={() => {
+                ultronStore.setSupportOpen(false);
+                ultronStore.navigate('/privacy');
+              }}
+            >
+              Privacy & Terms
+            </button>
+          </div>
           <button type="button" class="jv-btn jv-btn-primary" onClick={() => ultronStore.setSupportOpen(false)}>
             Close
           </button>

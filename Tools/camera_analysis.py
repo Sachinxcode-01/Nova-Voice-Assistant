@@ -50,7 +50,7 @@ from livekit.agents import function_tool
 class OllamaConfig:
     host:        str   = field(default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434"))
     model:       str   = field(default_factory=lambda: os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b"))
-    gemini_model: str  = field(default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash"))
+    gemini_model: str  = field(default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite"))
     openrouter_model: str = field(default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash"))
     openrouter_base_url: str = field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"))
     provider:    str   = field(default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower())
@@ -561,7 +561,7 @@ class OllamaVisionAnalyzer:
         client = self._get_gemini_client()
         if client is None:
             raise RuntimeError("GOOGLE_API_KEY not configured")
-        primary = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip() or "gemini-2.5-flash"
+        primary = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip() or "gemini-3.5-flash-lite"
         candidates = [primary]
         for fallback in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"):
             if fallback not in candidates:

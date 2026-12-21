@@ -1,4 +1,7 @@
-import pyautogui
+try:
+    from win32_input import safe_pyautogui as pyautogui
+except Exception:
+    import pyautogui
 import asyncio
 import aiohttp
 import json
@@ -158,7 +161,6 @@ def fallback_translation(text: str) -> str:
 
 
 
-import pyautogui
 import time
 from livekit.agents import function_tool
 

@@ -44,14 +44,14 @@ function loadSavedSettings(): UltronSettings {
     if (!merged.assistantName?.trim()) merged.assistantName = DEFAULT_SETTINGS.assistantName;
     if (!merged.createdBy?.trim()) merged.createdBy = DEFAULT_SETTINGS.createdBy;
     if (!merged.ownerName?.trim()) merged.ownerName = DEFAULT_SETTINGS.ownerName;
-    if (!merged.voiceId?.trim()) merged.voiceId = DEFAULT_SETTINGS.voiceId;
-    if (!merged.ttsEngine) merged.ttsEngine = 'ultron';
+    merged.voiceId = 'Leda';
+    merged.ttsEngine = 'ultron';
     if (!merged.pauseMs || merged.pauseMs < 150) merged.pauseMs = DEFAULT_SETTINGS.pauseMs;
     if (merged.pauseMs > 1500) merged.pauseMs = DEFAULT_SETTINGS.pauseMs;
     if (!merged.micSensitivity || merged.micSensitivity < 1 || merged.micSensitivity > 5) {
       merged.micSensitivity = DEFAULT_SETTINGS.micSensitivity;
     }
-    if (!merged.stt || (merged.stt === 'browser' && merged.ttsEngine === 'ultron')) {
+    if (!merged.stt || merged.stt === 'browser') {
       merged.stt = 'livekit';
     }
     if (merged.ownerLock && !merged.ownerKey) {
@@ -109,6 +109,7 @@ export interface BackendConfigInfo {
   voice?: string;
   geminiModel?: string;
   visionProvider?: string;
+  openrouterModel?: string;
   ollamaHost?: string;
   ollamaModel?: string;
   screenUi?: string;
@@ -124,6 +125,8 @@ export interface BackendConfigInfo {
 
 export interface VoiceprintInfo {
   enrolled: boolean;
+  modelReady?: boolean;
+  voiceIdActive?: boolean;
   sampleCount: number;
   files: { name: string; bytes: number }[];
   dir: string;
@@ -134,18 +137,42 @@ export interface VoiceprintInfo {
 
 export interface EnvSourcesInfo {
   google?: string;
+  openrouter?: string;
   groq?: string;
+  tavily?: string;
+  youtube?: string;
+  gmail?: string;
+  calendar?: string;
+  city?: string;
   livekit?: string;
+}
+
+export interface UpdateCheckInfo {
+  ok: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  downloadUrl?: string;
+  releaseName?: string;
 }
 
 export interface HealthInfo {
   ok: boolean;
+  appVersion?: string;
   hasLiveKit: boolean;
+  hasRemoteTokenEndpoint?: boolean;
   url?: string;
   roomName?: string;
   agentName?: string;
   hasGoogleKey: boolean;
+  hasOpenRouterKey?: boolean;
   hasGroqKey: boolean;
+  hasTavilyKey?: boolean;
+  hasYouTubeKey?: boolean;
+  hasGmail?: boolean;
+  hasCalendarIcs?: boolean;
+  homeCity?: string;
   envSources?: EnvSourcesInfo;
   agentRunning: boolean | null;
   agentStatus: string;
@@ -156,6 +183,24 @@ export interface HealthInfo {
   deviceMode: 'pc' | 'phone-linked' | 'phone-standalone';
   voiceprint?: VoiceprintInfo;
   config?: BackendConfigInfo;
+}
+
+export function friendlyErrorMessage(err: unknown): string {
+  const raw = String(err ?? '').trim();
+  const low = raw.toLowerCase();
+  if (!navigator.onLine || /failed to fetch|networkerror|err_internet_disconnected|getaddrinfo|offline|connection refused/.test(low)) {
+    return 'You appear to be offline. Check your internet connection or switch Brain Mode to Local (Ollama).';
+  }
+  if (/api_key_invalid|invalid api key|api key not valid|\b401\b|unauthenticated/.test(low)) {
+    return 'Invalid API key. Double-check your GOOGLE_API_KEY (or provider key) in Settings and save again.';
+  }
+  if (/\b429\b|resource_exhausted|rate limit|quota exceeded|too many requests/.test(low)) {
+    return 'Rate limit reached (HTTP 429). Wait a moment or add a fallback key (Groq / OpenRouter) in Settings.';
+  }
+  if (/notallowederror|permissiondeniederror|permission denied|microphone.*(denied|blocked|unavailable)/.test(low)) {
+    return 'Microphone permission is blocked. Allow microphone access in Windows Settings → Privacy → Microphone and in your browser.';
+  }
+  return raw || 'Something went wrong.';
 }
 
 const DEFAULT_HEALTH: HealthInfo = {
@@ -180,7 +225,9 @@ const VALID_ROUTES: RoutePath[] = [
   '/agents',
   '/logs',
   '/settings',
+  '/privacy',
   '/get-started',
+  '/profile',
 ];
 
 function resolveInitialRoute(): RoutePath {
@@ -236,6 +283,7 @@ const [stats, setStats] = createSignal<SystemStats>({
   first_word_s: null,
 });
 const [health, setHealth] = createSignal<HealthInfo>(DEFAULT_HEALTH);
+const [updateInfo, setUpdateInfo] = createSignal<UpdateCheckInfo | null>(null);
 const [selfTest, setSelfTest] = createSignal<SelfTestState>({
   visible: false,
   running: false,
@@ -421,45 +469,22 @@ export async function openWindowsEnvSettings(): Promise<boolean> {
   }
 }
 
+export async function checkForUpdates(force = false): Promise<UpdateCheckInfo | null> {
+  try {
+    const qs = force ? '?force=1' : '';
+    const res = await fetch(`${getBackendHttpBase()}/update/check${qs}`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as UpdateCheckInfo;
+    setUpdateInfo(data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 export function openTourAtStep(step = 1) {
   setTourStep(step);
   setTourOpen(true);
-}
-
-function speakBrowserTts(rawText: string) {
-  const s = settings();
-  if (s.ttsEngine !== 'browser' || !('speechSynthesis' in window)) return;
-  const text = rawText.trim();
-  if (!text) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = s.lang || 'en-IN';
-    utter.rate = Math.max(0.7, Math.min(1.5, s.speakingSpeed || 1.05));
-    const voices = availableVoices();
-    if (s.voiceId) {
-      const match = voices.find((v) => v.name === s.voiceId);
-      if (match) utter.voice = match;
-    } else if (voices.length > 0) {
-      const langPrefix = (s.lang || 'en').split('-')[0].toLowerCase();
-      const preferred =
-        voices.find((v) => v.lang.toLowerCase() === (s.lang || '').toLowerCase()) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
-      if (preferred) utter.voice = preferred;
-    }
-    utter.onstart = () => setPhase('speaking');
-    utter.onend = () => {
-      setAmp(0);
-      setPhase(micOn() ? 'listening' : 'idle');
-    };
-    utter.onerror = () => {
-      setAmp(0);
-      setPhase(micOn() ? 'listening' : 'idle');
-    };
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore speechSynthesis errors
-  }
 }
 
 function stopBrowserSpeechRec() {
@@ -692,10 +717,6 @@ function handleBackendMessage(msg: Record<string, any>) {
       });
       if (clean) {
         appendTranscriptDelta(id, clean, Boolean(msg.done));
-        if (msg.done && !livekitConnected()) {
-          const item = transcript().find((m) => m.id === id);
-          if (item?.text) speakBrowserTts(item.text);
-        }
       }
       break;
     }
@@ -778,7 +799,7 @@ function handleBackendMessage(msg: Record<string, any>) {
     case 'tray_toggle': {
       if (msg.key === 'wakeWord') updateSettings({ wakeWord: Boolean(msg.value) });
       if (msg.key === 'privateVoice') {
-        updateSettings({ ttsEngine: msg.value ? 'kokoro' : 'ultron' });
+        updateSettings({ ttsEngine: 'ultron', voiceId: 'Leda' });
       }
       if (msg.key === 'pilot') {
         if (msg.value) startPilot('Interactive desktop control');
@@ -790,14 +811,11 @@ function handleBackendMessage(msg: Record<string, any>) {
       const threadId = String(msg.threadId || activeChatId());
       const text = String(msg.text || '');
       appendChatMessage(threadId, 'assistant', text);
-      if (settings().ttsEngine === 'browser' && !livekitConnected()) {
-        speakBrowserTts(text);
-      }
       break;
     }
     case 'error': {
       setErrorAt(Date.now());
-      if (msg.message) pushTranscript('system', String(msg.message));
+      if (msg.message) pushTranscript('system', friendlyErrorMessage(msg.message));
       break;
     }
   }
@@ -1108,7 +1126,7 @@ export async function connectLiveKit(): Promise<boolean> {
     sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: agentHere });
     if (micOn() && room.localParticipant) {
       await room.localParticipant.setMicrophoneEnabled(true).catch(() => { });
-    } else if (!tourOpen() && !autoMicAttempted && urlParams.get('noconnect') !== '1' && settings().ttsEngine !== 'browser') {
+    } else if (!tourOpen() && !autoMicAttempted && urlParams.get('noconnect') !== '1') {
       autoMicAttempted = true;
       await enableLiveMicrophone(true);
     }
@@ -1138,13 +1156,13 @@ async function enableLiveMicrophone(fromAutoconnect = false): Promise<void> {
   } catch (err) {
     if (!fromAutoconnect) {
       setErrorAt(Date.now());
-      pushTranscript('system', `Microphone access unavailable: ${String(err)}`);
+      pushTranscript('system', friendlyErrorMessage(err));
     } else {
       setMicOn(false);
       setPhase('idle');
       sendWs('mic_toggle', { enabled: false });
     }
-    sendWs('ui_event', { action: 'Microphone Error', detail: String(err) });
+    sendWs('ui_event', { action: 'Microphone Error', detail: friendlyErrorMessage(err) });
   }
 }
 
@@ -1393,6 +1411,7 @@ export function initUltronApp() {
   applyWorkspaceTheme(workspaceTheme());
   connectWebSocket();
   fetchHealth();
+  void checkForUpdates();
 
   // Periodic clock / priority expiration tick
   window.setInterval(() => setNowTick(Date.now()), 250);
@@ -1530,6 +1549,9 @@ export const ultronStore = {
   activeTaskText,
   stats,
   health,
+  updateInfo,
+  checkForUpdates,
+  friendlyErrorMessage,
   selfTest,
   runSelfTest,
   bounty,

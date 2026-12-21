@@ -114,7 +114,13 @@ from Tools.voice_enhancer import enhance
 from Tools.manage_windows import manage_window, list_windows
 from Tools.search_web import search_web
 from Tools.send_whatsapp_message import send_whatsapp_message
-from Tools.send_email import send_email
+from Tools.send_email import (
+    check_email,
+    confirm_pending_draft,
+    draft_email,
+    has_pending_draft,
+    send_email,
+)
 from Tools.system_power_action import system_power_action
 from Tools.type_user_message_auto import type_user_message_auto
 from Tools.write_in_notepad import write_in_notepad
@@ -247,6 +253,13 @@ from Tools.bytune import (
     bytune_play_song,
     bytune_play_liked,
     bytune_search_play_quick,
+    bytune_like_song,
+    bytune_lyrics,
+    bytune_toggle_shuffle,
+    bytune_toggle_repeat,
+    bytune_open_queue,
+    bytune_mute,
+    bytune_seek,
 )
 from Tools.vlc import (
     open_vlc,
@@ -391,6 +404,33 @@ from Tools.vs_code_contoller import (
 )
 from Tools.website_maker import create_website
 from Tools.notification_monitor import get_active_notifications
+from Tools.browser_control import (
+    nova_browser_click,
+    nova_browser_open,
+    nova_browser_read,
+    nova_browser_type,
+)
+from Tools.calendar_brief import (
+    add_calendar_event,
+    get_calendar_events,
+    get_morning_brief,
+)
+from Tools.memory_bank import forget_fact, recall_facts, remember_fact
+from Tools.nova_store import is_own_echo, log_action, redact, remember_said
+from Tools.pc_maintenance import (
+    clean_temp_files,
+    close_app,
+    get_app_usage,
+    list_startup_apps,
+    lock_pc,
+    set_startup_app,
+    start_app_tracker,
+    system_health_check,
+)
+from Tools.pilot_runner import run_pilot_task
+from Tools.reminder import pop_due_reminders
+from Tools.security_recon import recon_report, recon_scan, recon_scope
+from Tools.voice_id import forget_my_voice, voice_id_status
 
 
 def _get_log_path() -> str:
@@ -408,22 +448,12 @@ def _get_log_path() -> str:
 # =========================
 # MAIN AGENT
 # =========================
-_VALID_GEMINI_VOICES = {
-    "Charon",
-    "Aoede",
-    "Kore",
-    "Puck",
-    "Fenrir",
-    "Zephyr",
-    "Leda",
-    "Orus",
-}
+_LOCKED_GEMINI_VOICE = "Leda"
 
 
 def _resolve_gemini_voice() -> str:
-    """Return the configured Gemini Live voice profile, defaulting to Leda."""
-    raw = os.getenv("NOVA_VOICE", "Leda").strip() or "Leda"
-    return raw if raw in _VALID_GEMINI_VOICES else "Leda"
+    """Return Nova's single locked LiveKit Gemini voice (Leda — Indian delivery)."""
+    return _LOCKED_GEMINI_VOICE
 
 
 class UltimateAdvancedNova(Agent):
@@ -563,6 +593,13 @@ class UltimateAdvancedNova(Agent):
             bytune_play_song,
             bytune_play_liked,
             bytune_search_play_quick,
+            bytune_like_song,
+            bytune_lyrics,
+            bytune_toggle_shuffle,
+            bytune_toggle_repeat,
+            bytune_open_queue,
+            bytune_mute,
+            bytune_seek,
             # Media & VLC
             open_vlc,
             vlc_play,
@@ -708,6 +745,34 @@ class UltimateAdvancedNova(Agent):
             open_common_folder,
             open_path_in_explorer,
             rename_item,
+            # Memory, calendar, morning brief, inbox & drafts
+            remember_fact,
+            forget_fact,
+            recall_facts,
+            get_calendar_events,
+            add_calendar_event,
+            get_morning_brief,
+            check_email,
+            draft_email,
+            # PC maintenance & usage
+            get_app_usage,
+            close_app,
+            clean_temp_files,
+            list_startup_apps,
+            set_startup_app,
+            lock_pc,
+            system_health_check,
+            # Backend-only Pilot, scoped recon, browser & Voice ID
+            run_pilot_task,
+            recon_scope,
+            recon_scan,
+            recon_report,
+            nova_browser_open,
+            nova_browser_read,
+            nova_browser_click,
+            nova_browser_type,
+            voice_id_status,
+            forget_my_voice,
         ]
 
         super().__init__(
@@ -735,12 +800,12 @@ class UltimateAdvancedNova(Agent):
         self._voice_name = voice_name
 
         try:
-            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "350").strip() or "350")
+            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "450").strip() or "450")
         except ValueError:
-            pause_ms = 350
-        # Google Assistant / Gemini Live sweet spot: fast trigger without clipping breath pauses
+            pause_ms = 450
+        # Balance snappy turn-taking against background noise false triggers.
         silence_ms = max(
-            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 350)
+            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 450)
         )
         proactive = os.getenv("NOVA_PROACTIVE", "0").strip().lower() in (
             "1",
@@ -772,9 +837,9 @@ class UltimateAdvancedNova(Agent):
             realtime_input_config=genai_types.RealtimeInputConfig(
                 automatic_activity_detection=genai_types.AutomaticActivityDetection(
                     disabled=False,
-                    start_of_speech_sensitivity=genai_types.StartSensitivity.START_SENSITIVITY_HIGH,
+                    start_of_speech_sensitivity=genai_types.StartSensitivity.START_SENSITIVITY_LOW,
                     end_of_speech_sensitivity=genai_types.EndSensitivity.END_SENSITIVITY_HIGH,
-                    prefix_padding_ms=80,
+                    prefix_padding_ms=120,
                     silence_duration_ms=silence_ms,
                 )
             ),
@@ -840,6 +905,8 @@ class UltimateAdvancedNova(Agent):
                 self._notification_task = asyncio.create_task(
                     self._monitor_notifications()
                 )
+        if self._reminder_task is None or self._reminder_task.done():
+            self._reminder_task = asyncio.create_task(self._monitor_reminders())
 
     async def _monitor_notifications(self):
         """Poll Windows notifications every 4s and announce only newly arrived ones."""
@@ -892,6 +959,10 @@ class UltimateAdvancedNova(Agent):
     # REMINDER SYSTEM
     # =========================
 
+    def ensure_reminder_loop(self) -> None:
+        if self._reminder_task is None or self._reminder_task.done():
+            self._reminder_task = asyncio.create_task(self._monitor_reminders())
+
     def add_reminder(
         self,
         reminder_text: str,
@@ -906,8 +977,7 @@ class UltimateAdvancedNova(Agent):
             "type": reminder_type,
             "created": datetime.now(),
         }
-        if self._reminder_task is None or self._reminder_task.done():
-            self._reminder_task = asyncio.create_task(self._monitor_reminders())
+        self.ensure_reminder_loop()
         return reminder_id
 
     def get_reminders(self) -> Dict[str, Dict[str, Any]]:
@@ -928,8 +998,14 @@ class UltimateAdvancedNova(Agent):
                 for reminder_id, reminder in due:
                     await self._trigger_reminder(reminder_id, reminder)
                     self._reminders.pop(reminder_id, None)
-                if not self._reminders:
-                    break
+                due_db = pop_due_reminders()
+                for db_rid, db_text in due_db:
+                    await self._trigger_reminder(
+                        f"db_{db_rid}", {"text": db_text, "type": "persistent"}
+                    )
+                if not self._reminders and not due_db:
+                    await asyncio.sleep(5)
+                    continue
                 await asyncio.sleep(2)
             except asyncio.CancelledError:
                 break
@@ -1058,11 +1134,11 @@ async def entrypoint(ctx: agents.JobContext):
         "no",
     )
     try:
-        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "350").strip() or "350")
+        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "450").strip() or "450")
     except ValueError:
-        pause_raw = 350
+        pause_raw = 450
     endpoint_delay = max(0.15, min(1.5, pause_raw / 1000.0))
-    mic_silence_hold = max(0.2, min(0.4, endpoint_delay))
+    mic_silence_hold = max(0.25, min(0.5, endpoint_delay))
 
     # Auto-reconnect settings (0 disables the feature).
     try:
@@ -1077,6 +1153,7 @@ async def entrypoint(ctx: agents.JobContext):
 
     # Global safety gate: double-Esc abort, drive-mode takeover, mode state.
     safety_gate.start_listener()
+    start_app_tracker()
     event_loop = asyncio.get_running_loop()
     current_session: Dict[str, Any] = {"session": None}
 
@@ -1133,14 +1210,17 @@ async def entrypoint(ctx: agents.JobContext):
 
     room_closed = asyncio.Event()
 
-    # Turn timing from real mic audio and real model turn events.
+    # Turn timing from real mic audio, final transcript, and model turn events.
     # detect = user speech start -> last voiced frame (end of user speech).
-    # response = end of user speech -> Gemini generation_created (or playback start).
+    # response = end of user speech -> first spoken audio (or earlier user_final_at
+    #            when background noise kept pushing last_voice forward).
     latency: Dict[str, Any] = {
         "user_speaking": False,
         "speech_start": None,
         "last_voice": 0.0,
         "speech_end": None,
+        "user_final_at": None,
+        "thinking_at": None,
         "detect_s": 0.0,
         "generation_at": None,
         "samples": [],
@@ -1278,7 +1358,9 @@ async def entrypoint(ctx: agents.JobContext):
                 return
             rms = float(np.sqrt(np.mean(samples**2))) / 32768.0
             now = time.monotonic()
-            if rms >= 0.015:
+            # Higher threshold prevents low room hum/echo from resetting speech_end
+            # and masking real multi-second reply delays as 0.02s–0.4s.
+            if rms >= 0.025:
                 latency["last_voice"] = now
                 if not latency["user_speaking"]:
                     latency["user_speaking"] = True
@@ -1413,7 +1495,7 @@ async def entrypoint(ctx: agents.JobContext):
                 },
                 "interruption": {
                     "enabled": allow_barge_in,
-                    "min_duration": 0.12,
+                    "min_duration": 0.45,
                     "resume_false_interruption": True,
                 },
                 "preemptive_generation": {"enabled": True},
@@ -1440,27 +1522,54 @@ async def entrypoint(ctx: agents.JobContext):
         @session.on("agent_state_changed")
         def _on_agent_state_latency(ev):
             try:
-                if str(getattr(ev, "new_state", "") or "").lower() != "speaking":
-                    return
+                old_st = str(getattr(ev, "old_state", "") or "").lower()
+                new_st = str(getattr(ev, "new_state", "") or "").lower()
                 now = time.monotonic()
+                if new_st == "thinking":
+                    latency["thinking_at"] = now
+                    return
+                if old_st == "thinking" and new_st == "listening":
+                    think_at = latency.get("thinking_at")
+                    latency["thinking_at"] = None
+                    if think_at is not None and now - think_at > 0.3:
+                        print(
+                            f"⚠️ [LATENCY] Turn cancelled/stalled in thinking after {now - think_at:.2f}s without speaking",
+                            flush=True,
+                        )
+                    return
+                if new_st != "speaking":
+                    return
+                latency["thinking_at"] = None
                 speech_end = latency.get("speech_end")
+                user_final_at = latency.get("user_final_at")
                 if speech_end is None:
                     # Reply started before the silence hold ended. Use last voiced frame.
                     last_voice = float(latency.get("last_voice") or 0.0)
-                    if last_voice <= 0 or now - last_voice > 30.0:
-                        return
-                    speech_end = last_voice
-                    started = latency.get("speech_start")
-                    latency["detect_s"] = (
-                        max(0.0, last_voice - started) if started else 0.0
-                    )
-                    latency["user_speaking"] = False
+                    if last_voice <= 0 or now - last_voice > 120.0:
+                        speech_end = user_final_at
+                    else:
+                        speech_end = last_voice
+                        started = latency.get("speech_start")
+                        latency["detect_s"] = (
+                            max(0.0, last_voice - started) if started else 0.0
+                        )
+                        latency["user_speaking"] = False
                 latency["speech_end"] = None
-                if now - speech_end > 30.0:
+                latency["user_final_at"] = None
+                if speech_end is None or now - speech_end > 120.0:
                     return
-                # response_s = true perceived TTFA (end of user speech -> first audio).
-                # model_s = end of user speech -> Gemini generation_created.
-                response_s = round(max(0.0, now - speech_end), 2)
+                vad_s = round(max(0.0, now - speech_end), 2)
+                turn_wait_s = (
+                    round(max(0.0, now - user_final_at), 2)
+                    if user_final_at is not None and now - user_final_at <= 120.0
+                    else None
+                )
+                # Report the true user-perceived wait when background noise moved speech_end forward.
+                response_s = (
+                    max(vad_s, turn_wait_s)
+                    if turn_wait_s is not None and turn_wait_s - vad_s > 0.6
+                    else vad_s
+                )
                 model_at = latency.get("generation_at")
                 model_s = (
                     round(max(0.0, model_at - speech_end), 2)
@@ -1476,8 +1585,13 @@ async def entrypoint(ctx: agents.JobContext):
                 avg_s = round(sum(samples) / len(samples), 2)
                 spoke_s = round(float(latency.get("detect_s") or 0.0), 2)
                 model_label = f"{model_s:.2f}s" if model_s is not None else "n/a"
+                extra = (
+                    f", vad={vad_s:.2f}s, from_transcript={turn_wait_s:.2f}s"
+                    if turn_wait_s is not None and abs(turn_wait_s - vad_s) > 0.6
+                    else ""
+                )
                 print(
-                    f"⏱️ [LATENCY] response={response_s:.2f}s (model={model_label}, "
+                    f"⏱️ [LATENCY] response={response_s:.2f}s (model={model_label}{extra}, "
                     f"avg={avg_s:.2f}s, target≤0.80s, spoke={spoke_s:.2f}s, {len(samples)} turns)",
                     flush=True,
                 )
@@ -1505,9 +1619,13 @@ async def entrypoint(ctx: agents.JobContext):
                     name = str(getattr(call, "name", "tool"))
                     args = str(getattr(call, "arguments", "{}"))
                     out_obj = outputs[idx] if idx < len(outputs) else None
-                    res_txt = str(getattr(out_obj, "output", "") or "Done")[:400]
+                    res_txt = redact(str(getattr(out_obj, "output", "") or "Done"))[
+                        :400
+                    ]
+                    log_action("voice", name, args[:200], res_txt)
                     print(
-                        f"🛠️ [TOOL] {name}({args[:120]}) -> {res_txt[:160]}", flush=True
+                        f"🛠️ [TOOL] {name}({redact(args)[:120]}) -> {res_txt[:160]}",
+                        flush=True,
                     )
                     asyncio.create_task(
                         agent._emit_bridge_event(
@@ -1534,9 +1652,34 @@ async def entrypoint(ctx: agents.JobContext):
                 txt = str(getattr(ev, "transcript", "") or "").strip()
                 if not txt:
                     return
+                if is_own_echo(txt):
+                    return
                 final = bool(getattr(ev, "is_final", False))
                 _mark_user_activity(txt, remember=final)
-                # Spoken yes/no answers a pending high-risk confirmation.
+                if (
+                    final
+                    and txt.lower() != "<noise>"
+                    and sum(1 for ch in txt if ch.isalnum()) >= 2
+                ):
+                    # Keep the first final transcript timestamp if a reply is still pending
+                    # so follow-up noise bursts don't hide long response waits.
+                    if latency.get("user_final_at") is None:
+                        latency["user_final_at"] = time.monotonic()
+                # Spoken yes/no answers a pending high-risk confirmation or email draft.
+                if final and has_pending_draft():
+                    low = txt.lower().strip()
+                    if re.match(
+                        r"^(?:yes|yeah|yep|send|confirm|haan?|ha|bhej\s*do|kar\s*do)\b",
+                        low,
+                    ):
+                        draft_msg = confirm_pending_draft(True)
+                        print(f"📧 [DRAFT] {draft_msg}", flush=True)
+                    elif re.match(
+                        r"^(?:no|nope|cancel|don'?t|nahi+n?|mat\s*bhejo|rehne\s*do)\b",
+                        low,
+                    ):
+                        draft_msg = confirm_pending_draft(False)
+                        print(f"📧 [DRAFT] {draft_msg}", flush=True)
                 safety_voice_reply(txt)
                 if final:
                     safety_gate.reset_abort()
@@ -1548,7 +1691,9 @@ async def entrypoint(ctx: agents.JobContext):
                 # Record final commands with the active foreground app for pattern learning.
                 if final:
                     try:
-                        record_command(enhanced or txt, app_notes_state.get("title") or "")
+                        record_command(
+                            enhanced or txt, app_notes_state.get("title") or ""
+                        )
                     except Exception:
                         pass
                 # Zero-LLM instant commands (~20 ms) before the model reply.
@@ -1596,6 +1741,7 @@ async def entrypoint(ctx: agents.JobContext):
                         )
                     else:
                         idle["assistant_text"] = clean_text[:400]
+                        remember_said(clean_text)
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
                     agent.append_memory_turn(role, clean_text)
                     asyncio.create_task(

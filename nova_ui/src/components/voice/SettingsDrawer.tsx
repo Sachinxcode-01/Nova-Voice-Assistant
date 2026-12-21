@@ -3,27 +3,7 @@ import { For, Show, createSignal } from 'solid-js';
 import { ultronStore } from '../../state/ultronStore';
 import { THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
 
-const GEMINI_VOICES = [
-  { id: 'Charon', label: 'Charon — Deep, steady' },
-  { id: 'Puck', label: 'Puck — Upbeat, lively' },
-  { id: 'Kore', label: 'Kore — Clear, warm' },
-  { id: 'Fenrir', label: 'Fenrir — Bold, expressive' },
-  { id: 'Aoede', label: 'Aoede — Smooth, conversational' },
-  { id: 'Zephyr', label: 'Zephyr — Bright, natural' },
-  { id: 'Leda', label: 'Leda — Calm, articulate' },
-  { id: 'Orus', label: 'Orus — Crisp, focused' },
-];
-
-const KOKORO_VOICES = [
-  { id: 'george', label: 'George — British male' },
-  { id: 'lewis', label: 'Lewis — British male' },
-  { id: 'emma', label: 'Emma — British female' },
-  { id: 'isabella', label: 'Isabella — British female' },
-  { id: 'adam', label: 'Adam — American male' },
-  { id: 'michael', label: 'Michael — American male' },
-  { id: 'heart', label: 'Heart — American female' },
-  { id: 'bella', label: 'Bella — American female' },
-];
+const LOCKED_VOICE = 'Leda';
 
 const MIC_LABELS = ['Noisy room', 'Low', 'Normal', 'High', 'Quiet room'];
 
@@ -31,22 +11,35 @@ export function SettingsDrawer() {
   const [phonePairedOpen, setPhonePairedOpen] = createSignal(false);
   const [supporterInput, setSupporterInput] = createSignal('');
   const [syncStatus, setSyncStatus] = createSignal('');
+  const [diagStatus, setDiagStatus] = createSignal('');
+
+  const handleExportDiagnostics = async () => {
+    setDiagStatus('Preparing redacted logs...');
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      const res = await fetch(`${base}/diagnostics/export`);
+      if (!res.ok) {
+        setDiagStatus(ultronStore.friendlyErrorMessage(`Export failed (HTTP ${res.status})`));
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nova-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setDiagStatus('Redacted diagnostics zip downloaded.');
+    } catch (err) {
+      setDiagStatus(ultronStore.friendlyErrorMessage(err));
+    }
+  };
 
   const s = () => ultronStore.settings();
   const name = () => (s().assistantName || 'Nova').trim() || 'Nova';
   const isPhone = () => ultronStore.health().deviceMode !== 'pc';
-
-  const handleTtsEngineChange = (engine: 'ultron' | 'browser' | 'kokoro') => {
-    let nextVoice = s().voiceId;
-    if (engine === 'ultron' && !GEMINI_VOICES.some((v) => v.id === nextVoice)) {
-      nextVoice = 'Leda';
-    } else if (engine === 'kokoro' && !KOKORO_VOICES.some((v) => v.id === nextVoice)) {
-      nextVoice = 'george';
-    } else if (engine === 'browser' && !ultronStore.availableVoices().some((v) => v.name === nextVoice)) {
-      nextVoice = '';
-    }
-    ultronStore.updateSettings({ ttsEngine: engine, voiceId: nextVoice });
-  };
 
   const handleSyncToBackend = async () => {
     setSyncStatus('Saving & syncing...');
@@ -75,9 +68,7 @@ export function SettingsDrawer() {
       if (cur.ownerLock && cur.ownerKey) {
         body.NOVA_OWNER_KEY = cur.ownerKey;
       }
-      if (cur.ttsEngine === 'ultron' && GEMINI_VOICES.some((v) => v.id === cur.voiceId)) {
-        body.NOVA_VOICE = cur.voiceId;
-      }
+      body.NOVA_VOICE = LOCKED_VOICE;
       const res = await fetch(`${base}/config`, {
         method: 'POST',
         headers: {
@@ -249,44 +240,15 @@ export function SettingsDrawer() {
           </select>
         </div>
 
-        {/* Voice engine */}
-        <div class="jv-field">
-          <label for="jv-tts">Voice engine</label>
-          <select
-            id="jv-tts"
-            value={s().ttsEngine}
-            onChange={(e) =>
-              handleTtsEngineChange(e.currentTarget.value as 'ultron' | 'browser' | 'kokoro')
-            }
-          >
-            <option value="ultron">{`${name()} LiveKit Realtime (Default · Gemini Native Audio)`}</option>
-            <option value="browser">Instant (browser neural voices)</option>
-            <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
-          </select>
-        </div>
-
-        {/* Voice */}
+        {/* Voice (locked to LiveKit Gemini Leda) */}
         <div class="jv-field">
           <label for="jv-voice">Voice</label>
-          <select
+          <input
             id="jv-voice"
-            value={s().voiceId}
-            onChange={(e) => ultronStore.updateSettings({ voiceId: e.currentTarget.value })}
-          >
-            <Show
-              when={s().ttsEngine === 'browser'}
-              fallback={
-                <For each={s().ttsEngine === 'kokoro' ? KOKORO_VOICES : GEMINI_VOICES}>
-                  {(v) => <option value={v.id}>{v.label}</option>}
-                </For>
-              }
-            >
-              <option value="">Auto (best browser voice)</option>
-              <For each={ultronStore.availableVoices()}>
-                {(v) => <option value={v.name}>{`${v.name} (${v.lang})`}</option>}
-              </For>
-            </Show>
-          </select>
+            type="text"
+            value="LiveKit · Leda (Indian English / Hindi)"
+            readOnly
+          />
         </div>
 
         {/* Speaking speed */}
@@ -591,6 +553,24 @@ export function SettingsDrawer() {
             }}
           >
             Open Full API & System Settings
+          </button>
+          <button type="button" class="jv-btn" onClick={handleExportDiagnostics}>
+            Export Redacted Diagnostics (.zip)
+          </button>
+          <Show when={diagStatus()}>
+            <div style={{ 'font-size': '12px', color: 'var(--acc)', 'text-align': 'center' }}>
+              {diagStatus()}
+            </div>
+          </Show>
+          <button
+            type="button"
+            class="jv-btn"
+            onClick={() => {
+              ultronStore.setSettingsOpen(false);
+              ultronStore.navigate('/privacy');
+            }}
+          >
+            Privacy & Terms
           </button>
           <button type="button" class="jv-btn" onClick={handleReplayTour}>
             Replay the setup tour

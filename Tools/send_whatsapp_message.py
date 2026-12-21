@@ -1,4 +1,7 @@
-import pyautogui
+try:
+    from win32_input import safe_pyautogui as pyautogui
+except Exception:
+    import pyautogui
 import asyncio
 import aiohttp
 import json
@@ -165,7 +168,6 @@ from dataclasses import dataclass
 from typing import Optional, Callable
 from enum import Enum
 from livekit.agents import function_tool
-import pyautogui
 import time
 
 

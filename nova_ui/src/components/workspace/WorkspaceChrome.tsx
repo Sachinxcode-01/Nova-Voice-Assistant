@@ -14,6 +14,7 @@ import {
   Rocket,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   User,
@@ -32,6 +33,7 @@ const NAV_ITEMS: { label: string; route: RoutePath; icon: typeof MessageSquare }
   { label: 'Agents', route: '/agents', icon: Bot },
   { label: 'Logs', route: '/logs', icon: FileText },
   { label: 'Settings', route: '/settings', icon: Settings },
+  { label: 'Privacy & Terms', route: '/privacy', icon: ShieldCheck },
   { label: 'Get Started', route: '/get-started', icon: Rocket },
   { label: 'Profile', route: '/profile', icon: User },
 ];

@@ -98,6 +98,8 @@ def _write_spectrum_line(payload: str) -> None:
     global _SPECTRUM_ACTIVE, _SPECTRUM_LAST_LEN
     with _SPECTRUM_LOCK:
         raw = _spectrum_raw(sys.stdout)
+        if raw is None:
+            return
         try:
             if _SPECTRUM_ACTIVE:
                 pad = max(0, _SPECTRUM_LAST_LEN - len(payload)) + 4
@@ -111,6 +113,21 @@ def _write_spectrum_line(payload: str) -> None:
             pass
 
 
+class _NullStream:
+    """No-op stream used when PyInstaller runs with NOVA_CONSOLE=0 (no console)."""
+
+    encoding = "utf-8"
+
+    def write(self, data):
+        return len(data) if data is not None else 0
+
+    def flush(self):
+        return None
+
+    def isatty(self):
+        return False
+
+
 class _SpectrumAwareStream:
     """Stdout proxy that removes the live meter before any normal write."""
 
@@ -118,21 +135,32 @@ class _SpectrumAwareStream:
         object.__setattr__(self, "_nova_raw", stream)
 
     def write(self, data):
+        raw = self._nova_raw
+        if raw is None:
+            return len(data) if data is not None else 0
         if data and not (isinstance(data, str) and data.startswith("\r")):
             with _SPECTRUM_LOCK:
                 _spectrum_clear_locked(self)
-        return self._nova_raw.write(data)
+        return raw.write(data)
 
     def flush(self):
-        return self._nova_raw.flush()
+        raw = self._nova_raw
+        return None if raw is None else raw.flush()
 
     def __getattr__(self, name):
-        return getattr(self._nova_raw, name)
+        raw = self._nova_raw
+        if raw is None:
+            raise AttributeError(name)
+        return getattr(raw, name)
 
 
 def _install_spectrum_stream_guard() -> None:
-    if not isinstance(sys.stdout, _SpectrumAwareStream):
+    if sys.stdout is None:
+        sys.stdout = _NullStream()
+    elif not isinstance(sys.stdout, _SpectrumAwareStream):
         sys.stdout = _SpectrumAwareStream(sys.stdout)
+    if sys.stderr is None:
+        sys.stderr = _NullStream()
 
 
 def log(msg: str, icon: str = "✨") -> None:

@@ -30,4 +30,9 @@ winrt-Windows.Foundation
 winrt-Windows.Data.Xml.Dom
 winrt-Windows.UI.Notifications
 winrt-Windows.UI.Notifications.Management
+httpx
+icalendar
+recurring-ical-events
+onnxruntime
+playwright
 pyinstaller

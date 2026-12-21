@@ -900,3 +900,238 @@ class Win32InputBackend:
 
 # Shared singleton for the process.
 win32_input = Win32InputBackend()
+
+
+# ---------------------------------------------------------------------------
+# Drop-in safe pyautogui shim for legacy Tools/*.py modules
+# ---------------------------------------------------------------------------
+
+from collections import namedtuple as _namedtuple
+
+_Point = _namedtuple("Point", ["x", "y"])
+_Size = _namedtuple("Size", ["width", "height"])
+
+
+def _safe_ctx():
+    try:
+        from safety_gate import is_aborted, safety_gate
+
+        return safety_gate.internal_action(), is_aborted
+    except Exception:
+        import contextlib
+
+        return contextlib.nullcontext(), (lambda: False)
+
+
+class _SafePyAutoGUIShim:
+    """Routes mouse/keyboard calls through tagged Win32 SendInput + safety_gate.
+
+    Delegates screenshot/locateOnScreen/size/FailSafeException to pyautogui.
+    """
+
+    FAILSAFE = True
+    PAUSE = 0.0
+
+    @property
+    def FailSafeException(self):
+        import pyautogui
+
+        return pyautogui.FailSafeException
+
+    def position(self):
+        if _IS_WIN:
+            try:
+                return _Point(*win32_input.get_cursor_pos())
+            except Exception:
+                pass
+        import pyautogui
+
+        p = pyautogui.position()
+        return _Point(int(p[0]), int(p[1]))
+
+    def size(self):
+        if _IS_WIN:
+            try:
+                d = win32_input.list_displays()
+                if d:
+                    return _Size(d[0].width, d[0].height)
+            except Exception:
+                pass
+        import pyautogui
+
+        s = pyautogui.size()
+        return _Size(int(s[0]), int(s[1]))
+
+    def moveTo(self, x=None, y=None, duration: float = 0.0, **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted() or x is None or y is None:
+            return None
+        with ctx:
+            if _IS_WIN:
+                win32_input.move_mouse(x, y, smooth=bool(duration and duration > 0), duration=float(duration or 0.0))
+                return None
+            import pyautogui
+
+            return pyautogui.moveTo(x, y, duration=duration)
+
+    def click(self, x=None, y=None, clicks: int = 1, interval: float = 0.0, button: str = "left", **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted():
+            return None
+        with ctx:
+            if _IS_WIN:
+                win32_input.click(x, y, button=button, count=int(clicks or 1))
+                return None
+            import pyautogui
+
+            return pyautogui.click(x, y, clicks=clicks, interval=interval, button=button)
+
+    def doubleClick(self, x=None, y=None, button: str = "left", **_kw):
+        return self.click(x, y, clicks=2, button=button)
+
+    def rightClick(self, x=None, y=None, **_kw):
+        return self.click(x, y, clicks=1, button="right")
+
+    def middleClick(self, x=None, y=None, **_kw):
+        return self.click(x, y, clicks=1, button="middle")
+
+    def dragTo(self, x, y, duration: float = 0.15, button: str = "left", **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted():
+            return None
+        with ctx:
+            if _IS_WIN:
+                sx, sy = win32_input.get_cursor_pos()
+                win32_input.drag(sx, sy, x, y, button=button, abort_check=aborted)
+                return None
+            import pyautogui
+
+            return pyautogui.dragTo(x, y, duration=duration, button=button)
+
+    def scroll(self, clicks: float, x=None, y=None, **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted():
+            return None
+        with ctx:
+            if _IS_WIN:
+                dy = wheel_notches_from_delta(clicks)
+                win32_input.scroll(dy=dy, x=x, y=y)
+                return None
+            import pyautogui
+
+            return pyautogui.scroll(clicks, x=x, y=y)
+
+    def hscroll(self, clicks: float, x=None, y=None, **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted():
+            return None
+        with ctx:
+            if _IS_WIN:
+                dx = wheel_notches_from_delta(clicks)
+                win32_input.scroll(dx=dx, x=x, y=y)
+                return None
+            import pyautogui
+
+            return pyautogui.hscroll(clicks, x=x, y=y)
+
+    def press(self, keys, presses: int = 1, interval: float = 0.0, **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted():
+            return None
+        items = [keys] if isinstance(keys, str) else list(keys)
+        with ctx:
+            if _IS_WIN:
+                for _ in range(max(1, int(presses or 1))):
+                    if aborted():
+                        break
+                    for k in items:
+                        if aborted():
+                            break
+                        canon = normalize_key(str(k))
+                        if canon is not None:
+                            win32_input.press_combo([canon])
+                        else:
+                            win32_input.type_text(str(k), abort_check=aborted)
+                        if interval and interval > 0:
+                            time.sleep(float(interval))
+                return None
+            import pyautogui
+
+            return pyautogui.press(keys, presses=presses, interval=interval)
+
+    def hotkey(self, *args, **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted() or not args:
+            return None
+        with ctx:
+            if _IS_WIN:
+                try:
+                    win32_input.press_combo(list(args), abort_check=aborted)
+                    return None
+                except ValueError:
+                    pass
+            import pyautogui
+
+            return pyautogui.hotkey(*args)
+
+    def keyDown(self, key: str, **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted():
+            return None
+        with ctx:
+            if _IS_WIN:
+                win32_input.key_down(key)
+                return None
+            import pyautogui
+
+            return pyautogui.keyDown(key)
+
+    def keyUp(self, key: str, **_kw):
+        ctx, _aborted = _safe_ctx()
+        with ctx:
+            if _IS_WIN:
+                win32_input.key_up(key)
+                return None
+            import pyautogui
+
+            return pyautogui.keyUp(key)
+
+    def write(self, message: str, interval: float = TYPE_GAP_S, **_kw):
+        ctx, aborted = _safe_ctx()
+        if aborted() or not message:
+            return None
+        text = str(message)
+        gap = max(0.005, min(0.04, float(interval or TYPE_GAP_S)))
+        with ctx:
+            if _IS_WIN:
+                # Chunk >1000-char strings (essays / code files) so SendInput never rejects them.
+                for i in range(0, len(text), MAX_TYPE_CHARS):
+                    if aborted():
+                        break
+                    win32_input.type_text(
+                        text[i : i + MAX_TYPE_CHARS],
+                        gap_s=gap,
+                        max_chars=0,
+                        abort_check=aborted,
+                    )
+                return None
+            import pyautogui
+
+            return pyautogui.write(text, interval=interval)
+
+    typewrite = write
+
+    def locateOnScreen(self, *args, **kwargs):
+        ensure_dpi_aware()
+        import pyautogui
+
+        return pyautogui.locateOnScreen(*args, **kwargs)
+
+    def screenshot(self, *args, **kwargs):
+        ensure_dpi_aware()
+        import pyautogui
+
+        return pyautogui.screenshot(*args, **kwargs)
+
+
+safe_pyautogui = _SafePyAutoGUIShim()

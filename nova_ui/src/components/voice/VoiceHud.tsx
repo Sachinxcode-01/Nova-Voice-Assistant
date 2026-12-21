@@ -72,6 +72,7 @@ export function VoiceHud() {
   const [foldNow, setFoldNow] = createSignal(false);
   const [foldTest, setFoldTest] = createSignal(false);
   const [foldHunt, setFoldHunt] = createSignal(false);
+  const [updateDismissed, setUpdateDismissed] = createSignal(false);
 
   let orbCanvasRef: HTMLCanvasElement | undefined;
   let humanoidCanvasRef: HTMLCanvasElement | undefined;
@@ -258,12 +259,7 @@ export function VoiceHud() {
     return s.stt === 'whisper' ? 'Whisper · local' : `Browser · ${s.lang}`;
   });
 
-  const voiceLabel = createMemo(() => {
-    const s = ultronStore.settings();
-    if (s.ttsEngine === 'ultron') return `LiveKit · ${s.voiceId || 'Leda'}`;
-    if (s.ttsEngine === 'kokoro') return `Kokoro · ${s.voiceId}`;
-    return s.voiceId || 'Auto (browser voice)';
-  });
+  const voiceLabel = createMemo(() => 'LiveKit · Leda');
 
   const selfTestVisible = createMemo(() => {
     const st = ultronStore.selfTest();
@@ -932,6 +928,61 @@ export function VoiceHud() {
       </div>
 
       {/* Overlays, Drawers & Modals */}
+      <Show when={ultronStore.updateInfo()?.updateAvailable && !updateDismissed()}>
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            bottom: '92px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            'z-index': 40,
+            display: 'flex',
+            'align-items': 'center',
+            gap: '10px',
+            padding: '8px 14px',
+            'border-radius': '999px',
+            border: '1px solid var(--acc)',
+            background: 'rgba(12, 12, 16, 0.92)',
+            color: 'var(--text)',
+            'font-size': '12.5px',
+            'box-shadow': '0 10px 30px rgba(0,0,0,0.45)',
+          }}
+        >
+          <span>{`Update available: v${ultronStore.updateInfo()!.latestVersion}`}</span>
+          <a
+            href={ultronStore.updateInfo()!.downloadUrl || ultronStore.updateInfo()!.releaseUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              padding: '4px 10px',
+              'border-radius': '999px',
+              background: 'var(--acc)',
+              color: '#070203',
+              'font-weight': 700,
+              'text-decoration': 'none',
+              'font-size': '11.5px',
+            }}
+          >
+            Download
+          </a>
+          <button
+            type="button"
+            aria-label="Dismiss update notification"
+            onClick={() => setUpdateDismissed(true)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--muted)',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              padding: '2px',
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </Show>
       <Show when={ultronStore.visionOpen()}>
         <VisionMode />
       </Show>

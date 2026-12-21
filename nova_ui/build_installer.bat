@@ -32,7 +32,34 @@ if not defined ISCC (
 )
 
 echo Using Inno Setup: %ISCC%
-"%ISCC%" "%NOVA_UI%installer.iss"
+
+REM Optional Authenticode code signing (prevents SmartScreen "Unknown publisher")
+REM Set NOVA_SIGN_PFX (+ optional NOVA_SIGN_PASS) OR NOVA_SIGN_THUMBPRINT.
+if not defined NOVA_SIGN_TIMESTAMP set "NOVA_SIGN_TIMESTAMP=http://timestamp.digicert.com"
+set "SIGN_ARGS="
+set "SIGNTOOL="
+if defined NOVA_SIGN_PFX set "WANT_SIGN=1"
+if defined NOVA_SIGN_THUMBPRINT set "WANT_SIGN=1"
+if defined WANT_SIGN (
+    where signtool >nul 2>nul && for /f "delims=" %%S in ('where signtool') do if not defined SIGNTOOL set "SIGNTOOL=%%S"
+    if defined SIGNTOOL (
+        echo Signing uninstaller and installer with Authenticode certificate...
+        if defined NOVA_SIGN_PFX (
+            if defined NOVA_SIGN_PASS (
+                "%ISCC%" /DNOVA_USE_SIGNTOOL=1 "/Snovasign=%SIGNTOOL% sign /f $q%NOVA_SIGN_PFX%$q /p $q%NOVA_SIGN_PASS%$q /fd SHA256 /tr %NOVA_SIGN_TIMESTAMP% /td SHA256 $f" "%NOVA_UI%installer.iss"
+            ) else (
+                "%ISCC%" /DNOVA_USE_SIGNTOOL=1 "/Snovasign=%SIGNTOOL% sign /f $q%NOVA_SIGN_PFX%$q /fd SHA256 /tr %NOVA_SIGN_TIMESTAMP% /td SHA256 $f" "%NOVA_UI%installer.iss"
+            )
+        ) else (
+            "%ISCC%" /DNOVA_USE_SIGNTOOL=1 "/Snovasign=%SIGNTOOL% sign /sha1 %NOVA_SIGN_THUMBPRINT% /fd SHA256 /tr %NOVA_SIGN_TIMESTAMP% /td SHA256 $f" "%NOVA_UI%installer.iss"
+        )
+    ) else (
+        echo [WARN] Signing env var is set but signtool.exe was not found on PATH. Building unsigned.
+        "%ISCC%" "%NOVA_UI%installer.iss"
+    )
+) else (
+    "%ISCC%" "%NOVA_UI%installer.iss"
+)
 if errorlevel 1 (
     echo [ERROR] Installer compilation failed.
     popd & exit /b 1
@@ -44,19 +71,8 @@ if not exist "%SETUP_EXE%" (
     popd & exit /b 1
 )
 
-REM Optional Authenticode code signing if NOVA_SIGN_PFX is set
-if defined NOVA_SIGN_PFX (
-    where signtool >nul 2>nul
-    if not errorlevel 1 (
-        echo Signing installer with Authenticode certificate...
-        if defined NOVA_SIGN_PASS (
-            signtool sign /f "%NOVA_SIGN_PFX%" /p "%NOVA_SIGN_PASS%" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%SETUP_EXE%"
-        ) else (
-            signtool sign /f "%NOVA_SIGN_PFX%" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%SETUP_EXE%"
-        )
-    ) else (
-        echo [WARN] NOVA_SIGN_PFX is set but signtool.exe was not found on PATH.
-    )
+if defined SIGNTOOL (
+    "%SIGNTOOL%" verify /pa "%SETUP_EXE%" >nul 2>nul && echo [OK] Authenticode signature verified. || echo [WARN] Signature verification did not pass (self-signed or missing root?).
 )
 
 REM Generate SHA-256 verification manifest and setup release manifest (.txt)

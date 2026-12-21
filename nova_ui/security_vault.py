@@ -26,6 +26,12 @@ SECRET_KEYS = frozenset(
     {
         "GOOGLE_API_KEY",
         "GROQ_API_KEY",
+        "TAVILY_API_KEY",
+        "OPENROUTER_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "ZAI_API_KEY",
+        "MINIMAX_API_KEY",
+        "ATLASCLOUD_API_KEY",
         "LIVEKIT_URL",
         "LIVEKIT_API_KEY",
         "LIVEKIT_API_SECRET",
@@ -33,14 +39,13 @@ SECRET_KEYS = frozenset(
         "YOUTUBE_API_KEY",
         "GMAIL_ID",
         "APP_PASS",
+        "GMAIL_ADDRESS",
+        "GMAIL_APP_PASSWORD",
+        "GOOGLE_CALENDAR_ICS",
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "MISTRAL_API_KEY",
-        "SARVAM_API_KEY",
-        "BEY_API_KEY",
-        "AVATARIO_API_KEY",
         "NVIDIA_API_KEY",
-        "ULTRAVOX_API_KEY",
     }
 )
 
@@ -55,7 +60,7 @@ def is_secret_key(key: str) -> bool:
     k = (key or "").strip().upper()
     if k in SECRET_KEYS:
         return True
-    return any(tok in k for tok in ("API_KEY", "SECRET", "PASSWORD", "APP_PASS", "OWNER_KEY"))
+    return any(tok in k for tok in ("API_KEY", "SECRET", "PASSWORD", "APP_PASS", "OWNER_KEY", "_ICS"))
 
 
 def harden_directory_acl(directory: str) -> None:
@@ -216,18 +221,23 @@ def migrate_plaintext_env_secrets(env_path: str, data_dir: str | None = None) ->
 _MODEL_ENV_KEYS = (
     "GOOGLE_API_KEY",
     "GROQ_API_KEY",
+    "TAVILY_API_KEY",
+    "OPENROUTER_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "ZAI_API_KEY",
+    "MINIMAX_API_KEY",
+    "ATLASCLOUD_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
     "MISTRAL_API_KEY",
-    "SARVAM_API_KEY",
-    "BEY_API_KEY",
-    "AVATARIO_API_KEY",
     "NVIDIA_API_KEY",
-    "ULTRAVOX_API_KEY",
     "YOUTUBE_API_KEY",
     "GMAIL_ID",
     "APP_PASS",
-    "OPENROUTER_API_KEY",
+    "GMAIL_ADDRESS",
+    "GMAIL_APP_PASSWORD",
+    "GOOGLE_CALENDAR_ICS",
+    "NOVA_HOME_CITY",
     "OPENROUTER_VISION_MODEL",
     "OLLAMA_HOST",
     "OLLAMA_VISION_MODEL",

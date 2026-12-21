@@ -18,12 +18,53 @@
 # =============================================================================
 
 import os
+import shutil
+import subprocess
 from PyInstaller.utils.hooks import (
     collect_all,
     collect_data_files,
     collect_dynamic_libs,
     collect_submodules,
 )
+
+# --- optional Authenticode code signing (Windows) ----------------------------
+# Set ONE of:
+#   NOVA_SIGN_PFX (+ optional NOVA_SIGN_PASS)  -> path to EV/OV .pfx certificate
+#   NOVA_SIGN_THUMBPRINT                       -> SHA-1 thumbprint in Windows Cert Store
+# Optional:
+#   NOVA_SIGN_TIMESTAMP   (default: http://timestamp.digicert.com)
+#   NOVA_CODESIGN_IDENTITY (macOS / PyInstaller codesign_identity param)
+CODESIGN_IDENTITY = os.environ.get("NOVA_CODESIGN_IDENTITY", "").strip() or None
+SIGN_PFX = os.environ.get("NOVA_SIGN_PFX", "").strip()
+SIGN_PASS = os.environ.get("NOVA_SIGN_PASS", "").strip()
+SIGN_THUMBPRINT = os.environ.get("NOVA_SIGN_THUMBPRINT", "").strip()
+SIGN_TIMESTAMP = os.environ.get("NOVA_SIGN_TIMESTAMP", "http://timestamp.digicert.com").strip()
+
+
+def _sign_windows_exe(exe_path):
+    """Sign a built Windows executable with signtool.exe when a cert is configured."""
+    if os.name != "nt" or (not SIGN_PFX and not SIGN_THUMBPRINT):
+        return
+    if not os.path.isfile(exe_path):
+        print("nova.spec: skip signing (not found):", exe_path)
+        return
+    signtool = shutil.which("signtool")
+    if not signtool:
+        print("nova.spec: WARN signing env var set, but signtool.exe not found on PATH — leaving unsigned")
+        return
+    cmd = [signtool, "sign", "/fd", "SHA256", "/tr", SIGN_TIMESTAMP, "/td", "SHA256"]
+    if SIGN_PFX:
+        cmd += ["/f", SIGN_PFX]
+        if SIGN_PASS:
+            cmd += ["/p", SIGN_PASS]
+    else:
+        cmd += ["/sha1", SIGN_THUMBPRINT]
+    cmd.append(exe_path)
+    res = subprocess.run(cmd, check=False)
+    if res.returncode == 0:
+        print("nova.spec: signed", exe_path)
+    else:
+        print("nova.spec: WARN signtool failed with code", res.returncode, "for", exe_path)
 
 # --- console vs silent -------------------------------------------------------
 # Default is True so your FIRST build shows a console and you can see any
@@ -81,7 +122,9 @@ for pkg in [
     "comtypes", "pycaw", "screen_brightness_control", "psutil",
     "pyautogui", "pygetwindow", "pyperclip", "pytesseract", "pywinauto", "winrt",
     # --- model / net clients ---
-    "ollama", "aiohttp", "requests", "certifi", "dotenv",
+    "ollama", "aiohttp", "requests", "httpx", "certifi", "dotenv",
+    # --- calendar / Voice ID / optional browser automation ---
+    "icalendar", "recurring_ical_events", "onnxruntime", "playwright",
 ]:
     pull(pkg)
 
@@ -130,6 +173,16 @@ data(os.path.join(ROOT,    "assets"), "assets")   # icons + any bundled art
 # exe, extractable), swap the line below for:  data(os.path.join(ROOT, ".env"))
 data(os.path.join(NOVA_UI, "livekit.env"))
 
+# Guard against bundling personal secrets, profiles, memories, or logs.
+_FORBIDDEN_DATA_NAMES = frozenset({".env", "voice.json", "memory.json", "vault.dpapi", "user_preferences.json"})
+datas = [
+    (src, dst)
+    for (src, dst) in datas
+    if os.path.basename(src).lower() not in _FORBIDDEN_DATA_NAMES
+    and not os.path.basename(src).lower().endswith(".log")
+    and "voiceprint" not in src.lower().replace("/", "\\").split("\\")
+]
+
 block_cipher = None
 
 a = Analysis(
@@ -144,7 +197,7 @@ a = Analysis(
     excludes=[
         "PyQt5", "PyQt6", "PySide2", "PySide6",
         "matplotlib", "scipy", "IPython", "jupyter", "notebook",
-        "torch", "tensorflow", "pyarrow", "pytest", "sphinx",
+        "torch", "tensorflow", "pyarrow", "pytest", "ruff", "sphinx",
         "pandas.tests", "numpy.tests", "numpy.f2py.tests", "google.genai.tests",
     ],
     win_no_prefer_redirects=False,
@@ -169,7 +222,7 @@ exe = EXE(
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
-    codesign_identity=None,
+    codesign_identity=CODESIGN_IDENTITY,
     entitlements_file=None,
     icon=_find_icon(),
 )
@@ -183,3 +236,6 @@ coll = COLLECT(
     upx_exclude=[],
     name="NovaVoiceAssistant",
 )
+
+# Sign the assembled EXE when NOVA_SIGN_PFX or NOVA_SIGN_THUMBPRINT is set.
+_sign_windows_exe(os.path.join(DISTPATH, "NovaVoiceAssistant", "NovaVoiceAssistant.exe"))

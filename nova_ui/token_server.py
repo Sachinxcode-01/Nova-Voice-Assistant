@@ -13,6 +13,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import io
 import json
 import mimetypes
 import os
@@ -24,11 +25,17 @@ import sys
 import threading
 import time
 import webbrowser
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from aiohttp import WSMsgType, web
+from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
+
+APP_VERSION = "2.1"
+GITHUB_RELEASES_API = "https://api.github.com/repos/Sachinxcode-01/Nova-Voice-Assistant/releases/latest"
+_UPDATE_CACHE: dict[str, Any] = {"at": 0.0, "data": None}
+_UPDATE_CACHE_TTL_S = 6 * 3600
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -144,6 +151,20 @@ def _is_placeholder(val: str) -> bool:
 def _clean_val(key: str) -> str:
     val = os.environ.get(key, "")
     return "" if _is_placeholder(val) else val.strip()
+
+
+def _friendly_error_message(exc: Exception | str) -> str:
+    raw = str(exc or "").strip()
+    low = raw.lower()
+    if any(t in low for t in ("api_key_invalid", "invalid api key", "api key not valid", "401", "unauthenticated")):
+        return "Invalid API key — check GOOGLE_API_KEY (or provider key) in Settings and save again."
+    if any(t in low for t in ("429", "resource_exhausted", "rate limit", "quota exceeded", "too many requests")):
+        return "Rate limit reached (HTTP 429) — wait a moment or add a fallback key (Groq / OpenRouter) in Settings."
+    if any(t in low for t in ("notallowederror", "permissiondeniederror", "permission denied", "microphone")):
+        return "Microphone permission blocked — allow microphone access in Windows Privacy Settings and your browser."
+    if any(t in low for t in ("getaddrinfo", "name or service", "network", "offline", "connection refused", "err_internet_disconnected")):
+        return "You appear to be offline — check your internet connection or switch Brain Mode to Local (Ollama)."
+    return raw or "Something went wrong."
 
 
 def get_user_env_path() -> str:
@@ -625,8 +646,21 @@ def _health_payload() -> dict[str, Any]:
     lk_url = _clean_val("LIVEKIT_URL")
     lk_key = _clean_val("LIVEKIT_API_KEY")
     lk_secret = _clean_val("LIVEKIT_API_SECRET")
+    token_endpoint = _clean_val("LIVEKIT_TOKEN_ENDPOINT")
+    has_livekit = bool(token_endpoint or (lk_url and lk_key and lk_secret))
     has_google = bool(_clean_val("GOOGLE_API_KEY"))
+    has_openrouter = bool(
+        _clean_val("OPENROUTER_API_KEY") or _clean_val("OPENROUTER_KEY")
+    )
     has_groq = bool(_clean_val("GROQ_API_KEY"))
+    has_tavily = bool(_clean_val("TAVILY_API_KEY"))
+    has_youtube = bool(_clean_val("YOUTUBE_API_KEY"))
+    has_gmail = bool(
+        (_clean_val("GMAIL_ADDRESS") or _clean_val("GMAIL_ID"))
+        and (_clean_val("GMAIL_APP_PASSWORD") or _clean_val("APP_PASS"))
+    )
+    has_calendar = bool(_clean_val("GOOGLE_CALENDAR_ICS"))
+    home_city = _clean_val("NOVA_HOME_CITY")
 
     agent_info = {"running": None, "status": "standalone", "error": None}
     if callable(_AGENT_HOOKS.get("status")):
@@ -637,27 +671,65 @@ def _health_payload() -> dict[str, Any]:
 
     creator_name = os.environ.get("NOVA_CREATOR", "Sachin").strip() or "Sachin"
     vp_info = _read_voiceprint_status()
-    reg_env = read_windows_registry_env(("GOOGLE_API_KEY", "GROQ_API_KEY"))
+    reg_env = read_windows_registry_env(
+        (
+            "GOOGLE_API_KEY",
+            "OPENROUTER_API_KEY",
+            "GROQ_API_KEY",
+            "TAVILY_API_KEY",
+            "YOUTUBE_API_KEY",
+            "GMAIL_ID",
+            "GMAIL_ADDRESS",
+            "GOOGLE_CALENDAR_ICS",
+            "NOVA_HOME_CITY",
+        )
+    )
     return {
-        "ok": bool(lk_url and lk_key and lk_secret and has_google),
-        "hasLiveKit": bool(lk_url and lk_key and lk_secret),
+        "ok": bool(has_livekit and has_google),
+        "appVersion": APP_VERSION,
+        "hasLiveKit": has_livekit,
+        "hasRemoteTokenEndpoint": bool(token_endpoint),
         "url": lk_url,
         "roomName": os.environ.get("NOVA_ROOM", "nova-room"),
         "agentName": os.environ.get("NOVA_AGENT_NAME", ""),
-        "hasKey": bool(lk_key),
+        "hasKey": bool(lk_key or token_endpoint),
         "hasSecret": bool(lk_secret),
         "hasGoogleKey": has_google,
+        "hasOpenRouterKey": has_openrouter,
         "hasGroqKey": has_groq,
+        "hasTavilyKey": has_tavily,
+        "hasYouTubeKey": has_youtube,
+        "hasGmail": has_gmail,
+        "hasCalendarIcs": has_calendar,
+        "homeCity": home_city,
         "envSources": {
             "google": "Windows Environment Variable"
             if reg_env.get("GOOGLE_API_KEY")
-            else (".env / Process Env" if has_google else "missing"),
+            else ("Saved / Vault" if has_google else "missing"),
+            "openrouter": "Windows Environment Variable"
+            if reg_env.get("OPENROUTER_API_KEY")
+            else ("Saved / Vault" if has_openrouter else "not set"),
             "groq": "Windows Environment Variable"
             if reg_env.get("GROQ_API_KEY")
-            else (".env / Process Env" if has_groq else "not set"),
-            "livekit": "Bundled LiveKit Backbone"
-            if (lk_url and lk_key and lk_secret)
-            else "missing",
+            else ("Saved / Vault" if has_groq else "not set"),
+            "tavily": "Windows Environment Variable"
+            if reg_env.get("TAVILY_API_KEY")
+            else ("Saved / Vault" if has_tavily else "not set"),
+            "youtube": "Windows Environment Variable"
+            if reg_env.get("YOUTUBE_API_KEY")
+            else ("Saved / Vault" if has_youtube else "not set"),
+            "gmail": "Windows Environment Variable"
+            if (reg_env.get("GMAIL_ADDRESS") or reg_env.get("GMAIL_ID"))
+            else ("Saved / Vault" if has_gmail else "not set"),
+            "calendar": "Windows Environment Variable"
+            if reg_env.get("GOOGLE_CALENDAR_ICS")
+            else ("Saved / Vault" if has_calendar else "not set"),
+            "city": "Windows Environment Variable"
+            if reg_env.get("NOVA_HOME_CITY")
+            else ("Saved" if home_city else "not set"),
+            "livekit": "Remote Token Endpoint"
+            if token_endpoint
+            else ("Bundled LiveKit Backbone" if (lk_url and lk_key and lk_secret) else "missing"),
         },
         "agentRunning": agent_info.get("running"),
         "agentStatus": agent_info.get("status"),
@@ -668,7 +740,7 @@ def _health_payload() -> dict[str, Any]:
             "originLock": True,
             "loopbackOnly": HOST in ("127.0.0.1", "::1", "localhost"),
         },
-        "modelName": os.environ.get("NOVA_GEMINI_MODEL", "gemini-2.5-flash"),
+        "modelName": os.environ.get("NOVA_GEMINI_MODEL", "gemini-3.5-flash-lite"),
         "deviceMode": "pc",
         "voiceprint": vp_info,
         "config": {
@@ -679,11 +751,14 @@ def _health_payload() -> dict[str, Any]:
             "userName": os.environ.get("USER_NAME", ""),
             "callUser": os.environ.get("NOVA_CALL_USER", ""),
             "language": os.environ.get("LAN", "English and Hindi"),
-            "voice": os.environ.get("NOVA_VOICE", "Leda"),
+            "voice": "Leda",
             "geminiModel": os.environ.get(
                 "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
             ),
             "visionProvider": os.environ.get("SCREEN_VISION_PROVIDER", "auto"),
+            "openrouterModel": os.environ.get(
+                "OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash"
+            ),
             "ollamaHost": os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
             "ollamaModel": os.environ.get("OLLAMA_VISION_MODEL", "qwen3.5:2b"),
             "screenUi": os.environ.get("NOVA_SCREEN_UI", "0"),
@@ -727,8 +802,21 @@ def _read_voiceprint_status() -> dict[str, Any]:
     except OSError:
         pass
     enrolled = len(audio_files) > 0
+    model_ready = False
+    voice_id_active = False
+    try:
+        if PROJECT_DIR not in sys.path:
+            sys.path.insert(0, PROJECT_DIR)
+        from Tools import voice_id as _vid
+
+        model_ready = _vid.is_model_ready()
+        voice_id_active = _vid.is_active()
+    except Exception:
+        pass
     return {
         "enrolled": enrolled,
+        "modelReady": model_ready,
+        "voiceIdActive": voice_id_active,
         "sampleCount": len(audio_files),
         "files": audio_files,
         "dir": vp_dir,
@@ -849,11 +937,7 @@ def _print_status_dashboard(
     )
     has_google = bool(_clean_val("GOOGLE_API_KEY"))
     room_name = os.environ.get("NOVA_ROOM", "nova-room")
-    voice_name = (
-        hub.runtime_voice
-        or str((hub.ui_settings or {}).get("voiceId") or "")
-        or os.environ.get("NOVA_VOICE", "Leda")
-    ).strip() or "Leda"
+    voice_name = "Leda"
     model_name = (
         hub.runtime_model
         or os.environ.get(
@@ -1201,16 +1285,6 @@ class BridgeHub:
                     "en-US": "English (US)",
                     "hi-IN": "Hindi",
                 }
-                gemini_voices = {
-                    "Charon",
-                    "Puck",
-                    "Kore",
-                    "Fenrir",
-                    "Aoede",
-                    "Zephyr",
-                    "Leda",
-                    "Orus",
-                }
                 updates: dict[str, str] = {}
                 if s.get("assistantName"):
                     updates["NOVA_NAME"] = str(s["assistantName"]).strip()
@@ -1226,10 +1300,7 @@ class BridgeHub:
                         updates["USER_NAME"] = str(s["callUser"]).strip()
                 if s.get("lang"):
                     updates["LAN"] = lang_map.get(str(s["lang"]), str(s["lang"]))
-                if s.get("ttsEngine") in (None, "ultron"):
-                    voice_choice = str(s.get("voiceId") or "").strip()
-                    if voice_choice in gemini_voices:
-                        updates["NOVA_VOICE"] = voice_choice
+                updates["NOVA_VOICE"] = "Leda"
                 if s.get("replies"):
                     updates["NOVA_REPLIES"] = str(s["replies"])
                 if "wakeWord" in s:
@@ -1393,6 +1464,14 @@ class BridgeHub:
                 except OSError:
                     pass
             try:
+                if PROJECT_DIR not in sys.path:
+                    sys.path.insert(0, PROJECT_DIR)
+                from Tools.voice_id import forget_voiceprint
+
+                forget_voiceprint()
+            except Exception:
+                pass
+            try:
                 save_user_env({"NOVA_VOICEPRINT_ENROLLED": "0"})
             except Exception:
                 pass
@@ -1529,19 +1608,38 @@ class BridgeHub:
 
                     def _ask() -> str:
                         client = _get_genai_client(api_key)
-                        resp = client.models.generate_content(
-                            model="gemini-2.5-flash",
-                            contents=text,
-                            config=gtypes.GenerateContentConfig(
-                                system_instruction=sys_prompt,
-                                tools=tools,
-                                temperature=0.6,
-                                thinking_config=gtypes.ThinkingConfig(
+                        primary = os.environ.get("NOVA_TEXT_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+                        candidates = [primary] + [
+                            m for m in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash")
+                            if m != primary
+                        ]
+                        last_err: Exception | None = None
+                        for model_name in candidates:
+                            cfg_kwargs: dict[str, Any] = {
+                                "system_instruction": sys_prompt,
+                                "tools": tools,
+                                "temperature": 0.6,
+                            }
+                            if "2.5" in model_name:
+                                cfg_kwargs["thinking_config"] = gtypes.ThinkingConfig(
                                     thinking_budget=0
-                                ),
-                            ),
-                        )
-                        return (resp.text or "").strip()
+                                )
+                            try:
+                                resp = client.models.generate_content(
+                                    model=model_name,
+                                    contents=text,
+                                    config=gtypes.GenerateContentConfig(**cfg_kwargs),
+                                )
+                                return (resp.text or "").strip()
+                            except Exception as exc:
+                                last_err = exc
+                                low = str(exc).lower()
+                                if any(tok in low for tok in ("404", "not_found", "no longer available")):
+                                    continue
+                                raise
+                        if last_err is not None:
+                            raise last_err
+                        return ""
 
                     reply_text = await asyncio.to_thread(_ask)
                 except Exception as exc:
@@ -1549,7 +1647,7 @@ class BridgeHub:
                     try:
                         reply_text = await asyncio.to_thread(_ask_ollama)
                     except Exception:
-                        reply_text = f"Backend error: {exc}"
+                        reply_text = _friendly_error_message(exc)
             else:
                 try:
                     reply_text = await asyncio.to_thread(_ask_ollama)
@@ -1790,23 +1888,42 @@ class BridgeHub:
 
                     def _exec_pilot() -> str:
                         client = _get_genai_client(api_key)
-                        resp = client.models.generate_content(
-                            model="gemini-2.5-flash",
-                            contents=(
-                                f"Task: {task}\n"
-                                f"Current Screen Context:\n{screen_summary[:1800]}\n\n"
-                                "Use available desktop tools if needed to complete or assist with the task, "
-                                "then give a concise status summary."
-                            ),
-                            config=gtypes.GenerateContentConfig(
-                                tools=tools,
-                                temperature=0.4,
-                                thinking_config=gtypes.ThinkingConfig(
+                        primary = os.environ.get("NOVA_TEXT_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+                        candidates = [primary] + [
+                            m for m in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash")
+                            if m != primary
+                        ]
+                        last_err: Exception | None = None
+                        for model_name in candidates:
+                            cfg_kwargs: dict[str, Any] = {
+                                "tools": tools,
+                                "temperature": 0.4,
+                            }
+                            if "2.5" in model_name:
+                                cfg_kwargs["thinking_config"] = gtypes.ThinkingConfig(
                                     thinking_budget=0
-                                ),
-                            ),
-                        )
-                        return (resp.text or "").strip()
+                                )
+                            try:
+                                resp = client.models.generate_content(
+                                    model=model_name,
+                                    contents=(
+                                        f"Task: {task}\n"
+                                        f"Current Screen Context:\n{screen_summary[:1800]}\n\n"
+                                        "Use available desktop tools if needed to complete or assist with the task, "
+                                        "then give a concise status summary."
+                                    ),
+                                    config=gtypes.GenerateContentConfig(**cfg_kwargs),
+                                )
+                                return (resp.text or "").strip()
+                            except Exception as exc:
+                                last_err = exc
+                                low = str(exc).lower()
+                                if any(tok in low for tok in ("404", "not_found", "no longer available")):
+                                    continue
+                                raise
+                        if last_err is not None:
+                            raise last_err
+                        return ""
 
                     action_summary = (
                         await asyncio.to_thread(_exec_pilot) or screen_summary
@@ -1900,9 +2017,48 @@ async def handle_health(_request: web.Request) -> web.Response:
 
 
 async def handle_token(request: web.Request) -> web.Response:
+    """Issue a LiveKit room JWT locally, or proxy to LIVEKIT_TOKEN_ENDPOINT in production.
+
+    Production token-server option (keeps LIVEKIT_API_SECRET off end-user PCs):
+      Set LIVEKIT_TOKEN_ENDPOINT=https://your-server.example/api/livekit-token
+      (and optional LIVEKIT_TOKEN_AUTH=<bearer-token>).
+      Expected JSON response from that server: {"token": "<jwt>", "url": "wss://..."}
+    """
     default_room = os.environ.get("NOVA_ROOM", "nova-room")
     room = (request.query.get("room") or default_room).strip()
     identity = (request.query.get("identity") or "operator").strip()
+    remote_endpoint = _clean_val("LIVEKIT_TOKEN_ENDPOINT")
+    if remote_endpoint:
+        headers = {}
+        auth_tok = _clean_val("LIVEKIT_TOKEN_AUTH")
+        if auth_tok:
+            headers["Authorization"] = f"Bearer {auth_tok}"
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=10)) as session:
+                async with session.get(
+                    remote_endpoint,
+                    params={"room": room, "identity": identity},
+                    headers=headers,
+                ) as resp:
+                    payload = await resp.json(content_type=None)
+                    if resp.status >= 400 or not payload.get("token"):
+                        return web.json_response(
+                            {"error": "Remote LiveKit token server rejected request"},
+                            status=502,
+                        )
+                    return web.json_response(
+                        {
+                            "token": payload["token"],
+                            "url": payload.get("url") or _clean_val("LIVEKIT_URL"),
+                            "room": payload.get("room") or room,
+                            "identity": identity,
+                        }
+                    )
+        except Exception as exc:
+            return web.json_response(
+                {"error": _friendly_error_message(exc)}, status=502
+            )
+
     lk_url = _clean_val("LIVEKIT_URL")
     if not lk_url:
         return web.json_response(
@@ -1965,7 +2121,20 @@ async def handle_config(request: web.Request) -> web.Response:
 
     allowed = {
         "GOOGLE_API_KEY",
+        "OPENROUTER_API_KEY",
         "GROQ_API_KEY",
+        "TAVILY_API_KEY",
+        "YOUTUBE_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "ZAI_API_KEY",
+        "MINIMAX_API_KEY",
+        "ATLASCLOUD_API_KEY",
+        "GOOGLE_CALENDAR_ICS",
+        "GMAIL_ID",
+        "APP_PASS",
+        "GMAIL_ADDRESS",
+        "GMAIL_APP_PASSWORD",
+        "NOVA_HOME_CITY",
         "LIVEKIT_URL",
         "LIVEKIT_API_KEY",
         "LIVEKIT_API_SECRET",
@@ -1996,6 +2165,17 @@ async def handle_config(request: web.Request) -> web.Response:
         "GOOGLE_API_KEY",
         "OPENROUTER_API_KEY",
         "GROQ_API_KEY",
+        "TAVILY_API_KEY",
+        "YOUTUBE_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "ZAI_API_KEY",
+        "MINIMAX_API_KEY",
+        "ATLASCLOUD_API_KEY",
+        "GOOGLE_CALENDAR_ICS",
+        "GMAIL_ID",
+        "APP_PASS",
+        "GMAIL_ADDRESS",
+        "GMAIL_APP_PASSWORD",
         "LIVEKIT_API_KEY",
         "LIVEKIT_API_SECRET",
         "NOVA_OWNER_KEY",
@@ -2143,6 +2323,26 @@ async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
         "MIC",
         f"Voiceprint enrolled: {len(saved)} sample(s) ({total_kb} KB) for {profile_data['actualName'] or 'User'} -> {vp_dir}",
     )
+    voice_id_result: dict[str, Any] = {"ok": False, "active": False}
+    if saved:
+        try:
+            if PROJECT_DIR not in sys.path:
+                sys.path.insert(0, PROJECT_DIR)
+            from Tools.voice_id import build_owner_voiceprint
+
+            voice_id_result = await asyncio.to_thread(
+                build_owner_voiceprint, Path(vp_dir), download_model=True
+            )
+            if voice_id_result.get("ok"):
+                _tlog(
+                    "MIC",
+                    f"Voice ID model ready & owner.npy built from {voice_id_result.get('usedSamples', 0)} clip(s)",
+                )
+            elif voice_id_result.get("error"):
+                _tlog("MIC", f"Voice ID build deferred: {voice_id_result['error']}")
+        except Exception as exc:
+            voice_id_result = {"ok": False, "active": False, "error": str(exc)}
+
     await HUB.broadcast({"type": "health", "data": _health_payload()})
     return web.json_response(
         {
@@ -2152,6 +2352,9 @@ async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
             "files": saved,
             "dir": vp_dir,
             "enrolledAt": enrolled_at,
+            "voiceIdActive": bool(voice_id_result.get("active")),
+            "voiceIdError": voice_id_result.get("error"),
+            "usedSamples": voice_id_result.get("usedSamples", 0),
         }
     )
 
@@ -2168,11 +2371,170 @@ async def handle_voiceprint_reset(_request: web.Request) -> web.Response:
         except OSError:
             pass
     try:
+        if PROJECT_DIR not in sys.path:
+            sys.path.insert(0, PROJECT_DIR)
+        from Tools.voice_id import forget_voiceprint
+
+        forget_voiceprint()
+    except Exception:
+        pass
+    try:
         save_user_env({"NOVA_VOICEPRINT_ENROLLED": "0"})
     except Exception:
         pass
     await HUB.broadcast({"type": "health", "data": _health_payload()})
     return web.json_response({"ok": True, "enrolled": False, "dir": vp_dir})
+
+
+def _parse_version_tuple(raw: str) -> tuple[int, ...]:
+    cleaned = (raw or "").strip().lstrip("vV")
+    nums: list[int] = []
+    for part in cleaned.split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        if not digits:
+            break
+        nums.append(int(digits))
+    while len(nums) > 1 and nums[-1] == 0:
+        nums.pop()
+    return tuple(nums) or (0,)
+
+
+def _check_latest_release(force: bool = False) -> dict[str, Any]:
+    import httpx
+
+    now = time.time()
+    if (
+        not force
+        and _UPDATE_CACHE["data"] is not None
+        and (now - float(_UPDATE_CACHE["at"])) < _UPDATE_CACHE_TTL_S
+    ):
+        return dict(_UPDATE_CACHE["data"])
+    try:
+        resp = httpx.get(
+            GITHUB_RELEASES_API,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": f"NovaVoiceAssistant/{APP_VERSION}"},
+            timeout=4.0,
+        )
+        resp.raise_for_status()
+        rel = resp.json()
+        latest_tag = str(rel.get("tag_name") or "").strip()
+        latest_url = str(
+            rel.get("html_url")
+            or "https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest"
+        )
+        download_url = latest_url
+        assets = rel.get("assets")
+        if isinstance(assets, list):
+            for asset in assets:
+                if isinstance(asset, dict):
+                    aname = str(asset.get("name") or "").lower()
+                    aurl = str(asset.get("browser_download_url") or "").strip()
+                    if aname.endswith(".exe") and aurl:
+                        download_url = aurl
+                        break
+        is_newer = _parse_version_tuple(latest_tag) > _parse_version_tuple(APP_VERSION)
+        data = {
+            "ok": True,
+            "currentVersion": APP_VERSION,
+            "latestVersion": latest_tag.lstrip("vV") or APP_VERSION,
+            "updateAvailable": is_newer,
+            "releaseUrl": latest_url,
+            "downloadUrl": download_url,
+            "releaseName": str(rel.get("name") or latest_tag),
+        }
+        _UPDATE_CACHE["at"] = now
+        _UPDATE_CACHE["data"] = data
+        return dict(data)
+    except Exception:
+        return {
+            "ok": False,
+            "currentVersion": APP_VERSION,
+            "latestVersion": APP_VERSION,
+            "updateAvailable": False,
+            "releaseUrl": "https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest",
+            "downloadUrl": "https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest",
+        }
+
+
+async def handle_update_check(request: web.Request) -> web.Response:
+    """Non-blocking GitHub Releases version check."""
+    force = request.query.get("force", "").strip().lower() in ("1", "true", "yes")
+    result = await asyncio.to_thread(_check_latest_release, force)
+    return web.json_response(result)
+
+
+def _build_diagnostics_zip() -> bytes:
+    """Build a redacted diagnostics zip (logs, recent actions, and boolean config summary)."""
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.nova_store import recent_actions, redact
+
+    custom_dir = os.environ.get("NOVA_DATA_DIR", "").strip()
+    data_dir = Path(custom_dir) if custom_dir else Path(get_default_data_dir())
+    health = _health_payload()
+    summary = {
+        "generatedAt": datetime.now().isoformat(),
+        "appVersion": APP_VERSION,
+        "platform": platform.platform(),
+        "python": sys.version.split()[0],
+        "frozen": bool(getattr(sys, "frozen", False)),
+        "health": {
+            "ok": health.get("ok"),
+            "hasLiveKit": health.get("hasLiveKit"),
+            "hasRemoteTokenEndpoint": health.get("hasRemoteTokenEndpoint"),
+            "hasGoogleKey": health.get("hasGoogleKey"),
+            "hasGroqKey": health.get("hasGroqKey"),
+            "hasTavilyKey": health.get("hasTavilyKey"),
+            "hasYouTubeKey": health.get("hasYouTubeKey"),
+            "hasOpenRouterKey": health.get("hasOpenRouterKey"),
+            "hasGmail": health.get("hasGmail"),
+            "hasCalendarIcs": health.get("hasCalendarIcs"),
+            "agentStatus": health.get("agentStatus"),
+            "security": health.get("security"),
+            "voiceprint": {
+                "enrolled": (health.get("voiceprint") or {}).get("enrolled"),
+                "modelReady": (health.get("voiceprint") or {}).get("modelReady"),
+                "voiceIdActive": (health.get("voiceprint") or {}).get("voiceIdActive"),
+                "sampleCount": (health.get("voiceprint") or {}).get("sampleCount"),
+            },
+        },
+        "envSources": health.get("envSources"),
+        "stats": read_stats(HUB.first_word_s, HUB.avg_response_s, HUB.model_latency_s),
+    }
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("summary.json", redact(json.dumps(summary, indent=2, default=str)))
+        try:
+            actions = recent_actions(50)
+            zf.writestr("actions_recent.json", redact(json.dumps(actions, indent=2, default=str)))
+        except Exception as exc:
+            zf.writestr("actions_recent.json", redact(json.dumps({"error": str(exc)})))
+
+        log_dir = data_dir / "logs"
+        if log_dir.is_dir():
+            for log_file in sorted(log_dir.glob("*.log")):
+                try:
+                    raw = log_file.read_bytes()[-200_000:].decode("utf-8", errors="replace")
+                    zf.writestr(f"logs/{log_file.name}", redact(raw))
+                except Exception:
+                    pass
+    return buf.getvalue()
+
+
+async def handle_diagnostics_export(_request: web.Request) -> web.Response:
+    """Download a redacted diagnostics zip bundle."""
+    payload = await asyncio.to_thread(_build_diagnostics_zip)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    audit_security_event("DIAGNOSTICS_EXPORTED", f"bytes={len(payload)}")
+    return web.Response(
+        body=payload,
+        headers={
+            "Content-Type": "application/zip",
+            "Content-Disposition": f'attachment; filename="nova-diagnostics-{ts}.zip"',
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        },
+    )
 
 
 async def handle_safety_state(_request: web.Request) -> web.Response:
@@ -2501,6 +2863,8 @@ async def _cors_middleware(request: web.Request, handler):
             "/analyze-screen",
             "/voiceprint",
             "/agent",
+            "/diagnostics",
+            "/update",
         )
     ):
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -2527,6 +2891,8 @@ def build_app() -> web.Application:
     app.router.add_get("/voiceprint/status", handle_voiceprint_status)
     app.router.add_post("/voiceprint/enroll", handle_voiceprint_enroll)
     app.router.add_post("/voiceprint/reset", handle_voiceprint_reset)
+    app.router.add_get("/diagnostics/export", handle_diagnostics_export)
+    app.router.add_get("/update/check", handle_update_check)
     app.router.add_post("/agent/event", handle_agent_event)
     app.router.add_get("/safety/state", handle_safety_state)
     app.router.add_get("/safety/decision", handle_safety_decision_get)
@@ -2564,7 +2930,9 @@ def main():
     print(line)
     if ok:
         print(f"  LiveKit URL : {lk_url}")
-        print(f"  API key     : {lk_key[:6]}…")
+        print(f"  LiveKit key : {'configured' if lk_key else 'missing'}")
+    elif _clean_val("LIVEKIT_TOKEN_ENDPOINT"):
+        print("  LiveKit     : Remote token endpoint configured")
     else:
         print("  LiveKit config not yet set — configure via UI Settings or .env")
     ui = f"http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}/ultron"

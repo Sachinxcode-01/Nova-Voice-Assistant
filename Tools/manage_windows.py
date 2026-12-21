@@ -1,6 +1,9 @@
 import asyncio
 import pygetwindow as gw
-import pyautogui
+try:
+    from win32_input import safe_pyautogui as pyautogui
+except Exception:
+    import pyautogui
 import psutil
 import os
 from typing import Optional, Literal, List, Dict, Tuple

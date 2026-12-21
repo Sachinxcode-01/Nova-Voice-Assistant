@@ -2,7 +2,10 @@ import asyncio
 import logging
 from datetime import datetime
 from typing import Callable
-import pyautogui
+try:
+    from win32_input import safe_pyautogui as pyautogui
+except Exception:
+    import pyautogui
 import requests
 import time
 from livekit.agents import function_tool

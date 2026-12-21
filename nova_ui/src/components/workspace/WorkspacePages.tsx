@@ -14,7 +14,7 @@ import { ultronStore } from '../../state/ultronStore';
 import { AudioMonitor } from '../voice/AudioMonitor';
 import { THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
 
-const GEMINI_VOICES = ['Charon', 'Puck', 'Kore', 'Fenrir', 'Aoede', 'Zephyr', 'Leda', 'Orus'];
+const LOCKED_VOICE = 'Leda';
 
 const LANG_ENV_MAP: Record<string, string> = {
   'en-IN': 'English and Hindi',
@@ -26,6 +26,16 @@ const LANG_ENV_MAP: Record<string, string> = {
 export function WorkspacePages() {
   const [geminiModel, setGeminiModel] = createSignal('gemini-2.5-flash-native-audio-preview-12-2025');
   const [visionProvider, setVisionProvider] = createSignal('auto');
+  const [openrouterModel, setOpenrouterModel] = createSignal('google/gemini-2.5-flash');
+  const [googleKey, setGoogleKey] = createSignal('');
+  const [groqKey, setGroqKey] = createSignal('');
+  const [tavilyKey, setTavilyKey] = createSignal('');
+  const [youtubeKey, setYoutubeKey] = createSignal('');
+  const [openrouterKey, setOpenrouterKey] = createSignal('');
+  const [gmailId, setGmailId] = createSignal('');
+  const [gmailAppPass, setGmailAppPass] = createSignal('');
+  const [calendarIcs, setCalendarIcs] = createSignal('');
+  const [homeCity, setHomeCity] = createSignal('');
   const [ollamaHost, setOllamaHost] = createSignal('http://localhost:11434');
   const [ollamaModel, setOllamaModel] = createSignal('qwen3.5:2b');
   const [screenUi, setScreenUi] = createSignal(false);
@@ -33,6 +43,9 @@ export function WorkspacePages() {
   const [hydratedFromHealth, setHydratedFromHealth] = createSignal(false);
   const [envActionMsg, setEnvActionMsg] = createSignal('');
   const [saveMsg, setSaveMsg] = createSignal('');
+  const [diagMsg, setDiagMsg] = createSignal('');
+  const [updateMsg, setUpdateMsg] = createSignal('');
+  const [updateDismissed, setUpdateDismissed] = createSignal(false);
   const [screenOut, setScreenOut] = createSignal('');
   const [toolCat, setToolCat] = createSignal<string>('all');
   const [toolSearch, setToolSearch] = createSignal('');
@@ -66,6 +79,7 @@ export function WorkspacePages() {
 
   onMount(() => {
     ultronStore.fetchHealth();
+    void ultronStore.checkForUpdates();
   });
 
   createEffect(() => {
@@ -74,12 +88,66 @@ export function WorkspacePages() {
     if (hydratedFromHealth() || !cfg) return;
     if (cfg.geminiModel) setGeminiModel(cfg.geminiModel);
     if (cfg.visionProvider) setVisionProvider(cfg.visionProvider);
+    if (cfg.openrouterModel) setOpenrouterModel(cfg.openrouterModel);
     if (cfg.ollamaHost) setOllamaHost(cfg.ollamaHost);
     if (cfg.ollamaModel) setOllamaModel(cfg.ollamaModel);
     if (cfg.screenUi !== undefined) setScreenUi(cfg.screenUi === '1' || cfg.screenUi === 'true');
     if (cfg.notifications !== undefined) setNotifications(cfg.notifications !== '0' && cfg.notifications !== 'false');
+    if (info.homeCity) setHomeCity(info.homeCity);
     setHydratedFromHealth(true);
   });
+
+  const badgeStyle = (kind: 'connected' | 'fallback' | 'missing') => ({
+    display: 'inline-block',
+    padding: '2px 8px',
+    'border-radius': '999px',
+    'font-size': '10.5px',
+    'font-weight': 700,
+    background:
+      kind === 'connected'
+        ? 'rgba(95, 224, 138, 0.16)'
+        : kind === 'fallback'
+          ? 'rgba(245, 165, 36, 0.16)'
+          : 'rgba(255, 77, 94, 0.16)',
+    color: kind === 'connected' ? '#5fe08a' : kind === 'fallback' ? '#f5a524' : '#ff6b7a',
+  });
+
+  const handleExportDiagnostics = async () => {
+    setDiagMsg('Preparing redacted diagnostics bundle...');
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      const res = await fetch(`${base}/diagnostics/export`);
+      if (!res.ok) {
+        setDiagMsg(ultronStore.friendlyErrorMessage(`Export failed (HTTP ${res.status})`));
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nova-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setDiagMsg('Redacted diagnostics zip downloaded (secrets stripped).');
+    } catch (e) {
+      setDiagMsg(ultronStore.friendlyErrorMessage(e));
+    }
+  };
+
+  const handleCheckUpdates = async () => {
+    setUpdateMsg('Checking GitHub Releases...');
+    setUpdateDismissed(false);
+    const res = await ultronStore.checkForUpdates(true);
+    if (!res || !res.ok) {
+      setUpdateMsg('Could not check updates (offline or GitHub unreachable).');
+    } else if (res.updateAvailable) {
+      setUpdateMsg(`Update available: v${res.latestVersion} (current v${res.currentVersion}).`);
+    } else {
+      setUpdateMsg(`Up to date (v${res.currentVersion}).`);
+    }
+  };
 
   const handleRefreshWindowsEnv = async () => {
     setEnvActionMsg('Re-checking Windows Environment Variables...');
@@ -116,9 +184,19 @@ export function WorkspacePages() {
         USER_NAME: cur.actualName.trim(),
         NOVA_CALL_USER: cur.callUser.trim(),
         LAN: LANG_ENV_MAP[cur.lang] || cur.lang,
-        NOVA_VOICE: GEMINI_VOICES.includes(cur.voiceId) ? cur.voiceId : 'Leda',
+        NOVA_VOICE: LOCKED_VOICE,
         NOVA_GEMINI_MODEL: geminiModel().trim() || 'gemini-2.5-flash-native-audio-preview-12-2025',
         SCREEN_VISION_PROVIDER: visionProvider(),
+        OPENROUTER_VISION_MODEL: openrouterModel().trim() || 'google/gemini-2.5-flash',
+        ...(googleKey().trim() ? { GOOGLE_API_KEY: googleKey().trim() } : {}),
+        ...(groqKey().trim() ? { GROQ_API_KEY: groqKey().trim() } : {}),
+        ...(tavilyKey().trim() ? { TAVILY_API_KEY: tavilyKey().trim() } : {}),
+        ...(youtubeKey().trim() ? { YOUTUBE_API_KEY: youtubeKey().trim() } : {}),
+        ...(openrouterKey().trim() ? { OPENROUTER_API_KEY: openrouterKey().trim() } : {}),
+        ...(gmailId().trim() ? { GMAIL_ID: gmailId().trim() } : {}),
+        ...(gmailAppPass().trim() ? { APP_PASS: gmailAppPass().trim() } : {}),
+        ...(calendarIcs().trim() ? { GOOGLE_CALENDAR_ICS: calendarIcs().trim() } : {}),
+        ...(homeCity().trim() ? { NOVA_HOME_CITY: homeCity().trim() } : {}),
         OLLAMA_HOST: ollamaHost().trim() || 'http://localhost:11434',
         OLLAMA_VISION_MODEL: ollamaModel().trim() || 'qwen3.5:2b',
         NOVA_SCREEN_UI: screenUi() ? '1' : '0',
@@ -141,13 +219,21 @@ export function WorkspacePages() {
       });
       const data = await res.json();
       if (data.ok) {
+        setGoogleKey('');
+        setGroqKey('');
+        setTavilyKey('');
+        setYoutubeKey('');
+        setOpenrouterKey('');
+        setGmailId('');
+        setGmailAppPass('');
+        setCalendarIcs('');
         await ultronStore.fetchHealth();
-        setSaveMsg(data.restarted ? 'Saved & agent restarted.' : 'Saved & synced.');
+        setSaveMsg(data.restarted ? 'Saved encrypted & agent restarted.' : 'Saved encrypted & synced.');
       } else {
-        setSaveMsg(data.error || 'Could not save settings.');
+        setSaveMsg(ultronStore.friendlyErrorMessage(data.error || 'Could not save settings.'));
       }
     } catch (e) {
-      setSaveMsg(String(e));
+      setSaveMsg(ultronStore.friendlyErrorMessage(e));
     }
   };
 
@@ -430,7 +516,31 @@ export function WorkspacePages() {
             {`${name()} Voice Assistant · Built by ${creator()} · Creator & Owner: ${owner()}`}
           </p>
 
-          <div style={{ display: 'grid', gap: '16px', 'max-width': '720px' }}>
+          <div style={{ display: 'grid', gap: '16px', 'max-width': '760px' }}>
+            <Show when={ultronStore.updateInfo()?.updateAvailable && !updateDismissed()}>
+              <div style={{ display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', 'justify-content': 'space-between', gap: '10px', padding: '12px 16px', 'border-radius': '12px', border: '1px solid var(--color-accent)', background: 'color-mix(in srgb, var(--color-accent) 10%, var(--color-surface))', 'font-size': '13px' }}>
+                <span>
+                  {`New Nova release available: v${ultronStore.updateInfo()!.latestVersion} (you are on v${ultronStore.updateInfo()!.currentVersion}).`}
+                </span>
+                <div style={{ display: 'flex', gap: '8px', 'align-items': 'center' }}>
+                  <a
+                    href={ultronStore.updateInfo()!.downloadUrl || ultronStore.updateInfo()!.releaseUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ padding: '6px 12px', 'border-radius': '8px', background: 'var(--color-accent)', color: '#070203', 'font-weight': 700, 'text-decoration': 'none', 'font-size': '12px' }}
+                  >
+                    Download Update
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setUpdateDismissed(true)}
+                    style={{ padding: '6px 10px', 'border-radius': '8px', border: '1px solid var(--color-border)', background: 'transparent', color: 'var(--color-text-secondary)', cursor: 'pointer', 'font-size': '12px' }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            </Show>
             {/* 1. Assistant Identity & Creator / Owner */}
             <div style={cardStyle}>
               <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>
@@ -546,26 +656,8 @@ export function WorkspacePages() {
                   </select>
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                  <span>Voice Engine</span>
-                  <select
-                    value={s().ttsEngine}
-                    onChange={(e) => ultronStore.updateSettings({ ttsEngine: e.currentTarget.value as 'ultron' | 'browser' | 'kokoro' })}
-                    style={inputStyle}
-                  >
-                    <option value="ultron">{`${name()} Realtime (Gemini)`}</option>
-                    <option value="browser">Browser Neural Voices</option>
-                    <option value="kokoro">Kokoro (local)</option>
-                  </select>
-                </label>
-                <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                  <span>Realtime Voice (NOVA_VOICE)</span>
-                  <select
-                    value={GEMINI_VOICES.includes(s().voiceId) ? s().voiceId : 'Leda'}
-                    onChange={(e) => ultronStore.updateSettings({ voiceId: e.currentTarget.value })}
-                    style={inputStyle}
-                  >
-                    <For each={GEMINI_VOICES}>{(v) => <option value={v}>{v}</option>}</For>
-                  </select>
+                  <span>Voice (Locked)</span>
+                  <input type="text" value="LiveKit · Leda (Indian English / Hindi)" readOnly style={inputStyle} />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>Reply Style</span>
@@ -614,34 +706,99 @@ export function WorkspacePages() {
               </div>
             </div>
 
-            {/* 3. Windows Environment Variables (AI Model Keys) & LiveKit Backbone */}
+            {/* 3. API Keys (Encrypted DPAPI Vault) & Live Status */}
             <div style={cardStyle}>
               <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>
-                AI MODEL KEYS (WINDOWS ENVIRONMENT VARIABLES) & LIVEKIT
+                API KEYS &amp; INTEGRATIONS (DPAPI ENCRYPTED VAULT)
               </div>
-              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px', 'font-size': '13px' }}>
+              <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', 'font-size': '12.5px' }}>
                 <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
-                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GOOGLE_API_KEY</div>
-                  <div style={{ 'font-weight': 700, 'margin-top': '4px', color: h().hasGoogleKey ? '#5fe08a' : '#f5a524' }}>
-                    {h().hasGoogleKey ? `Detected ✓ (${h().envSources?.google || 'Env'})` : 'Missing — Add in Windows Env'}
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GOOGLE_API_KEY *</span>
+                    <span style={badgeStyle(h().hasGoogleKey ? 'connected' : 'missing')}>{h().hasGoogleKey ? 'Connected' : 'Not set'}</span>
+                  </div>
+                  <input type="password" placeholder={h().hasGoogleKey ? '•••••• (saved — enter to replace)' : 'AIza... (required for voice)'} value={googleKey()} onInput={(e) => setGoogleKey(e.currentTarget.value)} style={{ ...inputStyle, width: '100%', 'margin-top': '8px', 'box-sizing': 'border-box' }} />
+                </div>
+
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GROQ_API_KEY</span>
+                    <span style={badgeStyle(h().hasGroqKey ? 'connected' : h().hasGoogleKey ? 'fallback' : 'missing')}>{h().hasGroqKey ? 'Connected' : h().hasGoogleKey ? 'Fallback' : 'Not set'}</span>
+                  </div>
+                  <input type="password" placeholder={h().hasGroqKey ? '•••••• (saved)' : 'gsk_... (optional fast fallback)'} value={groqKey()} onInput={(e) => setGroqKey(e.currentTarget.value)} style={{ ...inputStyle, width: '100%', 'margin-top': '8px', 'box-sizing': 'border-box' }} />
+                </div>
+
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>TAVILY_API_KEY</span>
+                    <span style={badgeStyle(h().hasTavilyKey ? 'connected' : 'fallback')}>{h().hasTavilyKey ? 'Connected' : 'Fallback'}</span>
+                  </div>
+                  <input type="password" placeholder={h().hasTavilyKey ? '•••••• (saved)' : 'tvly-... (DuckDuckGo fallback)'} value={tavilyKey()} onInput={(e) => setTavilyKey(e.currentTarget.value)} style={{ ...inputStyle, width: '100%', 'margin-top': '8px', 'box-sizing': 'border-box' }} />
+                </div>
+
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>YOUTUBE_API_KEY</span>
+                    <span style={badgeStyle(h().hasYouTubeKey ? 'connected' : 'missing')}>{h().hasYouTubeKey ? 'Connected' : 'Not set'}</span>
+                  </div>
+                  <input type="password" placeholder={h().hasYouTubeKey ? '•••••• (saved)' : 'Optional YouTube Data key'} value={youtubeKey()} onInput={(e) => setYoutubeKey(e.currentTarget.value)} style={{ ...inputStyle, width: '100%', 'margin-top': '8px', 'box-sizing': 'border-box' }} />
+                </div>
+
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>OPENROUTER_API_KEY</span>
+                    <span style={badgeStyle(h().hasOpenRouterKey ? 'connected' : 'fallback')}>{h().hasOpenRouterKey ? 'Connected' : 'Fallback'}</span>
+                  </div>
+                  <input type="password" placeholder={h().hasOpenRouterKey ? '•••••• (saved)' : 'sk-or-v1-... (Gemini/Ollama fallback)'} value={openrouterKey()} onInput={(e) => setOpenrouterKey(e.currentTarget.value)} style={{ ...inputStyle, width: '100%', 'margin-top': '8px', 'box-sizing': 'border-box' }} />
+                </div>
+
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>LIVEKIT BACKBONE</span>
+                    <span style={badgeStyle(h().hasLiveKit ? 'connected' : 'missing')}>{h().hasLiveKit ? 'Connected' : 'Not set'}</span>
+                  </div>
+                  <div style={{ 'font-size': '12px', color: 'var(--color-text-secondary)', 'margin-top': '10px' }}>
+                    {h().hasRemoteTokenEndpoint
+                      ? 'Using server-side token endpoint'
+                      : h().hasLiveKit
+                        ? `Room: ${h().roomName || 'nova-room'}`
+                        : 'Configure livekit.env or token server'}
                   </div>
                 </div>
-                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
-                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GROQ_API_KEY (Optional)</div>
-                  <div style={{ 'font-weight': 700, 'margin-top': '4px', color: h().hasGroqKey ? '#5fe08a' : 'var(--color-text-secondary)' }}>
-                    {h().hasGroqKey ? `Detected ✓ (${h().envSources?.groq || 'Env'})` : 'Not set'}
+
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', 'grid-column': '1 / -1' }}>
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GMAIL (GMAIL_ID + APP_PASS)</span>
+                    <span style={badgeStyle(h().hasGmail ? 'connected' : 'missing')}>{h().hasGmail ? 'Connected' : 'Not set'}</span>
+                  </div>
+                  <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px', 'margin-top': '8px' }}>
+                    <input type="email" placeholder={h().hasGmail ? '•••••• (saved)' : 'you@gmail.com'} value={gmailId()} onInput={(e) => setGmailId(e.currentTarget.value)} style={inputStyle} />
+                    <input type="password" placeholder={h().hasGmail ? '•••••• (saved)' : '16-char Google App Password'} value={gmailAppPass()} onInput={(e) => setGmailAppPass(e.currentTarget.value)} style={inputStyle} />
+                  </div>
+                  <div style={{ 'font-size': '11.5px', color: 'var(--color-text-secondary)', 'margin-top': '6px' }}>
+                    Use a <strong>Google App Password</strong> (Google Account → Security → 2-Step Verification → App Passwords), never your main Gmail password.
                   </div>
                 </div>
+
                 <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
-                  <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>LIVEKIT BACKBONE</div>
-                  <div style={{ 'font-weight': 700, 'margin-top': '4px', color: h().hasLiveKit ? '#5fe08a' : '#f5a524' }}>
-                    {h().hasLiveKit ? `Ready ✓ (${h().roomName || 'nova-room'})` : 'Not configured in livekit.env'}
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>GOOGLE_CALENDAR_ICS</span>
+                    <span style={badgeStyle(h().hasCalendarIcs ? 'connected' : 'missing')}>{h().hasCalendarIcs ? 'Connected' : 'Not set'}</span>
                   </div>
+                  <input type="password" placeholder={h().hasCalendarIcs ? '•••••• (saved)' : 'https://calendar.google.com/.../basic.ics'} value={calendarIcs()} onInput={(e) => setCalendarIcs(e.currentTarget.value)} style={{ ...inputStyle, width: '100%', 'margin-top': '8px', 'box-sizing': 'border-box' }} />
+                </div>
+
+                <div style={{ padding: '10px 12px', 'border-radius': '10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+                  <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center', gap: '6px' }}>
+                    <span class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>NOVA_HOME_CITY</span>
+                    <span style={badgeStyle(h().homeCity ? 'connected' : 'missing')}>{h().homeCity ? 'Connected' : 'Not set'}</span>
+                  </div>
+                  <input type="text" placeholder="e.g. Pune, New Delhi, Mumbai" value={homeCity()} onInput={(e) => setHomeCity(e.currentTarget.value)} style={{ ...inputStyle, width: '100%', 'margin-top': '8px', 'box-sizing': 'border-box' }} />
                 </div>
               </div>
 
-              <div style={{ 'font-size': '12.5px', color: 'var(--color-text-secondary)', 'line-height': 1.55 }}>
-                To use your own AI model key: open Windows Search → <strong>Edit the system environment variables</strong> → <strong>Environment Variables…</strong> → add <code>GOOGLE_API_KEY</code> (and optional <code>GROQ_API_KEY</code>) → click <strong>Re-check & Start Agent</strong>.
+              <div style={{ 'font-size': '12px', color: 'var(--color-text-secondary)', 'line-height': 1.55 }}>
+                Keys entered above are encrypted at rest with Windows DPAPI (bound to your Windows login). You can also set them as Windows Environment Variables.
               </div>
 
               <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '10px', 'align-items': 'center' }}>
@@ -657,7 +814,7 @@ export function WorkspacePages() {
                   onClick={handleRefreshWindowsEnv}
                   style={{ padding: '8px 14px', 'border-radius': '8px', border: 'none', background: 'var(--color-accent)', color: '#070203', 'font-weight': 600, cursor: 'pointer' }}
                 >
-                  Re-check & Start Agent
+                  Re-check &amp; Start Agent
                 </button>
                 <Show when={envActionMsg()}>
                   <span style={{ 'font-size': '12px', color: 'var(--color-text-secondary)' }}>{envActionMsg()}</span>
@@ -672,10 +829,15 @@ export function WorkspacePages() {
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>SCREEN_VISION_PROVIDER</span>
                   <select value={visionProvider()} onChange={(e) => setVisionProvider(e.currentTarget.value)} style={inputStyle}>
-                    <option value="auto">auto (Gemini Vision → Ollama → OCR)</option>
+                    <option value="auto">auto (OpenRouter → Gemini → Ollama → OCR)</option>
+                    <option value="openrouter">openrouter (cloud vision)</option>
                     <option value="gemini">gemini</option>
-                    <option value="ollama">ollama</option>
+                    <option value="ollama">ollama (fixed local)</option>
                   </select>
+                </label>
+                <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
+                  <span>OPENROUTER_VISION_MODEL</span>
+                  <input type="text" placeholder="google/gemini-2.5-flash" value={openrouterModel()} onInput={(e) => setOpenrouterModel(e.currentTarget.value)} style={inputStyle} />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>OLLAMA_HOST</span>
@@ -685,6 +847,45 @@ export function WorkspacePages() {
                   <span>OLLAMA_VISION_MODEL</span>
                   <input type="text" value={ollamaModel()} onInput={(e) => setOllamaModel(e.currentTarget.value)} style={inputStyle} />
                 </label>
+              </div>
+            </div>
+
+            {/* 4. Diagnostics & Updates */}
+            <div style={cardStyle}>
+              <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>
+                DIAGNOSTICS &amp; UPDATES
+              </div>
+              <div style={{ 'font-size': '12.5px', color: 'var(--color-text-secondary)', 'line-height': 1.5 }}>
+                {`Version v${h().appVersion || '2.1'} · Voice ID: ${h().voiceprint?.voiceIdActive ? 'Active' : h().voiceprint?.enrolled ? 'Samples saved (model pending)' : 'Not enrolled'} · Diagnostics export automatically redacts API keys, passwords, OTPs, and card numbers.`}
+              </div>
+              <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '10px', 'align-items': 'center' }}>
+                <button
+                  type="button"
+                  onClick={handleExportDiagnostics}
+                  style={{ padding: '8px 14px', 'border-radius': '8px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', color: 'var(--color-text)', 'font-weight': 600, cursor: 'pointer' }}
+                >
+                  Export Redacted Diagnostics (.zip)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCheckUpdates}
+                  style={{ padding: '8px 14px', 'border-radius': '8px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', color: 'var(--color-text)', 'font-weight': 600, cursor: 'pointer' }}
+                >
+                  Check for Updates
+                </button>
+                <button
+                  type="button"
+                  onClick={() => ultronStore.navigate('/privacy')}
+                  style={{ padding: '8px 14px', 'border-radius': '8px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', color: 'var(--color-text)', 'font-weight': 600, cursor: 'pointer' }}
+                >
+                  Privacy &amp; Terms
+                </button>
+                <Show when={diagMsg()}>
+                  <span style={{ 'font-size': '12px', color: 'var(--color-text-secondary)' }}>{diagMsg()}</span>
+                </Show>
+                <Show when={updateMsg()}>
+                  <span style={{ 'font-size': '12px', color: 'var(--color-text-secondary)' }}>{updateMsg()}</span>
+                </Show>
               </div>
             </div>
 
@@ -718,6 +919,103 @@ export function WorkspacePages() {
           </div>
         </Show>
 
+        <Show when={r() === '/privacy'}>
+          <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '28px' }}>Privacy &amp; Terms</h1>
+          <p style={{ margin: '0 0 18px', 'font-size': '13.5px', color: 'var(--color-text-secondary)' }}>
+            {`How ${name()} handles your voice, screen, keys, and local data on Windows.`}
+          </p>
+
+          <div style={{ display: 'grid', gap: '16px', 'max-width': '760px' }}>
+            <div style={cardStyle}>
+              <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>
+                WHAT LEAVES YOUR PC
+              </div>
+              <ul style={{ margin: 0, 'padding-left': '18px', display: 'grid', gap: '8px', 'font-size': '13px', color: 'var(--color-text-secondary)', 'line-height': 1.55 }}>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Voice &amp; Audio → LiveKit Cloud / Google Gemini:</strong>{' '}
+                  When voice mode is active, microphone audio is streamed over WebRTC through LiveKit to Google Gemini (Native Audio Realtime, locked voice Leda) for transcription and replies.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Web Search → Tavily / DuckDuckGo:</strong>{' '}
+                  Search queries are sent to Tavily when <code>TAVILY_API_KEY</code> is configured, or to DuckDuckGo as the default fallback.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Screen &amp; Camera Vision → OpenRouter / Google Gemini:</strong>{' '}
+                  Frames leave your PC only when you explicitly ask Nova to analyze your screen or camera. Selecting Ollama or OCR keeps vision processing local.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Optional LLM Fallbacks:</strong>{' '}
+                  Text fallbacks only contact providers whose API keys you add (such as Groq, OpenRouter, OpenAI, Anthropic, Mistral, NVIDIA, DeepSeek, Z.ai, MiniMax, or AtlasCloud).
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Update Checks → GitHub Releases:</strong>{' '}
+                  On startup, Nova makes a read-only request to <code>api.github.com</code> to check for newer installer versions. No personal data or usage telemetry is sent.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Secret Redaction:</strong>{' '}
+                  Before logs or untrusted tool outputs are stored or exported, <code>nova_store.redact()</code> masks API keys, tokens, OTPs, passwords, and Luhn-valid card numbers.
+                </li>
+              </ul>
+            </div>
+
+            <div style={cardStyle}>
+              <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>
+                WHAT STAYS LOCAL ON YOUR PC
+              </div>
+              <ul style={{ margin: 0, 'padding-left': '18px', display: 'grid', gap: '8px', 'font-size': '13px', color: 'var(--color-text-secondary)', 'line-height': 1.55 }}>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>SQLite Database (<code>nova.db</code>):</strong>{' '}
+                  Saved memories, persistent reminders, and redacted action logs stay in <code>%LOCALAPPDATA%\NovaVoiceAssistant</code>.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Windows DPAPI Secret Vault (<code>vault.dpapi</code>):</strong>{' '}
+                  API keys are encrypted with Windows <code>CryptProtectData</code> bound to your Windows user account SID, protected by user-only NTFS permissions.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>App-Usage Exe Names &amp; Context Learning:</strong>{' '}
+                  Active executable names and learned workflow shortcuts stay strictly on your device.
+                </li>
+                <li>
+                  <strong style={{ color: 'var(--color-text)' }}>Voiceprint Recordings &amp; Logs:</strong>{' '}
+                  Enrolled voice samples and local crash/security logs never leave your PC automatically. Diagnostics are only exported when you click <strong>Export Redacted Diagnostics (.zip)</strong>.
+                </li>
+              </ul>
+            </div>
+
+            <div style={cardStyle}>
+              <div class="ws-mono" style={{ 'font-size': '11.5px', color: 'var(--color-accent)', 'font-weight': 700 }}>
+                TERMS OF USE
+              </div>
+              <ul style={{ margin: 0, 'padding-left': '18px', display: 'grid', gap: '8px', 'font-size': '13px', color: 'var(--color-text-secondary)', 'line-height': 1.55 }}>
+                <li>Released under the <strong>MIT License</strong>, provided “as is” without warranty.</li>
+                <li>You are responsible for your own third-party API keys, accounts, quotas, and terms (Google Gemini, LiveKit, search, and optional fallback providers).</li>
+                <li>Desktop automation and Pilot Mode act directly on your Windows PC. Review confirmation prompts for high-risk actions and press <code>Esc × 2</code> anytime to halt immediately.</li>
+                <li>Zero ads, zero hidden analytics, and zero paywalls.</li>
+              </ul>
+            </div>
+
+            <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '10px', 'align-items': 'center' }}>
+              <button
+                type="button"
+                onClick={handleExportDiagnostics}
+                style={{ padding: '8px 14px', 'border-radius': '8px', border: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)', color: 'var(--color-text)', 'font-weight': 600, cursor: 'pointer' }}
+              >
+                Export Redacted Diagnostics (.zip)
+              </button>
+              <button
+                type="button"
+                onClick={() => ultronStore.navigate('/settings')}
+                style={{ padding: '8px 14px', 'border-radius': '8px', border: 'none', background: 'var(--color-accent)', color: '#070203', 'font-weight': 700, cursor: 'pointer' }}
+              >
+                Back to Settings
+              </button>
+              <Show when={diagMsg()}>
+                <span style={{ 'font-size': '12px', color: 'var(--color-text-secondary)' }}>{diagMsg()}</span>
+              </Show>
+            </div>
+          </div>
+        </Show>
+
         <Show when={r() === '/profile'}>
           <h1 class="ws-display" style={{ margin: '0 0 6px', 'font-size': '28px' }}>{`${name()} Profile`}</h1>
           <p style={{ margin: '0 0 18px', 'font-size': '13.5px', color: 'var(--color-text-secondary)' }}>
@@ -743,11 +1041,11 @@ export function WorkspacePages() {
               <div style={{ display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
                 <div>
                   <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>VOICE ENGINE</div>
-                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{s().ttsEngine === 'ultron' ? 'Gemini Realtime' : s().ttsEngine === 'kokoro' ? 'Kokoro Local' : 'Browser Neural'}</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>LiveKit Gemini Realtime</div>
                 </div>
                 <div>
                   <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>VOICE ID</div>
-                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>{s().voiceId || 'Leda'}</div>
+                  <div style={{ 'font-weight': 600, 'margin-top': '4px' }}>Leda</div>
                 </div>
                 <div>
                   <div class="ws-mono" style={{ 'font-size': '11px', color: 'var(--color-text-secondary)' }}>LANGUAGE</div>

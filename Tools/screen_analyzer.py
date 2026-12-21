@@ -61,7 +61,7 @@ class VisionConfig:
         default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower()
     )
     gemini_model: str = field(
-        default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash")
+        default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
     )
     openrouter_model: str = field(
         default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash")
@@ -674,29 +674,43 @@ class HybridScreenAnalyzer:
 
     def _infer_gemini(self, prompt: str, image_bytes: bytes) -> str:
         client = self._get_gemini_client()
-        model_name = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model)
+        primary = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip() or "gemini-3.5-flash-lite"
+        candidates = [primary]
+        for fallback in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"):
+            if fallback not in candidates:
+                candidates.append(fallback)
 
-        cfg_kwargs: Dict[str, Any] = {
-            "temperature": self.cfg.temperature,
-            "max_output_tokens": self.cfg.max_tokens,
-        }
-        try:
-            cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
-        except Exception:
-            pass
-
-        response = client.models.generate_content(
-            model=model_name,
-            contents=[
-                genai_types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
-                prompt,
-            ],
-            config=genai_types.GenerateContentConfig(**cfg_kwargs),
-        )
-        text = (getattr(response, "text", None) or "").strip()
-        if not text:
-            raise RuntimeError("Gemini Vision returned empty response")
-        return text
+        last_err: Optional[Exception] = None
+        for model_name in candidates:
+            cfg_kwargs: Dict[str, Any] = {
+                "temperature": self.cfg.temperature,
+                "max_output_tokens": self.cfg.max_tokens,
+            }
+            if "2.5" in model_name:
+                try:
+                    cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
+                except Exception:
+                    pass
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=[
+                        genai_types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+                        prompt,
+                    ],
+                    config=genai_types.GenerateContentConfig(**cfg_kwargs),
+                )
+                text = (getattr(response, "text", None) or "").strip()
+                if text:
+                    self.cfg.gemini_model = model_name
+                    return text
+            except Exception as exc:
+                last_err = exc
+                err_low = str(exc).lower()
+                if any(tok in err_low for tok in ("404", "not_found", "no longer available")):
+                    continue
+                raise
+        raise RuntimeError(f"Gemini Vision failed: {last_err or 'empty response'}")
 
     def _infer_ollama(self, prompt: str, image_bytes: bytes, model_name: str) -> str:
         r = self._get_ollama_client().chat(
@@ -833,12 +847,13 @@ class HybridScreenAnalyzer:
                 err_summary = " | ".join(errors) or "No vision engine available."
                 if ui:
                     ui.error(err_summary)
+                detail = err_summary[:260]
                 return {
                     "ok": False,
                     "error": err_summary,
                     "analysis": (
-                        "Screen analysis couldn't run. Configure OPENROUTER_API_KEY (or GOOGLE_API_KEY) "
-                        "in settings, or start Ollama with a vision model (e.g. `ollama pull qwen3.5:2b`)."
+                        f"Screen analysis failed ({detail}). "
+                        "Check your internet/model settings or start Ollama with a vision model."
                     ),
                     "elapsed_ms": elapsed_ms,
                     "active_window": meta.get("active_window", ""),

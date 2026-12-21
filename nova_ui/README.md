@@ -275,10 +275,11 @@ installed and on `PATH`. Everything else runs without it.
 (windows, clipboard, Spotify/WhatsApp apps, screen). On another person's PC they act on *that*
 PC and need those apps present. That's inherent to the agent, not the packaging.
 
-**Unsigned exe → Windows SmartScreen / antivirus warnings.** The build isn't code-signed, so
-SmartScreen may show "Windows protected your PC" (click *More info → Run anyway*) and some AV
-engines flag PyInstaller one-folder apps. Code-signing with a certificate removes this; it's out
-of scope here.
+**Windows SmartScreen / Authenticode code signing.** Unsigned builds trigger "Unknown publisher"
+warnings in SmartScreen. Both `nova_ui\nova.spec` and `nova_ui\build_installer.bat` /
+`nova_ui\installer.iss` automatically sign the exe, uninstaller, and installer via `signtool.exe`
+when `NOVA_SIGN_PFX` (+ optional `NOVA_SIGN_PASS`) or `NOVA_SIGN_THUMBPRINT` is set in the build
+environment (timestamp server configurable via `NOVA_SIGN_TIMESTAMP`).
 
 **Model/network still required.** The app is "zero-setup" for the *user*, not offline — Nova
 still needs network access and valid keys to reach LiveKit and the model.
