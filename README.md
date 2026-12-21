@@ -27,7 +27,7 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
   - Launching `NovaVoiceAssistant.exe` opens the audio‑reactive SolidJS + Three.js HUD in Chrome (`--app` mode) alongside a live UTF‑8 terminal console.
   - Real‑time terminal dashboard displays:
     - LiveKit Cloud connection & active room state (`CONNECTED`, `STANDBY`, `AGENT LIVE`)
-    - AI model connectivity (`gemini‑2.5‑flash‑native‑audio‑preview‑12‑2025`) & active voice profile (`Charon`, `Aoede`, `Kore`, `Puck`, `Fenrir`, `Zephyr`, `Leda`, `Orus`)
+    - AI model connectivity (`gemini-2.5-flash-native-audio-preview-12-2025`) & locked voice profile (`Leda` via LiveKit Gemini Realtime)
     - Voiceprint enrollment status, microphone state (`🎙️ ON` / `🔇 OFF`), CPU/RAM telemetry, and response latency
     - Spaced conversation turns (`🧑 YOU` / `🤖 NOVA ⚡ latency`), `🛠️ [TOOL]` executions, and live `⚙️ [UI CHANGE]` diffs whenever settings, themes, models, or routes change
   - Closing the Chrome/browser window triggers a clean `/ui/closing` beacon + WebSocket watchdog that automatically shuts down the agent, system tray, bridge server, and terminal.
@@ -59,12 +59,38 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
 
 ---
 
-## Security & Privacy Architecture
+## End-User Setup: Required vs Recommended vs Optional Keys
 
-- **Windows DPAPI Encrypted Secret Vault:** Sensitive API keys encrypted at rest with CryptProtectData bound to the active Windows user account SID
-- **User‑Only NTFS ACLs:** Hardens data folder via icacls to prevent access by other local accounts
-- **Loopback‑Only Bridge:** Binds strictly to `127.0.0.1` with Host header validation, strict localhost/Tauri Origin allowlisting, `no-store` headers on sensitive endpoints, optional Owner Lock protection
-- **Per‑Device Room Isolation:** Generates a per‑machine `device_id` so users sharing a LiveKit backbone connect to private rooms
+In the Windows app, open **Settings → API Keys & Integrations** to save keys securely into your Windows DPAPI-encrypted vault (or set them in `.env` when running from source).
+
+| Tier | Variable | Purpose |
+|------|----------|---------|
+| **Required** | `GOOGLE_API_KEY` | LiveKit Gemini Realtime voice (`Leda`), chat, and vision |
+| **Required** | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` *(or `LIVEKIT_TOKEN_ENDPOINT`)* | Real-time WebRTC room backbone (for production builds, prefer `LIVEKIT_TOKEN_ENDPOINT` so `LIVEKIT_API_SECRET` is never shipped on user PCs) |
+| **Recommended** | `GROQ_API_KEY` | Fast fallback brain for coding, text reasoning, and PDF tools |
+| **Recommended** | `TAVILY_API_KEY` | Higher-quality web search (falls back to DuckDuckGo automatically) |
+| **Recommended** | `NOVA_HOME_CITY` | Default city for weather & morning brief (e.g. `Pune`) |
+| **Optional** | `OPENROUTER_API_KEY` | Extra vision/LLM fallback (falls back to Gemini / local Ollama) |
+| **Optional** | `YOUTUBE_API_KEY` | Richer YouTube search metadata |
+| **Optional** | `GMAIL_ID` + `APP_PASS` *(or `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD`)* | Read unread mail & draft-confirm send via Gmail — **use a Google App Password**, never your main Gmail password |
+| **Optional** | `GOOGLE_CALENDAR_ICS` | Private Google Calendar `.ics` feed (supports recurring events) |
+| **Optional** | `DEEPSEEK_API_KEY`, `ZAI_API_KEY`, `MINIMAX_API_KEY`, `ATLASCLOUD_API_KEY` | Additional text/reasoning failover providers |
+| **Optional** | `BYTUNE_EXE_PATH` | Override path to `ByTune.exe` if installed outside standard folders |
+
+---
+
+## Security & Privacy: What Stays Local vs What Leaves Your PC
+
+- **Stays local on your PC (`%LOCALAPPDATA%\NovaVoiceAssistant`):**
+  - API keys encrypted at rest via **Windows DPAPI** (`vault.dpapi`), protected with user-only NTFS ACLs.
+  - Conversation memory, reminders, and redacted action logs (`nova.db`, `memory.json`).
+  - Voiceprint recordings (`voiceprint/`) and the SHA-256-verified speaker model (`voiceid/voxceleb_resnet34_LM.onnx`) + embedding (`owner.npy`).
+  - Loopback-only local bridge (`127.0.0.1`) with Host/Origin validation and `no-store` cache headers.
+  - Diagnostics export (**Settings → Export Redacted Diagnostics (.zip)**) runs `Tools.nova_store.redact()` to strip API keys, passwords, OTPs, tokens, and card numbers.
+- **Leaves your PC only when invoked:**
+  - Live voice audio streams to **LiveKit Cloud** / **Google Gemini Realtime** when the microphone is active.
+  - Screen captures, webcam frames, or text prompts go only to the AI provider you configured (or stay fully local if using **Ollama**).
+  - Web search, weather, calendar `.ics`, Gmail IMAP/SMTP, and GitHub Releases update checks contact only their respective services.
 
 ---
 
@@ -143,6 +169,7 @@ End users only need to run `NovaVoiceAssistant-Setup.exe`, complete the first‑
 
 ## Animation & Modern Design Assets
 
+- **Animated poster:** `assets/nova_poster.html` — a 16:9 green HTML poster with live animation, icons, features, how-it-works, and install steps. Open it in any browser; it uses `assets/nova_banner_16x9.png`.
 - **Icon set:** `assets/icon_nova.ico` (app icon) and `assets\LeePerrySmith.glb`, `assets\sentinel-bust.glb` (Three.js 3D models for UI visualizer)
 - **Animation library:** `lucide-solid` (SVG icon set, 500+ icons) integrated via SolidJS + Tailwind
 - **3D visualizer:** Three.js scene (`src/orb/`) with audio‑reactive particle system — driven by live mic input and agent audio

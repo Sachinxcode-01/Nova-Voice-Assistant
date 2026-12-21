@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nova Voice Assistant — Poster</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #04110b;
+    --panel: rgba(10, 34, 23, 0.72);
+    --line: rgba(74, 222, 128, 0.18);
+    --green: #22c55e;
+    --mint: #86efac;
+    --emerald: #10b981;
+    --text: #ecfdf5;
+    --muted: #9cc7b0;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    min-height: 100%;
+    background: #020905;
+    font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    overflow-x: hidden;
+  }
+
+  /* ---------- 16:9 stage ---------- */
+  .stage {
+    position: relative;
+    width: min(100vw, 177.78vh);
+    aspect-ratio: 16 / 9;
+    container-type: size;
+    overflow: hidden;
+    background:
+      radial-gradient(90% 70% at 12% 8%, rgba(34, 197, 94, 0.22), transparent 60%),
+      radial-gradient(70% 60% at 92% 92%, rgba(16, 185, 129, 0.18), transparent 62%),
+      linear-gradient(150deg, #04130c 0%, #03100a 45%, #020a06 100%);
+  }
+
+  /* animated background layers */
+  .grid {
+    position: absolute;
+    inset: -20%;
+    background-image:
+      linear-gradient(rgba(74, 222, 128, 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(74, 222, 128, 0.07) 1px, transparent 1px);
+    background-size: 3.2cqw 3.2cqw;
+    transform: perspective(60cqw) rotateX(48deg);
+    animation: gridDrift 18s linear infinite;
+    mask-image: radial-gradient(70% 70% at 50% 45%, #000 20%, transparent 78%);
+  }
+  @keyframes gridDrift {
+    from { background-position: 0 0; }
+    to   { background-position: 0 3.2cqw; }
+  }
+
+  .aurora {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(6cqw);
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .aurora.a1 {
+    width: 34cqw; height: 34cqw;
+    left: -8cqw; top: -10cqw;
+    background: radial-gradient(circle, rgba(34, 197, 94, 0.55), transparent 70%);
+    animation: floatA 14s ease-in-out infinite;
+  }
+  .aurora.a2 {
+    width: 30cqw; height: 30cqw;
+    right: -6cqw; bottom: -12cqw;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.5), transparent 70%);
+    animation: floatB 17s ease-in-out infinite;
+  }
+  @keyframes floatA {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50%      { transform: translate(3cqw, 2cqw) scale(1.08); }
+  }
+  @keyframes floatB {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50%      { transform: translate(-2.5cqw, -2cqw) scale(1.1); }
+  }
+
+  .scan {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 0%, rgba(134, 239, 172, 0.06) 48%, transparent 52%);
+    background-size: 100% 220%;
+    animation: scanMove 9s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes scanMove {
+    from { background-position: 0 -100%; }
+    to   { background-position: 0 120%; }
+  }
+
+  /* ---------- poster content ---------- */
+  .poster {
+    position: relative;
+    z-index: 2;
+    height: 100%;
+    padding: 2.6cqw 3.4cqw 2.2cqw;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5cqw;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    animation: rise 0.8s ease both;
+  }
+  .brand { display: flex; align-items: center; gap: 0.9cqw; }
+  .logo {
+    width: 3.4cqw; height: 3.4cqw;
+    border-radius: 1cqw;
+    display: grid; place-items: center;
+    background: linear-gradient(140deg, #4ade80, #059669);
+    box-shadow: 0 0 2.2cqw rgba(34, 197, 94, 0.55);
+  }
+  .logo svg { width: 55%; height: 55%; color: #03130b; }
+  .brand-name {
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 700;
+    font-size: 1.75cqw;
+    letter-spacing: 0.06em;
+  }
+  .brand-sub {
+    font-size: 0.72cqw;
+    color: var(--muted);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+  }
+  .badges { display: flex; gap: 0.7cqw; align-items: center; }
+  .badge {
+    font-size: 0.8cqw;
+    font-weight: 600;
+    padding: 0.5cqw 0.9cqw;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(10, 34, 23, 0.65);
+    color: var(--mint);
+    display: flex; align-items: center; gap: 0.45cqw;
+  }
+  .badge svg { width: 0.95cqw; height: 0.95cqw; }
+  .dot {
+    width: 0.55cqw; height: 0.55cqw; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0.7cqw var(--green);
+    animation: pulseDot 1.8s ease-in-out infinite;
+  }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.45; transform: scale(0.72); }
+  }
+
+  /* hero */
+  .hero {
+    flex: 1.35;
+    display: grid;
+    grid-template-columns: 0.9fr 1.1fr;
+    gap: 2.4cqw;
+    align-items: center;
+    min-height: 0;
+  }
+
+  .visual {
+    position: relative;
+    border-radius: 1.8cqw;
+    padding: 0.55cqw;
+    background: linear-gradient(140deg, rgba(74, 222, 128, 0.55), rgba(16, 185, 129, 0.12) 55%, rgba(74, 222, 128, 0.35));
+    animation: rise 0.9s 0.05s ease both, floatCard 7s ease-in-out infinite;
+    box-shadow: 0 1.8cqw 4.5cqw rgba(0, 0, 0, 0.55), 0 0 3.5cqw rgba(34, 197, 94, 0.22);
+  }
+  .visual img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 1.35cqw;
+    filter: saturate(1.05) brightness(1.02);
+  }
+  .visual::after {
+    content: "";
+    position: absolute;
+    inset: 0.55cqw;
+    border-radius: 1.35cqw;
+    background: linear-gradient(115deg, transparent 35%, rgba(134, 239, 172, 0.16) 48%, transparent 60%);
+    background-size: 220% 100%;
+    animation: sheen 5s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes sheen {
+    from { background-position: 180% 0; }
+    to   { background-position: -80% 0; }
+  }
+  @keyframes floatCard {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-0.45cqw); }
+  }
+
+  .chip-float {
+    position: absolute;
+    display: flex; align-items: center; gap: 0.45cqw;
+    font-size: 0.76cqw;
+    font-weight: 600;
+    padding: 0.5cqw 0.8cqw;
+    border-radius: 999px;
+    background: rgba(4, 20, 12, 0.88);
+    border: 1px solid rgba(134, 239, 172, 0.35);
+    box-shadow: 0 0.6cqw 1.8cqw rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(8px);
+    white-space: nowrap;
+  }
+  .chip-float svg { width: 1cqw; height: 1cqw; color: var(--mint); }
+  .chip-float.c1 { top: -1.1cqw; right: 1.4cqw; animation: bob 4.5s ease-in-out infinite; }
+  .chip-float.c2 { bottom: -1.1cqw; left: 1.4cqw; animation: bob 5.5s 0.8s ease-in-out infinite; }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-0.5cqw); }
+  }
+
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1.05cqw;
+    animation: rise 0.9s 0.12s ease both;
+  }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 0.55cqw;
+    width: fit-content;
+    font-size: 0.78cqw;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--mint);
+    padding: 0.45cqw 0.85cqw;
+    border-left: 0.22cqw solid var(--green);
+    background: linear-gradient(90deg, rgba(34, 197, 94, 0.16), transparent);
+    border-radius: 0.2cqw;
+  }
+  h1 {
+    font-family: "Space Grotesk", sans-serif;
+    font-weight: 700;
+    font-size: 4.15cqw;
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+  }
+  h1 .accent {
+    background: linear-gradient(95deg, #86efac, #22c55e 55%, #10b981);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .lead {
+    font-size: 1.02cqw;
+    line-height: 1.55;
+    color: var(--muted);
+    max-width: 44cqw;
+  }
+
+  .features {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75cqw;
+    margin-top: 0.25cqw;
+  }
+  .feat {
+    display: flex;
+    gap: 0.7cqw;
+    align-items: flex-start;
+    padding: 0.75cqw 0.85cqw;
+    border: 1px solid var(--line);
+    border-radius: 0.9cqw;
+    background: linear-gradient(160deg, rgba(10, 34, 23, 0.78), rgba(5, 20, 13, 0.6));
+    transition: border-color 0.25s ease, transform 0.25s ease;
+  }
+  .feat:hover { border-color: rgba(134, 239, 172, 0.55); transform: translateY(-0.2cqw); }
+  .feat-icon {
+    flex: 0 0 auto;
+    width: 2.1cqw; height: 2.1cqw;
+    border-radius: 0.6cqw;
+    display: grid; place-items: center;
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.3);
+    color: var(--mint);
+  }
+  .feat-icon svg { width: 1.15cqw; height: 1.15cqw; }
+  .feat h3 {
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 0.9cqw;
+    font-weight: 600;
+    margin-bottom: 0.16cqw;
+  }
+  .feat p { font-size: 0.72cqw; line-height: 1.42; color: var(--muted); }
+
+  /* bottom panels */
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr 1.12fr 1.05fr;
+    gap: 1.1cqw;
+    animation: rise 0.9s 0.22s ease both;
+  }
+  .panel {
+    border: 1px solid var(--line);
+    border-radius: 1.15cqw;
+    background: var(--panel);
+    padding: 1.05cqw 1.15cqw;
+    backdrop-filter: blur(10px);
+    position: relative;
+    overflow: hidden;
+  }
+  .panel::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 1.1cqw; right: 1.1cqw;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(134, 239, 172, 0.6), transparent);
+  }
+  .panel-title {
+    display: flex; align-items: center; gap: 0.5cqw;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 0.86cqw;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--mint);
+    margin-bottom: 0.75cqw;
+  }
+  .panel-title svg { width: 1.05cqw; height: 1.05cqw; }
+
+  /* flow (how it works) */
+  .flow { display: flex; flex-direction: column; gap: 0.42cqw; }
+  .flow-step {
+    display: flex; align-items: center; gap: 0.6cqw;
+    font-size: 0.76cqw;
+    color: #d3efe0;
+  }
+  .flow-num {
+    width: 1.35cqw; height: 1.35cqw;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: 0.62cqw;
+    font-weight: 700;
+    color: #04130c;
+    background: linear-gradient(140deg, #86efac, #22c55e);
+  }
+  .flow-step b { color: #fff; font-weight: 600; }
+  .flow-line {
+    width: 1px; height: 0.4cqw;
+    margin-left: 0.67cqw;
+    background: linear-gradient(180deg, rgba(134, 239, 172, 0.55), transparent);
+  }
+
+  /* install */
+  .install { display: flex; flex-direction: column; gap: 0.45cqw; }
+  .step {
+    display: flex; gap: 0.6cqw; align-items: flex-start;
+    font-size: 0.74cqw;
+    line-height: 1.35;
+    color: #d3efe0;
+  }
+  .step-num {
+    flex: 0 0 auto;
+    width: 1.35cqw; height: 1.35cqw;
+    border-radius: 0.4cqw;
+    display: grid; place-items: center;
+    font-size: 0.62cqw;
+    font-weight: 700;
+    color: var(--mint);
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+  }
+  .step code {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 0.66cqw;
+    color: #a7f3d0;
+    background: rgba(34, 197, 94, 0.12);
+    padding: 0.08cqw 0.3cqw;
+    border-radius: 0.25cqw;
+  }
+
+  /* capabilities */
+  .caps { display: flex; flex-wrap: wrap; gap: 0.42cqw; }
+  .cap {
+    display: inline-flex; align-items: center; gap: 0.35cqw;
+    font-size: 0.68cqw;
+    font-weight: 500;
+    padding: 0.34cqw 0.6cqw;
+    border-radius: 999px;
+    color: #d3efe0;
+    background: rgba(34, 197, 94, 0.1);
+    border: 1px solid rgba(74, 222, 128, 0.22);
+    transition: background 0.25s ease, border-color 0.25s ease;
+  }
+  .cap:hover { background: rgba(34, 197, 94, 0.22); border-color: rgba(134, 239, 172, 0.5); }
+  .cap svg { width: 0.8cqw; height: 0.8cqw; color: var(--mint); }
+
+  /* footer */
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.72cqw;
+    color: var(--muted);
+    animation: rise 0.9s 0.3s ease both;
+  }
+  .foot-left { display: flex; align-items: center; gap: 0.9cqw; }
+  .wave { display: flex; align-items: center; gap: 0.16cqw; height: 1.4cqw; }
+  .wave span {
+    display: block;
+    width: 0.16cqw;
+    border-radius: 99px;
+    background: linear-gradient(180deg, #86efac, #22c55e);
+    animation: wave 1.3s ease-in-out infinite;
+  }
+  .wave span:nth-child(1) { height: 30%; animation-delay: 0s; }
+  .wave span:nth-child(2) { height: 65%; animation-delay: 0.1s; }
+  .wave span:nth-child(3) { height: 100%; animation-delay: 0.2s; }
+  .wave span:nth-child(4) { height: 55%; animation-delay: 0.3s; }
+  .wave span:nth-child(5) { height: 80%; animation-delay: 0.4s; }
+  .wave span:nth-child(6) { height: 40%; animation-delay: 0.5s; }
+  .wave span:nth-child(7) { height: 70%; animation-delay: 0.6s; }
+  .wave span:nth-child(8) { height: 25%; animation-delay: 0.7s; }
+  @keyframes wave {
+    0%, 100% { transform: scaleY(0.45); }
+    50%      { transform: scaleY(1); }
+  }
+  .foot a { color: var(--mint); text-decoration: none; font-weight: 600; }
+  .foot .sep { opacity: 0.4; }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(1.1cqw); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+
+  /* small screens: keep 16:9 poster readable by allowing it to fill width */
+  @media (max-aspect-ratio: 1/1) {
+    html, body { place-items: start center; }
+  }
+</style>
+</head>
+<body>
+<main class="stage" aria-label="Nova Voice Assistant poster">
+  <div class="grid" aria-hidden="true"></div>
+  <div class="aurora a1" aria-hidden="true"></div>
+  <div class="aurora a2" aria-hidden="true"></div>
+  <div class="scan" aria-hidden="true"></div>
+
+  <div class="poster">
+    <!-- top bar -->
+    <header class="top">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2l2.2 6.2L20 10l-5.8 1.8L12 18l-2.2-6.2L4 10l5.8-1.8L12 2z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">NOVA</div>
+          <div class="brand-sub">Voice Assistant</div>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge"><span class="dot"></span> LiveKit Realtime</span>
+        <span class="badge">Windows 10 / 11 x64</span>
+        <span class="badge">Built by Sachin</span>
+      </div>
+    </header>
+
+    <!-- hero -->
+    <section class="hero">
+      <div class="visual">
+        <img src="nova_banner_16x9.png" alt="Nova Voice Assistant banner" />
+        <span class="chip-float c1">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.2 6.2L20 10l-5.8 1.8L12 18l-2.2-6.2L4 10l5.8-1.8L12 2z"/></svg>
+          242 Tools
+        </span>
+        <span class="chip-float c2">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/></svg>
+          Gemini 2.5 Native Audio
+        </span>
+      </div>
+
+      <div class="copy">
+        <span class="eyebrow">Real-Time Voice · Vision · Automation</span>
+        <h1>Speak once.<br /><span class="accent">Your PC listens.</span></h1>
+        <p class="lead">
+          Nova is a Windows voice assistant that hears you, sees your screen, and controls your desktop.
+          It runs on LiveKit WebRTC and Google Gemini 2.5 Flash Realtime, with a local fallback when offline.
+        </p>
+
+        <div class="features">
+          <article class="feat">
+            <div class="feat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/><path d="M8 23h8"/></svg>
+            </div>
+            <div>
+              <h3>Voice &amp; Chat</h3>
+              <p>Two-way streaming voice in English, Hindi, and Hinglish. Interrupt anytime.</p>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="feat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+            </div>
+            <div>
+              <h3>Screen &amp; Camera Vision</h3>
+              <p>Reads your screen and webcam. Pilot Mode plans and runs desktop actions.</p>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="feat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </div>
+            <div>
+              <h3>242 Desktop Tools</h3>
+              <p>Open apps, control windows, write code, build docs, send WhatsApp, play music.</p>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="feat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+            </div>
+            <div>
+              <h3>Private by Design</h3>
+              <p>Keys stay encrypted with Windows DPAPI. A redacted diagnostics export strips secrets.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- bottom panels -->
+    <section class="panels">
+      <div class="panel">
+        <div class="panel-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+          How It Works
+        </div>
+        <div class="flow">
+          <div class="flow-step"><span class="flow-num">1</span><span><b>You speak</b> into the microphone</span></div>
+          <div class="flow-line"></div>
+          <div class="flow-step"><span class="flow-num">2</span><span><b>LiveKit</b> streams audio to Gemini 2.5</span></div>
+          <div class="flow-line"></div>
+          <div class="flow-step"><span class="flow-num">3</span><span><b>Nova</b> picks a tool and runs it</span></div>
+          <div class="flow-line"></div>
+          <div class="flow-step"><span class="flow-num">4</span><span><b>UI + terminal</b> show the action live</span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+          Installation
+        </div>
+        <div class="install">
+          <div class="step"><span class="step-num">1</span><span>Install <code>NovaVoiceAssistant-Setup.exe</code> (v2.1)</span></div>
+          <div class="step"><span class="step-num">2</span><span>Run the 6-step setup wizard</span></div>
+          <div class="step"><span class="step-num">3</span><span>Add your <code>GOOGLE_API_KEY</code> and LiveKit keys</span></div>
+          <div class="step"><span class="step-num">4</span><span>Record your voiceprint, then start speaking</span></div>
+          <div class="step"><span class="step-num">5</span><span>From source: <code>pip install -r requirements.txt</code>, then <code>npm run build</code></span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.2 6.2L20 10l-5.8 1.8L12 18l-2.2-6.2L4 10l5.8-1.8L12 2z"/></svg>
+          What It Can Do
+        </div>
+        <div class="caps">
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>Open apps &amp; sites</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/></svg>Read your screen</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6l-6 6 6 6"/><path d="M16 6l6 6-6 6"/></svg>Write &amp; fix code</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10"/><path d="M7 9h10"/><path d="M7 13h6"/></svg>Make docs &amp; PDFs</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-4-1L3 20l1-5.5a8.5 8.5 0 1 1 17-3z"/></svg>WhatsApp &amp; Gmail</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Reminders &amp; tasks</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 18V6l10-2v12"/></svg>Music &amp; YouTube</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Web search &amp; news</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg>Weather &amp; system</span>
+          <span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6 4 4 6-8"/></svg>Spotify control</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- footer -->
+    <footer class="foot">
+      <div class="foot-left">
+        <div class="wave" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <span>LiveKit Agents · Gemini 2.5 Flash Native Audio · SolidJS + Three.js UI · Python</span>
+      </div>
+      <div>
+        <a href="https://github.com/Sachinxcode-01/Nova-Voice-Assistant">github.com/Sachinxcode-01/Nova-Voice-Assistant</a>
+        <span class="sep"> · </span>
+        MIT License
+      </div>
+    </footer>
+  </div>
+</main>
+</body>
+</html>
