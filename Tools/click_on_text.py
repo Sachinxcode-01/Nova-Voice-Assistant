@@ -40,10 +40,13 @@ try:
     from PIL import Image, ImageEnhance, ImageGrab, ImageOps
     import cv2
     import numpy as np
+
     OCR_AVAILABLE = True
 
     # Auto-set Tesseract path for default Windows install
-    import os, sys
+    import os
+    import sys
+
     _DEFAULT_TESS = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
     if sys.platform == "win32" and os.path.exists(_DEFAULT_TESS):
         pytesseract.pytesseract.tesseract_cmd = _DEFAULT_TESS
@@ -55,18 +58,23 @@ except ImportError as _e:
 try:
     from livekit.agents import function_tool
 except ImportError:
+
     def function_tool():
-        def _d(fn): return fn
+        def _d(fn):
+            return fn
+
         return _d
+
 
 try:
     import mss
+
     _MSS_OK = True
 except ImportError:
     _MSS_OK = False
 
 try:
-    from safety_gate import get_mode, is_aborted, safety_gate
+    from safety_gate import emit_pointer_cue, get_mode, is_aborted, safety_gate
 except Exception:
     import contextlib
 
@@ -76,16 +84,23 @@ except Exception:
 
     safety_gate = _NullSafety()
 
+    def emit_pointer_cue(*_args, **_kwargs):
+        return None
+
     def get_mode():
         return "background"
 
     def is_aborted():
         return False
 
+
 try:
     from win32_input import ensure_dpi_aware, win32_input
 except Exception:
-    ensure_dpi_aware = lambda: False
+
+    def ensure_dpi_aware() -> bool:
+        return False
+
     win32_input = None
 
 
@@ -94,20 +109,55 @@ except Exception:
 _TRANS_CACHE: Dict[str, str] = {}
 
 _HINDI: Dict[str, str] = {
-    "नमस्ते": "hello", "हैलो": "hello", "कैसे": "how", "हो": "are",
-    "आप": "you", "तुम": "you", "मैं": "I", "मेरा": "my", "नाम": "name",
-    "लिखो": "write", "टाइप": "type", "दिखाओ": "show", "खोलो": "open",
-    "क्लिक": "click", "बटन": "button", "मेनू": "menu", "फाइल": "file",
-    "सेटिंग": "setting", "विकल्प": "option", "सहेजें": "save", "बंद": "close",
-    "प्रारंभ": "start", "समाप्त": "end", "रद्द": "cancel", "ठीक": "ok",
-    "हाँ": "yes", "नहीं": "no", "धन्यवाद": "thanks",
-    "सबमिट": "submit", "अगला": "next", "पिछला": "previous",
-    "रोकें": "stop", "प्ले": "play", "वापस": "back",
-    "ताजा": "refresh", "अपडेट": "update", "इंस्टॉल": "install",
-    "डाउनलोड": "download", "अपलोड": "upload", "संपादित": "edit",
-    "हटाएं": "delete", "प्रतिलिपि": "copy", "चिपकाएं": "paste",
-    "काटें": "cut", "चुनें": "select", "सभी": "all", "नया": "new",
-    "मदद": "help", "सहायता": "help",
+    "नमस्ते": "hello",
+    "हैलो": "hello",
+    "कैसे": "how",
+    "हो": "are",
+    "आप": "you",
+    "तुम": "you",
+    "मैं": "I",
+    "मेरा": "my",
+    "नाम": "name",
+    "लिखो": "write",
+    "टाइप": "type",
+    "दिखाओ": "show",
+    "खोलो": "open",
+    "क्लिक": "click",
+    "बटन": "button",
+    "मेनू": "menu",
+    "फाइल": "file",
+    "सेटिंग": "setting",
+    "विकल्प": "option",
+    "सहेजें": "save",
+    "बंद": "close",
+    "प्रारंभ": "start",
+    "समाप्त": "end",
+    "रद्द": "cancel",
+    "ठीक": "ok",
+    "हाँ": "yes",
+    "नहीं": "no",
+    "धन्यवाद": "thanks",
+    "सबमिट": "submit",
+    "अगला": "next",
+    "पिछला": "previous",
+    "रोकें": "stop",
+    "प्ले": "play",
+    "वापस": "back",
+    "ताजा": "refresh",
+    "अपडेट": "update",
+    "इंस्टॉल": "install",
+    "डाउनलोड": "download",
+    "अपलोड": "upload",
+    "संपादित": "edit",
+    "हटाएं": "delete",
+    "प्रतिलिपि": "copy",
+    "चिपकाएं": "paste",
+    "काटें": "cut",
+    "चुनें": "select",
+    "सभी": "all",
+    "नया": "new",
+    "मदद": "help",
+    "सहायता": "help",
 }
 
 
@@ -138,6 +188,7 @@ async def translate_to_english(text: str) -> str:
         return quick
     try:
         import aiohttp
+
         url = "https://translate.googleapis.com/translate_a/single"
         params = {"client": "gtx", "sl": "auto", "tl": "en", "dt": "t", "q": text[:400]}
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=4)) as s:
@@ -157,6 +208,7 @@ async def translate_to_english(text: str) -> str:
 
 # ── screenshot ────────────────────────────────────────────────────────────────
 
+
 def _grab(region: Optional[Tuple[int, int, int, int]] = None) -> "Image.Image":
     """
     DPI-correct screenshot.
@@ -169,7 +221,7 @@ def _grab(region: Optional[Tuple[int, int, int, int]] = None) -> "Image.Image":
                 x, y, w, h = region
                 mon = {"left": x, "top": y, "width": w, "height": h}
             else:
-                mon = sct.monitors[1]   # primary monitor
+                mon = sct.monitors[1]  # primary monitor
             raw = sct.grab(mon)
             return Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
     # PIL fallback
@@ -181,7 +233,7 @@ def _grab(region: Optional[Tuple[int, int, int, int]] = None) -> "Image.Image":
 
 # ── preprocessing ─────────────────────────────────────────────────────────────
 
-SCALE = 2.5   # upscale factor — critical for small UI fonts (12-14px)
+SCALE = 2.5  # upscale factor — critical for small UI fonts (12-14px)
 
 
 def _to_uint8_gray(img: "Image.Image") -> "np.ndarray":
@@ -245,10 +297,11 @@ def _preprocess(img: "Image.Image") -> "List[Tuple[Image.Image, str, int]]":
 
 # ── OCR core ──────────────────────────────────────────────────────────────────
 
+
 @dataclass
 class TextItem:
     text: str
-    x: int          # coords in ORIGINAL (pre-scale) image space
+    x: int  # coords in ORIGINAL (pre-scale) image space
     y: int
     w: int
     h: int
@@ -263,7 +316,7 @@ class _CacheEntry:
 
 
 _CACHE: Dict[str, _CacheEntry] = {}
-CACHE_TTL = 15.0   # seconds. Short because games/videos change fast.
+CACHE_TTL = 15.0  # seconds. Short because games/videos change fast.
 
 
 def _img_hash(img: "Image.Image") -> str:
@@ -310,15 +363,17 @@ async def _ocr_pass(
         cleaned = _clean(raw)
         if not cleaned:
             continue
-        items.append(TextItem(
-            text=cleaned,
-            x=int(data["left"][i] / SCALE),
-            y=int(data["top"][i] / SCALE),
-            w=int(data["width"][i] / SCALE),
-            h=int(data["height"][i] / SCALE),
-            confidence=conf,
-            method=name,
-        ))
+        items.append(
+            TextItem(
+                text=cleaned,
+                x=int(data["left"][i] / SCALE),
+                y=int(data["top"][i] / SCALE),
+                w=int(data["width"][i] / SCALE),
+                h=int(data["height"][i] / SCALE),
+                confidence=conf,
+                method=name,
+            )
+        )
     return items
 
 
@@ -360,13 +415,18 @@ async def get_screen_text(
                 seen.add(cell)
                 items.append(item)
 
-    logger.info("OCR done %.2fs — %d items from %d passes",
-                time.time() - t0, len(items), len(passes))
+    logger.info(
+        "OCR done %.2fs — %d items from %d passes",
+        time.time() - t0,
+        len(items),
+        len(passes),
+    )
     _CACHE[key] = _CacheEntry(items=items)
     return items
 
 
 # ── matching ──────────────────────────────────────────────────────────────────
+
 
 def _levenshtein(a: str, b: str) -> int:
     if len(a) > len(b):
@@ -435,26 +495,39 @@ async def find_text(
             best_score = score
             best = item
         if score >= 0.98:
-            break   # perfect match, stop early
+            break  # perfect match, stop early
 
     if best_score < threshold:
-        logger.info("Best match for '%s' was '%s' (%.2f) — below threshold %.2f",
-                    query, best.text if best else "none", best_score, threshold)
+        logger.info(
+            "Best match for '%s' was '%s' (%.2f) — below threshold %.2f",
+            query,
+            best.text if best else "none",
+            best_score,
+            threshold,
+        )
         return None, best_score, all_items
     return best, best_score, all_items
 
 
 # ── click helper ──────────────────────────────────────────────────────────────
 
+
 async def _do_click(
-    x: int, y: int,
-    item: "TextItem", score: float, t0: float,
-    double_click: bool, right_click: bool, scroll: int,
+    x: int,
+    y: int,
+    item: "TextItem",
+    score: float,
+    t0: float,
+    double_click: bool,
+    right_click: bool,
+    scroll: int,
 ) -> str:
     mode = get_mode()
     if mode == "dry-run":
+        emit_pointer_cue(x, y, kind="dry-run", label=item.text[:18])
         return f"Dry-run: would click '{item.text}' at ({x},{y}) [score:{score:.2f}]."
     if mode == "guide":
+        emit_pointer_cue(x, y, kind="guide", label=item.text[:18])
         return f"Guide mode: '{item.text}' is at ({x},{y}) [score:{score:.2f}]."
     if is_aborted():
         return "FAIL: Stopped (abort active)."
@@ -462,14 +535,34 @@ async def _do_click(
     ensure_dpi_aware()
     btn = "right" if right_click else "left"
     count = 2 if double_click else 1
-    verb = "right-clicked" if right_click else ("double-clicked" if double_click else "clicked")
+    verb = (
+        "right-clicked"
+        if right_click
+        else ("double-clicked" if double_click else "clicked")
+    )
+    cue_kind = "right" if right_click else ("double" if double_click else "click")
 
     try:
+        from Tools.desktop_control import _format_verify, capture_diff_thumb
+    except Exception:
+        capture_diff_thumb = None
+
+        def _format_verify(*_a, **_kw) -> str:
+            return ""
+
+    try:
+        emit_pointer_cue(x, y, kind=cue_kind, label="")
+        before = (
+            await asyncio.to_thread(capture_diff_thumb, x, y)
+            if capture_diff_thumb
+            else None
+        )
         with safety_gate.internal_action():
             if win32_input is not None:
                 await asyncio.to_thread(
                     win32_input.click,
-                    x, y,
+                    x,
+                    y,
                     button=btn,
                     count=count,
                     smooth=True,
@@ -492,15 +585,25 @@ async def _do_click(
             if scroll:
                 await asyncio.sleep(0.06)
                 if win32_input is not None:
-                    await asyncio.to_thread(win32_input.scroll, dy=int(scroll), x=x, y=y)
+                    await asyncio.to_thread(
+                        win32_input.scroll, dy=int(scroll), x=x, y=y
+                    )
                 else:
                     pyautogui.scroll(int(scroll) * 120)
-                scroll_note = f", scrolled {'up' if scroll > 0 else 'down'} {abs(scroll)}"
+                scroll_note = (
+                    f", scrolled {'up' if scroll > 0 else 'down'} {abs(scroll)}"
+                )
+
+        verify_note = ""
+        if capture_diff_thumb:
+            await asyncio.sleep(0.12)
+            after = await asyncio.to_thread(capture_diff_thumb, x, y)
+            verify_note = _format_verify(before, after)
 
         elapsed = time.time() - t0
         return (
             f"OK: {verb} '{item.text}' at ({x},{y}) "
-            f"[score:{score:.2f} conf:{item.confidence:.0f}% {elapsed:.1f}s{scroll_note}]"
+            f"[score:{score:.2f} conf:{item.confidence:.0f}% {elapsed:.1f}s{scroll_note}]{verify_note}"
         )
     except pyautogui.FailSafeException:
         return "FAIL: Fail-safe triggered (mouse at corner). Move mouse and retry."
@@ -509,6 +612,7 @@ async def _do_click(
 
 
 # ── region helper ─────────────────────────────────────────────────────────────
+
 
 def _parse_region(rx, ry, rw, rh) -> Optional[Tuple[int, int, int, int]]:
     """None or 0-sized region → None (full screen)."""
@@ -520,6 +624,7 @@ def _parse_region(rx, ry, rw, rh) -> Optional[Tuple[int, int, int, int]]:
 
 
 # ── public tools ──────────────────────────────────────────────────────────────
+
 
 @function_tool()
 async def click_on_screen_text(
@@ -600,7 +705,9 @@ async def click_on_screen_text(
                 f"  '{i.text}' (conf:{i.confidence:.0f}% pos:{i.x},{i.y} via:{i.method})"
                 for i in top
             )
-            msg += f"\nOCR found these items — check if your target text is here:\n{hints}"
+            msg += (
+                f"\nOCR found these items — check if your target text is here:\n{hints}"
+            )
             msg += "\nTip: if target IS listed above, try exact_match=false and lower min_confidence."
             msg += "\nTip: if target is NOT listed, try force_refresh=true (for games/video)."
         else:
@@ -621,8 +728,14 @@ async def click_on_screen_text(
     click_y = oy + match.y + match.h // 2 + random.randint(-1, 1)
 
     return await _do_click(
-        click_x, click_y, match, score, t0,
-        double_click, right_click, scroll_amount,
+        click_x,
+        click_y,
+        match,
+        score,
+        t0,
+        double_click,
+        right_click,
+        scroll_amount,
     )
 
 
@@ -683,10 +796,10 @@ async def verify_ocr_setup() -> str:
 
     # Library checks
     for mod, label, install in [
-        ("pytesseract", "pytesseract",          "pytesseract"),
-        ("PIL",         "Pillow",               "pillow"),
-        ("cv2",         "OpenCV",               "opencv-python"),
-        ("mss",         "mss (DPI-correct grab)","mss"),
+        ("pytesseract", "pytesseract", "pytesseract"),
+        ("PIL", "Pillow", "pillow"),
+        ("cv2", "OpenCV", "opencv-python"),
+        ("mss", "mss (DPI-correct grab)", "mss"),
     ]:
         try:
             __import__(mod)
@@ -716,7 +829,9 @@ async def verify_ocr_setup() -> str:
         if not hin_ok:
             lines.append("          Download hin.traineddata from:")
             lines.append("          https://github.com/tesseract-ocr/tessdata")
-            lines.append("          → C:\\Program Files\\Tesseract-OCR\\tessdata\\hin.traineddata")
+            lines.append(
+                "          → C:\\Program Files\\Tesseract-OCR\\tessdata\\hin.traineddata"
+            )
     except Exception as exc:
         lines.append(f"  WARN    Could not check languages: {exc}")
 
@@ -725,8 +840,12 @@ async def verify_ocr_setup() -> str:
     # Screenshot
     try:
         img = _grab()
-        backend = "mss (DPI-correct)" if _MSS_OK else "PIL ImageGrab (may be scaled on HiDPI)"
-        lines.append(f"  OK      Screenshot {img.size[0]}x{img.size[1]}px via {backend}")
+        backend = (
+            "mss (DPI-correct)" if _MSS_OK else "PIL ImageGrab (may be scaled on HiDPI)"
+        )
+        lines.append(
+            f"  OK      Screenshot {img.size[0]}x{img.size[1]}px via {backend}"
+        )
         lines.append(f"          Image mode: {img.mode}")
     except Exception as exc:
         lines.append(f"  FAIL    Screenshot: {exc}")
@@ -736,6 +855,7 @@ async def verify_ocr_setup() -> str:
     # OCR smoke test — white text on dark background too
     try:
         from PIL import ImageDraw
+
         # Light background test
         light = Image.new("RGB", (400, 60), (255, 255, 255))
         ImageDraw.Draw(light).text((10, 15), "Hello World 123", fill=(0, 0, 0))
@@ -753,13 +873,21 @@ async def verify_ocr_setup() -> str:
         ).strip()
         dark_ok = "Hello" in r_dark or "World" in r_dark
 
-        lines.append(f"  {'OK' if light_ok else 'FAIL'}    OCR smoke test (light theme): '{r_light}'")
-        lines.append(f"  {'OK' if dark_ok  else 'FAIL'}    OCR smoke test (dark theme):  '{r_dark}'")
+        lines.append(
+            f"  {'OK' if light_ok else 'FAIL'}    OCR smoke test (light theme): '{r_light}'"
+        )
+        lines.append(
+            f"  {'OK' if dark_ok else 'FAIL'}    OCR smoke test (dark theme):  '{r_dark}'"
+        )
         if not dark_ok:
-            lines.append("          Dark theme OCR failed — inversion pass may need tuning.")
+            lines.append(
+                "          Dark theme OCR failed — inversion pass may need tuning."
+            )
     except Exception as exc:
         lines.append(f"  FAIL    OCR smoke test: {exc}")
 
     lines.append("")
-    lines.append("All OK? Then try: find_all_text_on_screen() to see what OCR reads from your screen.")
+    lines.append(
+        "All OK? Then try: find_all_text_on_screen() to see what OCR reads from your screen."
+    )
     return "\n".join(lines)

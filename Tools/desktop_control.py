@@ -9,13 +9,16 @@ from enum import Enum
 from livekit.agents import function_tool
 
 try:  # root-level safety gate (works when imported as Tools.desktop_control too)
-    from safety_gate import get_mode, is_aborted, safety_gate
+    from safety_gate import emit_pointer_cue, get_mode, is_aborted, safety_gate
 except Exception:  # pragma: no cover - standalone fallback
     def get_mode() -> str:
         return "background"
 
     def is_aborted() -> bool:
         return False
+
+    def emit_pointer_cue(*_args, **_kwargs) -> None:
+        return None
 
     class _NullSafety:
         is_aborted = False
@@ -540,8 +543,54 @@ def _is_stale_element(item: Dict[str, Any]) -> bool:
     return False
 
 
-def _get_element(index: int) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Look up #index; re-scan if empty, missing, or stale (freefall-style)."""
+def capture_diff_thumb(
+    x: Optional[int] = None,
+    y: Optional[int] = None,
+    radius: int = 200,
+) -> Optional[bytes]:
+    """Capture a tiny 64x36 grayscale thumbnail around (x, y) for before/after diff."""
+    try:
+        import mss
+        from PIL import Image
+
+        with mss.mss() as sct:
+            if x is not None and y is not None:
+                v = sct.monitors[0]
+                left = max(int(v["left"]), int(x) - radius)
+                top = max(int(v["top"]), int(y) - radius)
+                right = min(int(v["left"]) + int(v["width"]), int(x) + radius)
+                bottom = min(int(v["top"]) + int(v["height"]), int(y) + radius)
+                if right - left < 8 or bottom - top < 8:
+                    mon = sct.monitors[1]
+                else:
+                    mon = {"left": left, "top": top, "width": right - left, "height": bottom - top}
+            else:
+                mon = sct.monitors[1]
+            shot = sct.grab(mon)
+            img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+            return img.resize((64, 36)).convert("L").tobytes()
+    except Exception:
+        return None
+
+
+def screen_change_score(before: Optional[bytes], after: Optional[bytes]) -> Optional[float]:
+    """Mean absolute grayscale difference (0..255) between two diff thumbnails."""
+    if not before or not after or len(before) != len(after):
+        return None
+    return sum(abs(a - b) for a, b in zip(before, after)) / len(before)
+
+
+def _format_verify(before: Optional[bytes], after: Optional[bytes], threshold: float = 1.2) -> str:
+    score = screen_change_score(before, after)
+    if score is None:
+        return ""
+    if score >= threshold:
+        return f" [verified: screen changed, delta={score:.1f}]"
+    return f" [warning: no visible change, delta={score:.1f}]"
+
+
+def _get_element(index: int, *, retry_on_stale: bool = True) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Look up #index; re-scan if empty/missing, and safely re-match once if stale."""
     if not _last_uia_elements:
         scan_active_window_elements()
     item = _last_uia_elements.get(int(index))
@@ -551,6 +600,17 @@ def _get_element(index: int) -> Tuple[Optional[Dict[str, Any]], str]:
     if not item:
         return None, f"Element #{index} not found. Scanned window: {_last_uia_title or 'unknown'}"
     if _is_stale_element(item):
+        if retry_on_stale:
+            old_sig = (item.get("type"), item.get("name"))
+            fresh, _ = scan_active_window_elements()
+            matches = [
+                el for el in fresh.values()
+                if (el.get("type"), el.get("name")) == old_sig
+                and el.get("enabled", True)
+                and not _uia_is_password(el.get("control"))
+            ]
+            if len(matches) == 1:
+                return matches[0], ""
         return None, f"Stale target: element #{index} changed since scan. Call inspect_active_window() first."
     if _uia_is_password(item.get("control")):
         return None, f"Element #{index} is a password field and cannot be used."
@@ -591,27 +651,41 @@ async def press_element(index: int) -> str:
     if not item:
         return err
     ctrl = item["control"]
+    cx, cy = item.get("cx"), item.get("cy")
     label = f"#{index} {item['type'].lower()} \"{item['name'][:60]}\""
     if mode == "dry-run":
-        return f"🧪 Dry-run: would press {label}."
+        if cx is not None and cy is not None:
+            emit_pointer_cue(cx, cy, kind="dry-run", label=item["name"][:18])
+        return f"Dry-run: would press {label}."
     if mode == "guide":
-        return f"🧭 Guide mode: would point to {label}, never clicks."
+        if cx is not None and cy is not None:
+            emit_pointer_cue(cx, cy, kind="guide", label=item["name"][:18])
+        return f"Guide mode: would point to {label}, never clicks."
     try:
+        if cx is not None and cy is not None:
+            emit_pointer_cue(cx, cy, kind="click", label="")
+        before = await asyncio.to_thread(capture_diff_thumb, cx, cy)
         if mode == "drive":
             await asyncio.to_thread(_click_control_visually, ctrl)
-            return f"✅ Pressed {label} (drive click)."
+            await asyncio.sleep(0.12)
+            after = await asyncio.to_thread(capture_diff_thumb, cx, cy)
+            return f"Pressed {label} (drive click).{_format_verify(before, after)}"
         ctype = item.get("type", "")
         try:
             if ctype == "TabItem":
                 ctrl.select()
             else:
                 ctrl.invoke()
-            return f"✅ Pressed {label} (background accessibility)."
+            await asyncio.sleep(0.12)
+            after = await asyncio.to_thread(capture_diff_thumb, cx, cy)
+            return f"Pressed {label} (background accessibility).{_format_verify(before, after)}"
         except Exception:
             await asyncio.to_thread(_click_control_visually, ctrl)
-            return f"✅ Pressed {label} (visual fallback)."
+            await asyncio.sleep(0.12)
+            after = await asyncio.to_thread(capture_diff_thumb, cx, cy)
+            return f"Pressed {label} (visual fallback).{_format_verify(before, after)}"
     except Exception as exc:
-        return f"❌ Could not press {label}: {exc}"
+        return f"Could not press {label}: {exc}"
 
 
 @function_tool()
@@ -635,11 +709,16 @@ async def type_element(index: int, text: str) -> str:
     if not item:
         return err
     ctrl = item["control"]
+    cx, cy = item.get("cx"), item.get("cy")
     label = f"#{index} {item['type'].lower()} \"{item['name'][:60]}\""
     if mode == "dry-run":
-        return f"🧪 Dry-run: would type into {label}."
+        if cx is not None and cy is not None:
+            emit_pointer_cue(cx, cy, kind="dry-run", label=item["name"][:18])
+        return f"Dry-run: would type into {label}."
     if mode == "guide":
-        return f"🧭 Guide mode: would not type into {label}."
+        if cx is not None and cy is not None:
+            emit_pointer_cue(cx, cy, kind="guide", label=item["name"][:18])
+        return f"Guide mode: would not type into {label}."
 
     def _do_background() -> None:
         ctrl.set_focus()
@@ -656,17 +735,26 @@ async def type_element(index: int, text: str) -> str:
                 pyautogui.write(text, interval=0.01)
 
     try:
+        if cx is not None and cy is not None:
+            emit_pointer_cue(cx, cy, kind="click", label="")
+        before = await asyncio.to_thread(capture_diff_thumb, cx, cy)
         if mode == "drive":
             await asyncio.to_thread(_do_drive)
-            return f"✅ Typed into {label} (drive mode)."
+            await asyncio.sleep(0.1)
+            after = await asyncio.to_thread(capture_diff_thumb, cx, cy)
+            return f"Typed into {label} (drive mode).{_format_verify(before, after, threshold=0.6)}"
         try:
             await asyncio.to_thread(_do_background)
-            return f"✅ Typed into {label} (background accessibility)."
+            await asyncio.sleep(0.1)
+            after = await asyncio.to_thread(capture_diff_thumb, cx, cy)
+            return f"Typed into {label} (background accessibility).{_format_verify(before, after, threshold=0.6)}"
         except Exception:
             await asyncio.to_thread(_do_drive)
-            return f"✅ Typed into {label} (visual fallback)."
+            await asyncio.sleep(0.1)
+            after = await asyncio.to_thread(capture_diff_thumb, cx, cy)
+            return f"Typed into {label} (visual fallback).{_format_verify(before, after, threshold=0.6)}"
     except Exception as exc:
-        return f"❌ Could not type into {label}: {exc}"
+        return f"Could not type into {label}: {exc}"
 
 
 # ============================================================================
@@ -690,20 +778,27 @@ async def click_at(
     mode = get_mode()
     px, py = _resolve_xy(x, y, coordinate_space)
     clicks = 2 if double_click else max(1, min(3, int(count)))
+    cue_kind = "right" if button == "right" else ("double" if clicks == 2 else "click")
     if mode == "dry-run":
+        emit_pointer_cue(px, py, kind="dry-run", label=f"{button} x{clicks}")
         return f"Dry-run: would {button}-click x{clicks} at ({px},{py})."
     if mode == "guide":
+        emit_pointer_cue(px, py, kind="guide", label=f"{button} x{clicks}")
         return f"Guide mode: target is at ({px},{py}), never clicks."
     if is_aborted():
         return "Stopped (abort active)."
 
     try:
+        emit_pointer_cue(px, py, kind=cue_kind, label="")
+        before = await asyncio.to_thread(capture_diff_thumb, px, py)
         if mode == "background" and win32_input is not None:
             posted = await asyncio.to_thread(
                 win32_input.post_click_background, px, py, button=button, count=clicks
             )
             if posted:
-                return f"Background-clicked ({button} x{clicks}) at ({px},{py}) without moving cursor."
+                await asyncio.sleep(0.12)
+                after = await asyncio.to_thread(capture_diff_thumb, px, py)
+                return f"Background-clicked ({button} x{clicks}) at ({px},{py}) without moving cursor.{_format_verify(before, after)}"
         with safety_gate.internal_action():
             if win32_input is not None:
                 await asyncio.to_thread(
@@ -712,7 +807,9 @@ async def click_at(
             else:
                 pyautogui.moveTo(px, py, duration=0.08)
                 pyautogui.click(px, py, button=button, clicks=clicks)
-        return f"Clicked ({button} x{clicks}) at ({px},{py})."
+        await asyncio.sleep(0.12)
+        after = await asyncio.to_thread(capture_diff_thumb, px, py)
+        return f"Clicked ({button} x{clicks}) at ({px},{py}).{_format_verify(before, after)}"
     except Exception as exc:
         return f"Click failed at ({px},{py}): {exc}"
 
@@ -728,10 +825,12 @@ async def move_cursor(
     mode = get_mode()
     px, py = _resolve_xy(x, y, coordinate_space)
     if mode == "dry-run":
+        emit_pointer_cue(px, py, kind="dry-run", label="move")
         return f"Dry-run: would move cursor to ({px},{py})."
     if is_aborted():
         return "Stopped (abort active)."
     try:
+        emit_pointer_cue(px, py, kind="move", label="")
         with safety_gate.internal_action():
             if win32_input is not None:
                 await asyncio.to_thread(
@@ -758,12 +857,16 @@ async def drag_mouse(
     sx, sy = _resolve_xy(x1, y1, coordinate_space)
     ex, ey = _resolve_xy(x2, y2, coordinate_space)
     if mode == "dry-run":
+        emit_pointer_cue(sx, sy, kind="dry-run", label="drag start")
         return f"Dry-run: would drag ({sx},{sy}) -> ({ex},{ey})."
     if mode == "guide":
+        emit_pointer_cue(sx, sy, kind="guide", label="drag start")
         return f"Guide mode: would drag ({sx},{sy}) -> ({ex},{ey}), never acts."
     if is_aborted():
         return "Stopped (abort active)."
     try:
+        emit_pointer_cue(sx, sy, kind="drag", label="")
+        before = await asyncio.to_thread(capture_diff_thumb, (sx + ex) // 2, (sy + ey) // 2, 320)
         with safety_gate.internal_action():
             if win32_input is not None:
                 await asyncio.to_thread(
@@ -772,7 +875,10 @@ async def drag_mouse(
             else:
                 pyautogui.moveTo(sx, sy)
                 pyautogui.dragTo(ex, ey, duration=0.2, button=button)
-        return f"Dragged ({sx},{sy}) -> ({ex},{ey})."
+        emit_pointer_cue(ex, ey, kind="drag", label="drop", duration=0.55)
+        await asyncio.sleep(0.1)
+        after = await asyncio.to_thread(capture_diff_thumb, (sx + ex) // 2, (sy + ey) // 2, 320)
+        return f"Dragged ({sx},{sy}) -> ({ex},{ey}).{_format_verify(before, after)}"
     except Exception as exc:
         return f"Drag failed: {exc}"
 

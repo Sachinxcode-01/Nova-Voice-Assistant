@@ -12,10 +12,13 @@ Pull model:
 """
 
 import asyncio
+import base64
+import json
 import os
 import cv2
 import time
 import threading
+import urllib.request
 from typing import Optional
 from dataclasses import dataclass, field
 
@@ -48,6 +51,8 @@ class OllamaConfig:
     host:        str   = field(default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434"))
     model:       str   = field(default_factory=lambda: os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b"))
     gemini_model: str  = field(default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash"))
+    openrouter_model: str = field(default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash"))
+    openrouter_base_url: str = field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"))
     provider:    str   = field(default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower())
     temperature: float = 0.4
     max_tokens:  int   = 1024
@@ -489,6 +494,54 @@ class OllamaVisionAnalyzer:
         except Exception:
             return []
 
+    def _openrouter_key(self) -> str:
+        return (os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")).strip()
+
+    def _infer_openrouter(self, query: str, image_bytes: bytes) -> str:
+        api_key = self._openrouter_key()
+        if not api_key:
+            raise RuntimeError("OPENROUTER_API_KEY not configured")
+        model_name = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model).strip() or "google/gemini-2.5-flash"
+        base_url = os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip() or "https://openrouter.ai/api/v1"
+        prompt = (
+            "You are Nova's real-time webcam vision module. Look at this camera image and answer concisely and naturally "
+            "(1 to 3 spoken sentences, no markdown).\n"
+            f"User question: {query}"
+        )
+        b64 = base64.b64encode(image_bytes).decode("ascii")
+        payload = {
+            "model": model_name,
+            "temperature": self.cfg.temperature,
+            "max_tokens": self.cfg.max_tokens,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    ],
+                }
+            ],
+        }
+        req = urllib.request.Request(
+            base_url.rstrip("/") + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        text = str(content or "").strip()
+        if not text:
+            raise RuntimeError("OpenRouter camera vision returned empty response")
+        return text
+
     def _get_gemini_client(self):
         api_key = os.getenv("GOOGLE_API_KEY", "").strip()
         if not _GENAI_OK or not api_key:
@@ -575,20 +628,29 @@ class OllamaVisionAnalyzer:
 
     def _infer(self, query: str, image_bytes: bytes) -> str:
         provider = os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower() or "auto"
+        has_openrouter = bool(self._openrouter_key())
         has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
+
+        if provider in ("auto", "openrouter") and has_openrouter:
+            try:
+                return self._infer_openrouter(query, image_bytes)
+            except Exception as or_err:
+                if provider == "openrouter" and not self.is_running():
+                    return f"OpenRouter camera vision error: {or_err}"
 
         if provider in ("auto", "gemini") and has_gemini:
             try:
                 return self._infer_gemini(query, image_bytes)
             except Exception as gem_err:
-                if provider == "gemini" or not self.is_running():
+                if provider == "gemini" and not self.is_running():
                     return f"Gemini camera vision error: {gem_err}"
 
+        # Local Ollama stays fixed as offline/fallback engine.
         if self.is_running():
             return self._infer_ollama(query, image_bytes)
 
         return (
-            "Camera vision requires either GOOGLE_API_KEY (in Windows Environment Variables) "
+            "Camera vision requires OPENROUTER_API_KEY (or GOOGLE_API_KEY) "
             f"or local Ollama running with '{self.cfg.model}'."
         )
 
@@ -609,6 +671,7 @@ class OllamaVisionAnalyzer:
 
         try:
             provider = os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower() or "auto"
+            has_openrouter = bool(self._openrouter_key())
             has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
 
             if ui:
@@ -621,17 +684,21 @@ class OllamaVisionAnalyzer:
                     ui.error("Ollama not running")
                 return f"Ollama not running.\nStart: ollama serve\nPull: ollama pull {self.cfg.model}"
 
-            if not has_gemini and not self.is_running():
+            if not has_openrouter and not has_gemini and not self.is_running():
                 if ui:
                     ui.set_step(0, "error", "no engine")
                     ui.error("No vision engine")
                 return (
-                    "Camera analysis needs GOOGLE_API_KEY in Windows Environment Variables "
+                    "Camera analysis needs OPENROUTER_API_KEY (or GOOGLE_API_KEY) "
                     f"or local Ollama running ({self.cfg.model})."
                 )
 
             if ui:
-                ui.set_step(0, "done", "Gemini" if (provider != "ollama" and has_gemini) else "Ollama")
+                engine_lbl = (
+                    "OpenRouter" if (provider in ("auto", "openrouter") and has_openrouter)
+                    else ("Gemini" if (provider in ("auto", "gemini") and has_gemini) else "Ollama")
+                )
+                ui.set_step(0, "done", engine_lbl)
                 ui.set_step(1, "active", "opening...")
                 ui.set_step(2, "active", "settling...")
 
@@ -652,7 +719,7 @@ class OllamaVisionAnalyzer:
                 ui.set_step(3, "done", "captured")
                 ui.set_step(4, "active", "checking...")
 
-            if not is_english(query) and (provider == "ollama" or not has_gemini):
+            if not is_english(query) and (provider == "ollama" or (not has_openrouter and not has_gemini)):
                 query = await translate_to_english(query) or query
 
             if ui:

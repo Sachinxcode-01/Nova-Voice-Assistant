@@ -37,9 +37,15 @@ if os.name == "nt":
     WS_EX_TRANSPARENT = 0x00000020
     WS_EX_TOOLWINDOW = 0x00000080
     WS_EX_LAYERED = 0x00080000
+    WS_EX_NOACTIVATE = 0x08000000
 
     SW_HIDE = 0
     SW_SHOWNOACTIVATE = 4
+
+    try:
+        from win32_input import OUR_TAG as _NOVA_OUR_TAG
+    except Exception:
+        _NOVA_OUR_TAG = 0x05C7D1FE
 
     WM_DESTROY = 0x0002
     WM_COMMAND = 0x0111
@@ -295,12 +301,19 @@ class NativeWin32Shell:
         self.pilot_status = "ready"
         self.pilot_elapsed = 0.0
 
+        self._cue: dict | None = None
         self._threads: list[threading.Thread] = []
 
     def start(self):
         if os.name != "nt":
             return
-        for target in (self._run_orb_widget, self._run_pilot_pill, self._run_tray, self._run_esc_hook):
+        for target in (
+            self._run_orb_widget,
+            self._run_pilot_pill,
+            self._run_pointer_cue,
+            self._run_tray,
+            self._run_esc_hook,
+        ):
             t = threading.Thread(target=target, daemon=True)
             t.start()
             self._threads.append(t)
@@ -330,6 +343,138 @@ class NativeWin32Shell:
             self.pilot_step = step
             self.pilot_status = status
             self.pilot_elapsed = elapsed
+
+    def show_pointer_cue(
+        self,
+        x: int,
+        y: int,
+        kind: str = "click",
+        label: str = "",
+        duration: float | None = None,
+    ):
+        """Show a click-through Freefall-style target ring/ripple at physical screen (x, y)."""
+        k = (kind or "click").strip().lower()
+        default_dur = {
+            "guide": 1.6,
+            "dry-run": 1.3,
+            "drag": 0.9,
+            "move": 0.55,
+            "point": 0.9,
+        }.get(k, 0.75)
+        dur = max(0.2, min(4.0, float(duration if duration is not None else default_dur)))
+        now = time.monotonic()
+        with self._lock:
+            self._cue = {
+                "x": int(x),
+                "y": int(y),
+                "kind": k,
+                "label": str(label or "")[:28],
+                "start": now,
+                "end": now + dur,
+                "dur": dur,
+            }
+
+    def _run_pointer_cue(self):
+        dpi = _dpi_scale()
+        win_w = int(round(180 * dpi))
+        win_h = int(round(120 * dpi))
+        hinst = kernel32.GetModuleHandleW(None)
+        cls_name = "NovaPointerCueOverlay"
+
+        @WNDPROC
+        def wnd_proc(hwnd, msg, wparam, lparam):
+            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+        wc = WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+        wc.lpfnWndProc = wnd_proc
+        wc.hInstance = hinst
+        wc.lpszClassName = cls_name
+        user32.RegisterClassExW(ctypes.byref(wc))
+
+        ex_style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        hwnd = user32.CreateWindowExW(ex_style, cls_name, "", WS_POPUP, 0, 0, win_w, win_h, None, None, hinst, None)
+        if not hwnd:
+            return
+
+        palette = {
+            "click": (34, 211, 238),     # cyan ripple
+            "double": (52, 211, 153),    # emerald double-click
+            "right": (192, 132, 252),    # violet right-click
+            "drag": (244, 114, 182),     # pink drag
+            "guide": (250, 204, 21),     # gold guide pointer
+            "dry-run": (251, 146, 60),   # amber dry-run preview
+            "move": (96, 165, 250),      # blue move
+            "point": (250, 204, 21),     # gold point
+        }
+        ss = 2
+        try:
+            font_lbl = ImageFont.truetype("C:/Windows/Fonts/segoeuib.ttf", int(11 * dpi * ss))
+        except Exception:
+            font_lbl = ImageFont.load_default()
+
+        shown = False
+        msg = wt.MSG()
+        while not self._stop.is_set():
+            while user32.PeekMessageW(ctypes.byref(msg), hwnd, 0, 0, 1):
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+
+            now = time.monotonic()
+            with self._lock:
+                cue = dict(self._cue) if self._cue else None
+
+            if not cue or now >= cue["end"]:
+                if shown:
+                    user32.ShowWindow(hwnd, SW_HIDE)
+                    shown = False
+                time.sleep(0.03)
+                continue
+
+            if not shown:
+                user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+                shown = True
+
+            px, py = cue["x"] - win_w // 2, cue["y"] - win_h // 2
+            user32.SetWindowPos(hwnd, -1, px, py, win_w, win_h, 0x0010 | 0x0001)  # SWP_NOACTIVATE | SWP_NOSIZE
+
+            progress = max(0.0, min(1.0, (now - cue["start"]) / cue["dur"]))
+            # Fast expand, smooth fade out
+            ease = 1.0 - (1.0 - progress) ** 3
+            alpha = int(235 * (1.0 - progress ** 1.6))
+            rgb = palette.get(cue["kind"], palette["click"])
+
+            img = Image.new("RGBA", (win_w * ss, win_h * ss), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            cx = (win_w * ss) // 2
+            cy = (win_h * ss) // 2
+
+            r_outer = int((12 + 34 * ease) * dpi * ss)
+            r_mid = int((8 + 16 * ease) * dpi * ss)
+            r_dot = int(max(3, 5 * (1.0 - 0.4 * ease)) * dpi * ss)
+
+            d.ellipse((cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer), outline=(*rgb, alpha), width=max(2, int(2.5 * ss)))
+            if cue["kind"] in ("double", "guide", "dry-run"):
+                d.ellipse((cx - r_mid, cy - r_mid, cx + r_mid, cy + r_mid), outline=(*rgb, int(alpha * 0.75)), width=max(1, int(1.5 * ss)))
+            d.ellipse((cx - r_dot, cy - r_dot, cx + r_dot, cy + r_dot), fill=(*rgb, min(255, int(alpha * 1.1))))
+
+            lbl = cue["label"] or (cue["kind"].upper() if cue["kind"] in ("guide", "dry-run") else "")
+            if lbl:
+                tw = max(48 * ss, int(len(lbl) * 6.8 * dpi * ss) + 14 * ss)
+                th = int(19 * dpi * ss)
+                by = cy + int(22 * dpi * ss)
+                if by + th < win_h * ss - 2:
+                    d.rounded_rectangle(
+                        (cx - tw // 2, by, cx + tw // 2, by + th),
+                        radius=int(6 * ss),
+                        fill=(14, 16, 22, int(alpha * 0.9)),
+                        outline=(*rgb, int(alpha * 0.85)),
+                        width=max(1, ss),
+                    )
+                    d.text((cx, by + th // 2), lbl, fill=(245, 248, 255, alpha), font=font_lbl, anchor="mm")
+
+            self._blit_pil_to_layered(hwnd, img.resize((win_w, win_h), Image.Resampling.LANCZOS))
+            time.sleep(0.025)
 
     def _blit_pil_to_layered(self, hwnd, img: "Image.Image"):
         w, h = img.size
@@ -603,6 +748,8 @@ class NativeWin32Shell:
             nonlocal last_esc
             if code >= 0 and wparam == WM_KEYDOWN:
                 kb = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+                if int(kb.dwExtraInfo) == _NOVA_OUR_TAG:
+                    return user32.CallNextHookEx(None, code, wparam, lparam)
                 if kb.vkCode == VK_ESCAPE:
                     now = time.monotonic()
                     if now - last_esc <= 0.6:

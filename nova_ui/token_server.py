@@ -1978,6 +1978,8 @@ async def handle_config(request: web.Request) -> web.Response:
         "NOVA_VOICE",
         "NOVA_GEMINI_MODEL",
         "SCREEN_VISION_PROVIDER",
+        "OPENROUTER_VISION_MODEL",
+        "OPENROUTER_BASE_URL",
         "OLLAMA_HOST",
         "OLLAMA_VISION_MODEL",
         "NOVA_SCREEN_UI",
@@ -1992,6 +1994,7 @@ async def handle_config(request: web.Request) -> web.Response:
     }
     secret_keys = {
         "GOOGLE_API_KEY",
+        "OPENROUTER_API_KEY",
         "GROQ_API_KEY",
         "LIVEKIT_API_KEY",
         "LIVEKIT_API_SECRET",
@@ -2252,6 +2255,19 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             await HUB.broadcast({"type": "safety_state", "state": HUB.safety_state})
         elif etype == "instant_action":
             _tlog("INSTANT", f"{ev.get('text')} -> {ev.get('reply')}")
+        elif etype == "pointer_cue":
+            win32 = _AGENT_HOOKS.get("win32_shell")
+            if win32 and hasattr(win32, "show_pointer_cue"):
+                try:
+                    win32.show_pointer_cue(
+                        int(ev.get("x", 0)),
+                        int(ev.get("y", 0)),
+                        kind=str(ev.get("kind") or "click"),
+                        label=str(ev.get("label") or ""),
+                        duration=ev.get("duration"),
+                    )
+                except Exception:
+                    pass
         elif etype == "tool_event":
             item = ev.get("item") or {}
             _tlog(

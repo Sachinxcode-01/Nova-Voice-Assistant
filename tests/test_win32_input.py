@@ -10,7 +10,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -19,12 +19,16 @@ sys.path.insert(0, str(ROOT / "Tools"))
 import instant_router
 import safety_gate
 import win32_input as wi
+from nova_ui import win32_overlay
+from Tools import desktop_control as dc
 from Tools.desktop_control import (
     _clean_uia_text,
+    _format_verify,
     _is_stale_element,
     click_at,
     drag_mouse,
     move_cursor,
+    screen_change_score,
     type_text,
 )
 from Tools.nova import instant_router as nova_router
@@ -153,6 +157,48 @@ class TestRoutersAndNovaCommands(unittest.TestCase):
             self.assertGreaterEqual(len(displays), 1)
             self.assertGreater(displays[0].width, 0)
             self.assertGreater(displays[0].height, 0)
+
+
+class TestVerificationAndOverlay(unittest.TestCase):
+    def test_screen_change_score_and_format_verify(self) -> None:
+        a = bytes([10] * 100)
+        b = bytes([10] * 100)
+        c = bytes([20] * 100)
+        self.assertEqual(screen_change_score(a, b), 0.0)
+        self.assertEqual(screen_change_score(a, c), 10.0)
+        self.assertIsNone(screen_change_score(None, a))
+        self.assertIn("no visible change", _format_verify(a, b))
+        self.assertIn("verified: screen changed", _format_verify(a, c))
+
+    def test_stale_element_auto_rematches_unique_control(self) -> None:
+        old_ctrl = MagicMock()
+        old_ctrl.element_info.control_type = "Button"
+        old_ctrl.window_text.return_value = "Moved"
+        old_ctrl.rectangle.return_value = MagicMock(left=0, top=0, right=10, bottom=10)
+
+        new_ctrl = MagicMock()
+        new_ctrl.is_password.return_value = False
+        new_ctrl.element_info.is_password = False
+        new_ctrl.element_info.control_type = "Button"
+        new_ctrl.window_text.return_value = "Save"
+        new_ctrl.rectangle.return_value = MagicMock(left=50, top=50, right=130, bottom=80)
+
+        old_entry = {"control": old_ctrl, "type": "Button", "name": "Save", "rect": (10, 20, 100, 40), "enabled": True}
+        fresh_entry = {"control": new_ctrl, "type": "Button", "name": "Save", "rect": (50, 50, 80, 30), "enabled": True}
+
+        dc._last_uia_elements = {1: old_entry}
+        with patch.object(dc, "scan_active_window_elements", return_value=({2: fresh_entry}, "")):
+            found, err = dc._get_element(1, retry_on_stale=True)
+        self.assertEqual(err, "")
+        self.assertIs(found, fresh_entry)
+
+    def test_overlay_show_pointer_cue_sets_state(self) -> None:
+        shell = win32_overlay.NativeWin32Shell()
+        shell.show_pointer_cue(320, 240, kind="guide", label="Save")
+        self.assertIsNotNone(shell._cue)
+        assert shell._cue is not None
+        self.assertEqual((shell._cue["x"], shell._cue["y"], shell._cue["kind"]), (320, 240, "guide"))
+        self.assertEqual(shell._cue["label"], "Save")
 
 
 if __name__ == "__main__":

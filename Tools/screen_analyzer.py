@@ -63,6 +63,12 @@ class VisionConfig:
     gemini_model: str = field(
         default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash")
     )
+    openrouter_model: str = field(
+        default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash")
+    )
+    openrouter_base_url: str = field(
+        default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+    )
     ollama_host: str = field(
         default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434")
     )
@@ -620,6 +626,52 @@ class HybridScreenAnalyzer:
             "- Keep the response natural, crisp, and ready to be spoken aloud (avoid bloated markdown)."
         )
 
+    def _openrouter_key(self) -> str:
+        return (os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")).strip()
+
+    def _infer_openrouter(self, prompt: str, image_bytes: bytes) -> str:
+        import json
+        import urllib.request
+
+        api_key = self._openrouter_key()
+        if not api_key:
+            raise RuntimeError("OpenRouter unavailable (missing OPENROUTER_API_KEY)")
+        model_name = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model).strip() or "google/gemini-2.5-flash"
+        base_url = os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip() or "https://openrouter.ai/api/v1"
+        b64 = base64.b64encode(image_bytes).decode("ascii")
+        payload = {
+            "model": model_name,
+            "temperature": self.cfg.temperature,
+            "max_tokens": self.cfg.max_tokens,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    ],
+                }
+            ],
+        }
+        req = urllib.request.Request(
+            base_url.rstrip("/") + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        text = str(content or "").strip()
+        if not text:
+            raise RuntimeError("OpenRouter Vision returned empty response")
+        return text
+
     def _infer_gemini(self, prompt: str, image_bytes: bytes) -> str:
         client = self._get_gemini_client()
         model_name = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model)
@@ -695,11 +747,17 @@ class HybridScreenAnalyzer:
         info_str = self.capture.format_info(meta)
         use_ui = self.cfg.show_ui if show_ui is None else show_ui
         provider_pref = (provider_override or os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider)).strip().lower()
+        has_openrouter = bool(self._openrouter_key())
         has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
 
         ui = None
         if use_ui:
-            model_badge = self.cfg.gemini_model if (provider_pref in ("auto", "gemini") and has_gemini) else self.cfg.ollama_model
+            if provider_pref in ("auto", "openrouter") and has_openrouter:
+                model_badge = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model)
+            elif provider_pref in ("auto", "gemini") and has_gemini:
+                model_badge = self.cfg.gemini_model
+            else:
+                model_badge = self.cfg.ollama_model
             ui = ScreenAnalysisUI(query=query, model=model_badge, screenshot_info=info_str)
             ui.set_step(0, "done", f"{meta['kb']} KB")
 
@@ -710,8 +768,22 @@ class HybridScreenAnalyzer:
             result_text = ""
             errors: List[str] = []
 
-            # Path A: Gemini Vision (fast, accurate, zero local GPU dependency)
-            if provider_pref in ("auto", "gemini") and has_gemini:
+            # Path A: OpenRouter Vision (primary cloud vision when OPENROUTER_API_KEY is set)
+            if provider_pref in ("auto", "openrouter") and has_openrouter:
+                or_model = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model)
+                if ui:
+                    ui.set_step(1, "done", "OpenRouter")
+                    ui.set_step(2, "active", or_model)
+                try:
+                    result_text = await asyncio.to_thread(self._infer_openrouter, prompt, image_bytes)
+                    used_provider = "openrouter"
+                    used_model = or_model
+                except Exception as ore:
+                    logger.warning(f"OpenRouter Vision failed, trying fallback: {ore}")
+                    errors.append(f"OpenRouter: {ore}")
+
+            # Path B: Gemini Vision fallback
+            if not result_text and provider_pref in ("auto", "gemini") and has_gemini:
                 if ui:
                     ui.set_step(1, "done", "Gemini Vision")
                     ui.set_step(2, "active", self.cfg.gemini_model)
@@ -723,7 +795,7 @@ class HybridScreenAnalyzer:
                     logger.warning(f"Gemini Vision failed, trying local fallback: {ge}")
                     errors.append(f"Gemini: {ge}")
 
-            # Path B: Local Ollama Vision
+            # Path C: Local Ollama Vision (fixed local engine)
             if not result_text and provider_pref in ("auto", "ollama"):
                 if ui:
                     ui.set_step(1, "active", "Ollama")
@@ -765,8 +837,8 @@ class HybridScreenAnalyzer:
                     "ok": False,
                     "error": err_summary,
                     "analysis": (
-                        "Screen analysis couldn't run. Configure GOOGLE_API_KEY in settings "
-                        "or start Ollama with a vision model (e.g. `ollama pull qwen3.5:2b`)."
+                        "Screen analysis couldn't run. Configure OPENROUTER_API_KEY (or GOOGLE_API_KEY) "
+                        "in settings, or start Ollama with a vision model (e.g. `ollama pull qwen3.5:2b`)."
                     ),
                     "elapsed_ms": elapsed_ms,
                     "active_window": meta.get("active_window", ""),
@@ -868,8 +940,11 @@ async def check_for_errors() -> str:
 
 @function_tool()
 async def list_available_models() -> str:
-    """List available screen vision engines (Gemini Vision + local Ollama models)."""
+    """List available screen vision engines (OpenRouter, Gemini Vision, local Ollama)."""
     lines = []
+    has_or = bool(_analyzer._openrouter_key())
+    or_model = os.getenv("OPENROUTER_VISION_MODEL", _analyzer.cfg.openrouter_model)
+    lines.append(f"OpenRouter Vision ({or_model}): {'ready' if has_or else 'needs OPENROUTER_API_KEY'}")
     has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
     lines.append(f"Gemini Vision ({_analyzer.cfg.gemini_model}): {'ready' if has_gemini else 'needs GOOGLE_API_KEY'}")
     models = _analyzer.list_ollama_models()
@@ -886,14 +961,21 @@ async def switch_vision_model(model_name: str) -> str:
     Switch active screen vision provider or model at runtime.
 
     Args:
-        model_name: 'gemini', 'auto', or a local Ollama model name (e.g. 'qwen3.5:2b', 'llava').
+        model_name: 'openrouter', 'gemini', 'auto', 'vendor/model' (OpenRouter),
+                    or a local Ollama model name (e.g. 'qwen3.5:2b', 'llava').
     """
     name = model_name.strip()
     low = name.lower()
-    if low in ("auto", "gemini"):
+    if low in ("auto", "openrouter", "gemini"):
         _analyzer.cfg.provider = low
         os.environ["SCREEN_VISION_PROVIDER"] = low
         return f"Screen vision provider switched to: {low}"
+    if "/" in name:
+        _analyzer.cfg.openrouter_model = name
+        _analyzer.cfg.provider = "openrouter"
+        os.environ["OPENROUTER_VISION_MODEL"] = name
+        os.environ["SCREEN_VISION_PROVIDER"] = "openrouter"
+        return f"Switched screen vision to OpenRouter model: {name}"
 
     available = _analyzer.list_ollama_models()
     if name not in available:

@@ -482,6 +482,30 @@ def arm_task() -> None:
     safety_gate.arm_task()
 
 
+def emit_pointer_cue(
+    x: float,
+    y: float,
+    kind: str = "click",
+    label: str = "",
+    duration: Optional[float] = None,
+) -> None:
+    """Post a non-blocking click-through pointer cue event to the Nova overlay."""
+    payload: dict[str, Any] = {
+        "type": "pointer_cue",
+        "x": int(round(x)),
+        "y": int(round(y)),
+        "kind": str(kind or "click")[:16],
+        "label": str(label or "")[:28],
+    }
+    if duration is not None:
+        payload["duration"] = float(duration)
+    threading.Thread(
+        target=safety_gate._post_bridge,
+        args=(payload, 0.35),
+        daemon=True,
+    ).start()
+
+
 def handle_voice_reply(transcript: str) -> bool:
     return safety_gate.handle_voice_reply(transcript)
 
