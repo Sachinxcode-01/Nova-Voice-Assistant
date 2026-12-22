@@ -201,22 +201,33 @@ class AdvancedWindowManager:
 
             user32 = ctypes.windll.user32
 
+            def _confirm_foreground(timeout_s: float = 0.1) -> bool:
+                deadline = time.monotonic() + timeout_s
+                while True:
+                    if user32.GetForegroundWindow() == hwnd:
+                        return True
+                    if time.monotonic() >= deadline:
+                        return False
+                    time.sleep(0.015)
+
             def _try_focus() -> bool:
                 try:
+                    if user32.GetForegroundWindow() == hwnd:
+                        return True
                     user32.ShowWindow(hwnd, self.SW_RESTORE)
                     user32.BringWindowToTop(hwnd)
-                    if user32.SetForegroundWindow(hwnd):
+                    if user32.SetForegroundWindow(hwnd) and _confirm_foreground():
                         return True
                     # Benign Alt tap bypasses Windows foreground focus lock cleanly.
                     user32.keybd_event(0x12, 0, 0, 0)
                     user32.keybd_event(0x12, 0, 2, 0)
-                    if user32.SetForegroundWindow(hwnd):
+                    if user32.SetForegroundWindow(hwnd) and _confirm_foreground():
                         return True
                     user32.SetWindowPos(
                         hwnd, self.HWND_TOP, 0, 0, 0, 0,
                         self.SWP_NOSIZE | self.SWP_NOMOVE | self.SWP_SHOWWINDOW,
                     )
-                    return user32.GetForegroundWindow() == hwnd
+                    return _confirm_foreground()
                 except Exception as exc:
                     logger.warning(f"Direct focus attempt failed: {exc}")
                     return False

@@ -33,21 +33,26 @@ A major reliability, latency, and desktop media-control release for Windows. Kee
   - `nova_ui/token_server.py` (text chat, Pilot mode, status default)
   - `Tools/cloud_router.py` (Gemini provider defaults)
 
-**New Features & UI Polish (included in this repo update)**
+**New Features, Vision/Latency Refinements & UI Polish (updated 2026-12-22)**
+- **Notification polling stall fix (`Tools/notification_monitor.py`)**: Switched to fast lock-free `wpndatabase.db` SQLite reads first (`~21–58 ms` vs `~24.6 s` with `winrt` + `asyncio.run()`), eliminating worker-thread starvation and repeating `IocpProactor` logs.
+- **OpenRouter Vision fix (`Tools/screen_analyzer.py`, `Tools/camera_analysis.py`, `Tools/cloud_router.py`, `nova_ui/token_server.py`)**: Replaced retired `google/gemini-2.5-flash` (404) with `google/gemini-2.5-flash-lite` + fallback chain (`google/gemini-2.5-flash-lite` -> `google/gemini-3.1-flash-lite` -> `google/gemini-3.5-flash-lite`), persistent `httpx` keep-alive client, working-model caching, faster camera warmup (`4 -> 2`), and tighter spoken-response token limits.
+- **Latency & warning fixes (`agent.py`)**: Removed unsupported `tool_choice="none"` in idle follow-up calls, cleared stale `speech_end`/`user_final_at`/`generation_at` markers on cancelled turns and gaps `> 15 s`, and tuned `temperature=0.65` / `max_output_tokens=512`.
+- **Natural, direct spoken replies (`prompts.py`)**: Removed prompt label priming so intent and tone are processed internally without verbalizing labels like `"Greeting"` or `"Satisfaction"`; expanded `sanitize_spoken_reply()` to strip accidental meta-labels.
+- **Faster window focus (`Tools/manage_windows.py`)**: Replaced the slow Alt+Tab loop with direct Win32 restore + Alt-tap + `SetForegroundWindow` and concise English status strings.
 - Added browser automation, calendar brief, cloud router, memory bank, local store, PC maintenance, pilot runner, security recon leash, and voice ID modules under `Tools/`.
-- Updated SolidJS Workspace & Voice HUD components, `token_server.py`, `nova_launcher.py`, `security_vault.py`, `win32_input.py`, and installer specs.
-- Verified SolidJS UI build (`vite build`), TypeScript (`tsc --noEmit`), and byte-for-byte sync of all bundled assets inside the rebuilt executable and installer.
+- Updated SolidJS Workspace & Voice HUD components (including 4 WebGL2 UI editions), `token_server.py`, `nova_launcher.py`, `security_vault.py`, `win32_input.py`, and installer specs.
+- Verified SolidJS UI build (`vite build`), TypeScript (`tsc --noEmit`), live `token_server` endpoints, and headless Chrome rendering (`/ultron`, zero console/page errors).
 
 **Tests**
-- Added `tests/test_bytune_and_vision.py` (7 regression tests).
-- Verified `59/59` unit tests passing (`unittest discover -s tests`) and `5/5` production polish tests passing (`tests/test_production_polish.py`).
+- Added regression tests in `tests/test_bytune_and_vision.py` (OpenRouter defaults/retired-model skip, `sanitize_spoken_reply()` label stripping, fast notification path, `tool_choice` removal).
+- Verified `67/67` unit tests passing (`unittest discover -s tests`) and `5/5` production polish tests passing (`tests/test_production_polish.py`).
 
 ### Download
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `NovaVoiceAssistant-Setup.exe` | 204,403,368 bytes (~194.9 MB) | `C512DDE363000E26BB04FF283035A821D41A01F860B113BCD81B070B1D621030` |
-| `NovaVoiceAssistant.exe` (inside installer) | 22,714,732 bytes (~21.7 MB) | `304A632113485574FBD97BB7368BA67C6C533B4D1677BA21CC012BD03C820597` |
+| `NovaVoiceAssistant-Setup.exe` | 214,042,966 bytes (~204.1 MB) | `52DFB44BDAD88A7E6C5C359DAFEBA3AAD57B4A7B070AA639562F31795DB20D75` |
+| `NovaVoiceAssistant.exe` (inside installer) | 29,316,358 bytes (~28.0 MB) | `44113C8255295A78A3F97C8492B42245223D8DA0647DFACE11E43DB7BD9F799C` |
 | `NovaVoiceAssistant-Setup.sha256.txt` | 117 bytes | hash file |
 | `NovaVoiceAssistant-Setup.txt` | 729 bytes | release manifest |
 

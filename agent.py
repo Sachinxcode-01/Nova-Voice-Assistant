@@ -1326,7 +1326,9 @@ async def entrypoint(ctx: agents.JobContext):
                     flush=True,
                 )
                 try:
-                    handle = session.generate_reply(instructions=instruction)
+                    handle = session.generate_reply(
+                        instructions=instruction, tool_choice="none"
+                    )
                     await asyncio.wait_for(handle, timeout=30.0)
                 except Exception as idle_err:
                     logger.debug(f"Idle follow-up failed: {idle_err}")
@@ -1361,13 +1363,18 @@ async def entrypoint(ctx: agents.JobContext):
             if rms >= 0.025:
                 latency["last_voice"] = now
                 if not latency["user_speaking"]:
-                    # Keep latency window focused on active turns; drop stale markers (>15s old) on new speech.
-                    prev_end = latency.get("speech_end")
-                    if prev_end is not None and now - float(prev_end) > 15.0:
-                        latency["speech_end"] = None
-                    prev_final = latency.get("user_final_at")
-                    if prev_final is not None and now - float(prev_final) > 15.0:
-                        latency["user_final_at"] = None
+                    # Keep latency window focused on active turns; drop stale markers (>15s old)
+                    # only when no reply is currently pending in thinking.
+                    pending_thinking = (
+                        state == "thinking" or latency.get("thinking_at") is not None
+                    )
+                    if not pending_thinking:
+                        prev_end = latency.get("speech_end")
+                        if prev_end is not None and now - float(prev_end) > 15.0:
+                            latency["speech_end"] = None
+                        prev_final = latency.get("user_final_at")
+                        if prev_final is not None and now - float(prev_final) > 15.0:
+                            latency["user_final_at"] = None
                     latency["user_speaking"] = True
                     latency["speech_start"] = now
                     latency["generation_at"] = None

@@ -265,21 +265,51 @@ export function createBloomPipeline(gl: WebGL2RenderingContext, label: string): 
     blurProg,
     compProg,
     resize(w: number, h: number): boolean {
-      if (w === curW && h === curH && pipeline.scene) return true;
-      curW = w;
-      curH = h;
-      for (const f of [pipeline.scene, pipeline.halfA, pipeline.halfB, pipeline.quarterA, pipeline.quarterB]) {
-        if (f) {
-          gl.deleteFramebuffer(f.fbo);
-          gl.deleteTexture(f.tex);
-        }
+      if (
+        w === curW &&
+        h === curH &&
+        pipeline.scene &&
+        pipeline.halfA &&
+        pipeline.halfB &&
+        pipeline.quarterA &&
+        pipeline.quarterB
+      ) {
+        return true;
       }
+      const releaseTargets = () => {
+        for (const f of [pipeline.scene, pipeline.halfA, pipeline.halfB, pipeline.quarterA, pipeline.quarterB]) {
+          if (f) {
+            gl.deleteFramebuffer(f.fbo);
+            gl.deleteTexture(f.tex);
+          }
+        }
+        pipeline.scene = null;
+        pipeline.halfA = null;
+        pipeline.halfB = null;
+        pipeline.quarterA = null;
+        pipeline.quarterB = null;
+        curW = 0;
+        curH = 0;
+      };
+      releaseTargets();
       pipeline.scene = createHdrFbo(gl, w, h);
       pipeline.halfA = createHdrFbo(gl, Math.max(64, w >> 1), Math.max(64, h >> 1));
       pipeline.halfB = createHdrFbo(gl, Math.max(64, w >> 1), Math.max(64, h >> 1));
       pipeline.quarterA = createHdrFbo(gl, Math.max(32, w >> 2), Math.max(32, h >> 2));
       pipeline.quarterB = createHdrFbo(gl, Math.max(32, w >> 2), Math.max(32, h >> 2));
-      return Boolean(pipeline.scene && pipeline.halfA && pipeline.halfB && pipeline.quarterA && pipeline.quarterB);
+      if (
+        !pipeline.scene ||
+        !pipeline.halfA ||
+        !pipeline.halfB ||
+        !pipeline.quarterA ||
+        !pipeline.quarterB
+      ) {
+        releaseTargets();
+        return false;
+      }
+      curW = w;
+      curH = h;
+      return true;
     },
     composite(opts) {
       if (!pipeline.scene || !pipeline.halfA || !pipeline.halfB || !pipeline.quarterA || !pipeline.quarterB) return;

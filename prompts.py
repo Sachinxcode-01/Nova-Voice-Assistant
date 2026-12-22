@@ -88,10 +88,10 @@ _STAGE_DIRECTION_RE = re.compile(
 
 _LEADING_LABEL_RE = re.compile(
     rf"^(?:(?:{_LABEL_WORDS})"
-    r"(?:\s+(?:expression|tone|mood|response|message|type|intent|state))?\s*[:\-–—.]\s*|"
+    r"(?:\s+(?:expression|tone|mood|response|message|type|intent|state))?(?:\s*[:–—.]\s*|\s+-\s+)|"
     r"(?:it\s+is|this\s+is|that's)\s+(?:a\s+|an\s+)?(?:friendly\s+|warm\s+|quick\s+|polite\s+)?"
     r"(?:greeting|satisfaction|acknowledg(?:e)?ment|confirmation|question|reply|response|expression)"
-    r"(?:\s*[:\-–—,.]+\s*|\s+))",
+    r"(?:\s*[:–—,.]+\s*|\s+-\s+|\s+))",
     re.I,
 )
 

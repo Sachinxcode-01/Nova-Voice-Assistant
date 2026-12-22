@@ -658,7 +658,28 @@ class HybridScreenAnalyzer:
             )
         return self._http_client
 
-    def _infer_openrouter(self, prompt: str, image_bytes: bytes) -> str:
+    def _resolve_max_tokens(self, prompt: str) -> int:
+        configured = max(1, int(self.cfg.max_tokens))
+        low = prompt.lower()
+        req_text = low.split("user request:", 1)[1].split("\n\nrules:", 1)[0] if "user request:" in low else low
+        full_markers = (
+            "all text",
+            "read all",
+            "full text",
+            "every line",
+            "extract all",
+            "visible text",
+            "transcript",
+            "code",
+            "stack trace",
+            "traceback",
+            "everything currently visible",
+        )
+        if any(m in req_text for m in full_markers):
+            return configured
+        return min(configured, 512)
+
+    def _infer_openrouter(self, prompt: str, image_bytes: bytes) -> Tuple[str, str]:
         api_key = self._openrouter_key()
         if not api_key:
             raise RuntimeError("OpenRouter unavailable (missing OPENROUTER_API_KEY)")
@@ -670,7 +691,7 @@ class HybridScreenAnalyzer:
             "Content-Type": "application/json",
         }
         client = self._get_http_client()
-        max_tokens = min(int(self.cfg.max_tokens), 512)
+        max_tokens = self._resolve_max_tokens(prompt)
         last_err: Optional[Exception] = None
         for model_name in self._openrouter_candidates():
             payload = {
@@ -703,7 +724,7 @@ class HybridScreenAnalyzer:
                 if text:
                     self._working_openrouter_model = model_name
                     self.cfg.openrouter_model = model_name
-                    return text
+                    return text, model_name
                 last_err = RuntimeError(f"OpenRouter Vision returned empty response ({model_name})")
             except Exception as exc:
                 last_err = exc
@@ -711,7 +732,7 @@ class HybridScreenAnalyzer:
                 continue
         raise RuntimeError(f"OpenRouter Vision failed: {last_err or 'no working model'}")
 
-    def _infer_gemini(self, prompt: str, image_bytes: bytes) -> str:
+    def _infer_gemini(self, prompt: str, image_bytes: bytes) -> Tuple[str, str]:
         client = self._get_gemini_client()
         primary = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip() or "gemini-3.5-flash-lite"
         candidates = [primary]
@@ -719,11 +740,12 @@ class HybridScreenAnalyzer:
             if fallback not in candidates:
                 candidates.append(fallback)
 
+        max_tokens = self._resolve_max_tokens(prompt)
         last_err: Optional[Exception] = None
         for model_name in candidates:
             cfg_kwargs: Dict[str, Any] = {
                 "temperature": self.cfg.temperature,
-                "max_output_tokens": min(int(self.cfg.max_tokens), 512),
+                "max_output_tokens": max_tokens,
             }
             if hasattr(genai_types, "AutomaticFunctionCallingConfig"):
                 try:
@@ -747,7 +769,7 @@ class HybridScreenAnalyzer:
                 text = (getattr(response, "text", None) or "").strip()
                 if text:
                     self.cfg.gemini_model = model_name
-                    return text
+                    return text, model_name
             except Exception as exc:
                 last_err = exc
                 err_low = str(exc).lower()
@@ -833,22 +855,21 @@ class HybridScreenAnalyzer:
                     ui.set_step(1, "done", "OpenRouter")
                     ui.set_step(2, "active", or_model)
                 try:
-                    result_text = await asyncio.to_thread(self._infer_openrouter, prompt, image_bytes)
+                    result_text, used_model = await asyncio.to_thread(self._infer_openrouter, prompt, image_bytes)
                     used_provider = "openrouter"
-                    used_model = or_model
                 except Exception as ore:
                     logger.warning(f"OpenRouter Vision failed, trying fallback: {ore}")
                     errors.append(f"OpenRouter: {ore}")
 
             # Path B: Gemini Vision fallback
             if not result_text and provider_pref in ("auto", "gemini") and has_gemini:
+                gem_model = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model)
                 if ui:
                     ui.set_step(1, "done", "Gemini Vision")
-                    ui.set_step(2, "active", self.cfg.gemini_model)
+                    ui.set_step(2, "active", gem_model)
                 try:
-                    result_text = await asyncio.to_thread(self._infer_gemini, prompt, image_bytes)
+                    result_text, used_model = await asyncio.to_thread(self._infer_gemini, prompt, image_bytes)
                     used_provider = "gemini"
-                    used_model = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model)
                 except Exception as ge:
                     logger.warning(f"Gemini Vision failed, trying local fallback: {ge}")
                     errors.append(f"Gemini: {ge}")

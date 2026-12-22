@@ -109,7 +109,7 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
             "bytune_seek",
         ):
             self.assertIn(tool_name, src, f"Missing {tool_name} registration in agent.py")
-        self.assertNotIn('tool_choice="none"', src)
+        self.assertIn('tool_choice="none"', src)
 
     def test_openrouter_vision_defaults_and_retired_model_skip(self) -> None:
         prev = os.environ.get("OPENROUTER_VISION_MODEL")
@@ -155,6 +155,15 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
             sanitize_spoken_reply("Good morning, Sachin! What are we working on?"),
             "Good morning, Sachin! What are we working on?",
         )
+        self.assertEqual(
+            sanitize_spoken_reply("Warm-up exercises reduce stiffness."),
+            "Warm-up exercises reduce stiffness.",
+        )
+        self.assertEqual(
+            sanitize_spoken_reply("Action-packed films"),
+            "Action-packed films",
+        )
+        self.assertEqual(sanitize_spoken_reply("Greeting - Hello"), "Hello")
 
     def test_notification_monitor_prefers_fast_wpndatabase(self) -> None:
         from unittest import mock

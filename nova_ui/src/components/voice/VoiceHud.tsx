@@ -81,10 +81,20 @@ export function VoiceHud() {
   const [updateDismissed, setUpdateDismissed] = createSignal(false);
 
   let orbCanvasRef: HTMLCanvasElement | undefined;
+  let orbCanvasUsed = false;
   const [humanoidCanvas, setHumanoidCanvas] = createSignal<HTMLCanvasElement | undefined>();
   let orbRenderer: OrbEngine | null = null;
   let activeOrbCore: CoreMode | null = null;
   let humanoidRenderer: SentinelHumanoidRenderer | null = null;
+
+  const replaceOrbCanvas = (): HTMLCanvasElement | undefined => {
+    if (!orbCanvasRef) return undefined;
+    const next = document.createElement('canvas');
+    next.className = orbCanvasRef.className;
+    orbCanvasRef.replaceWith(next);
+    orbCanvasRef = next;
+    return next;
+  };
 
   const disposeOrb = () => {
     orbRenderer?.dispose();
@@ -98,10 +108,17 @@ export function VoiceHud() {
     const tClock = window.setInterval(() => setClockNow(new Date()), 1000);
     const tSplash = window.setTimeout(() => setSplashDone(true), 2700);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      const activeTag = document.activeElement?.tagName;
-      const inInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+    const isInteractiveTarget = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el.isContentEditable) return true;
+      return Boolean(
+        el.closest(
+          'input, textarea, select, button, a[href], summary, [contenteditable="true"], [role="button"], [role="tab"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"]',
+        ),
+      );
+    };
 
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (ultronStore.visionOpen()) {
           ultronStore.setVisionOpen(false);
@@ -128,7 +145,14 @@ export function VoiceHud() {
         return;
       }
 
-      if (e.code === 'Space' && !inInput && !ultronStore.tourOpen() && !ultronStore.supportOpen()) {
+      const fromInteractive =
+        isInteractiveTarget(e.target) || isInteractiveTarget(document.activeElement);
+      if (
+        e.code === 'Space' &&
+        !fromInteractive &&
+        !ultronStore.tourOpen() &&
+        !ultronStore.supportOpen()
+      ) {
         e.preventDefault();
         ultronStore.toggleMic();
       }
@@ -172,25 +196,28 @@ export function VoiceHud() {
 
       if (!orbRenderer || activeOrbCore !== core) {
         disposeOrb();
+        const canvas = orbCanvasUsed ? replaceOrbCanvas() : orbCanvasRef;
+        if (!canvas) return;
+        orbCanvasUsed = true;
         switch (core) {
           case 'prism':
-            orbRenderer = new QuantumPrismOrb(orbCanvasRef);
+            orbRenderer = new QuantumPrismOrb(canvas);
             break;
           case 'singularity':
-            orbRenderer = new SingularityOrb(orbCanvasRef);
+            orbRenderer = new SingularityOrb(canvas);
             break;
           case 'heart':
-            orbRenderer = new HeartEditionOrb(orbCanvasRef);
+            orbRenderer = new HeartEditionOrb(canvas);
             break;
           case 'aether':
-            orbRenderer = new AetherMatrixOrb(orbCanvasRef);
+            orbRenderer = new AetherMatrixOrb(canvas);
             break;
           case 'classic':
-            orbRenderer = new ClassicOrb(orbCanvasRef, true);
+            orbRenderer = new ClassicOrb(canvas, true);
             break;
           case 'neural':
           default:
-            orbRenderer = new NeuralOrbRenderer(orbCanvasRef);
+            orbRenderer = new NeuralOrbRenderer(canvas);
             break;
         }
         activeOrbCore = core;
