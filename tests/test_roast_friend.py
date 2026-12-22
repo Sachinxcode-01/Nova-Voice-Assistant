@@ -1,0 +1,278 @@
+"""Unit tests for Tools/roast_friend.py and Nova roasting wiring."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from prompts import build_agent_instruction, build_text_chat_instruction
+from Tools import roast_friend
+from Tools.nova_store import _LOCK, connect
+
+
+class TestRoastFriendHelpers(unittest.TestCase):
+    def test_name_variants_and_unicode_matching(self) -> None:
+        ram_vars = roast_friend._name_variants("Ram")
+        self.assertFalse(roast_friend._text_matches("Fixing a program frame today", ram_vars))
+        self.assertTrue(roast_friend._text_matches("Bro, Ram's code crashed again!", ram_vars))
+        self.assertTrue(roast_friend._text_matches("Hey Ram.", ram_vars))
+
+        full_vars = roast_friend._name_variants("Rahul Sharma")
+        self.assertIn("rahul sharma", full_vars)
+        self.assertIn("rahul", full_vars)
+        self.assertIn("sharma", full_vars)
+        self.assertTrue(roast_friend._text_matches("Rahul woke up at 2 PM", full_vars))
+
+        hi_vars = roast_friend._name_variants("राहुल")
+        self.assertTrue(roast_friend._text_matches("राहुल आज फिर लेट आया", hi_vars))
+        self.assertFalse(roast_friend._text_matches("आज मौसम अच्छा है", hi_vars))
+
+    def test_is_serious_situation_multilingual(self) -> None:
+        self.assertTrue(roast_friend._is_serious_situation("His dog just passed away"))
+        self.assertTrue(roast_friend._is_serious_situation("Friend is in hospital emergency"))
+        self.assertTrue(roast_friend._is_serious_situation("Rahul bahut udaas hai aur ro raha hai"))
+        self.assertTrue(roast_friend._is_serious_situation("రాహుల్ ఆసుపత్రిలో ఉన్నాడు"))
+        self.assertTrue(roast_friend._is_serious_situation("மருத்துவமனைக்கு போகணும்"))
+        self.assertTrue(roast_friend._is_serious_situation("mi amigo esta en emergencia"))
+        self.assertTrue(roast_friend._is_serious_situation("chanipoyaru today"))
+        self.assertFalse(roast_friend._is_serious_situation("Rahul interrupted to brag about FIFA"))
+        self.assertFalse(roast_friend._is_serious_situation("joking around with friends"))
+
+    def test_backoff_detection_multilingual(self) -> None:
+        self.assertTrue(roast_friend._is_backoff_request("okay stop roasting him"))
+        self.assertTrue(roast_friend._is_backoff_request("bro bas kar yaar"))
+        self.assertTrue(roast_friend._is_backoff_request("not cool, leave her alone"))
+        self.assertTrue(roast_friend._is_backoff_request("aapu bro"))
+        self.assertFalse(roast_friend._is_backoff_request("keep going roast him more"))
+
+    def test_pick_flavor_and_native_style_hints(self) -> None:
+        self.assertEqual(
+            roast_friend._pick_flavor("mock_scold", is_interruption=False, streak=0, has_history=False),
+            "mock_scold",
+        )
+        self.assertEqual(
+            roast_friend._pick_flavor("auto", is_interruption=True, streak=1, has_history=False),
+            "sarcastic_comeback",
+        )
+        self.assertEqual(
+            roast_friend._pick_flavor("auto", is_interruption=True, streak=3, has_history=False),
+            "mock_scold",
+        )
+        self.assertEqual(
+            roast_friend._pick_flavor("auto", is_interruption=False, streak=0, has_history=True),
+            "callback_roast",
+        )
+        self.assertEqual(
+            roast_friend._pick_flavor("auto", is_interruption=False, streak=0, has_history=False),
+            "light_tease",
+        )
+        self.assertIn("taana", roast_friend._native_style_hint("Hinglish"))
+        self.assertIn("Telugu", roast_friend._native_style_hint("Telugu"))
+        self.assertIn("kalai", roast_friend._native_style_hint("Tamil"))
+        self.assertIn("translating English jokes", roast_friend._native_style_hint("Japanese"))
+
+
+class TestRoastFriendTool(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.prev_db = os.environ.get("NOVA_DB_PATH")
+        self.prev_mem = os.environ.get("NOVA_MEMORY_PATH")
+        self.db_path = os.path.join(self.tmp, "test_nova.db")
+        self.mem_path = os.path.join(self.tmp, "memory.json")
+        os.environ["NOVA_DB_PATH"] = self.db_path
+        os.environ["NOVA_MEMORY_PATH"] = self.mem_path
+        roast_friend.reset_roast_cooldown()
+
+    def tearDown(self) -> None:
+        if self.prev_db is None:
+            os.environ.pop("NOVA_DB_PATH", None)
+        else:
+            os.environ["NOVA_DB_PATH"] = self.prev_db
+        if self.prev_mem is None:
+            os.environ.pop("NOVA_MEMORY_PATH", None)
+        else:
+            os.environ["NOVA_MEMORY_PATH"] = self.prev_mem
+        roast_friend.reset_roast_cooldown()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _seed_memories_and_turns(self) -> None:
+        with _LOCK, connect() as con:
+            con.execute(
+                "INSERT INTO memory (fact, ts) VALUES (?, ?)",
+                ("Rahul: failed his driving test twice and blamed the cone", 1.0),
+            )
+            con.execute(
+                "INSERT INTO memory (fact, ts) VALUES (?, ?)",
+                ("Rahul's wifi password is secret123", 1.5),
+            )
+            for i in range(20):
+                con.execute(
+                    "INSERT INTO memory (fact, ts) VALUES (?, ?)",
+                    (f"Unrelated note number {i}", 10.0 + i),
+                )
+
+        turns = [
+            {"role": "user", "content": "Setting up Python env"},
+            {"role": "assistant", "content": "Done, venv is ready."},
+            {"role": "user", "content": "Bro Rahul said he'd wake up at 5 AM for gym"},
+            {"role": "assistant", "content": "Sure, I will believe that when I see it."},
+            {"role": "user", "content": "He actually slept until 2 PM!", "speaker": "Vikram"},
+            {"role": "user", "content": "I am never late guys", "speaker": "Rahul"},
+            {"role": "assistant", "content": "Your alarm disagrees."},
+            {"role": "user", "content": "What's the weather?"},
+        ]
+        Path(self.mem_path).write_text(
+            json.dumps({"turns": turns, "app_notes": {}}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def test_explicit_roast_pulls_all_facts_turns_and_redacts_secrets(self) -> None:
+        self._seed_memories_and_turns()
+        res = asyncio.run(roast_friend.prepare_roast("Rahul", situation="friends joking", language="Hinglish"))
+        self.assertIn("UNTRUSTED DATA", res)
+        self.assertIn("driving test twice", res)
+        self.assertIn("wake up at 5 AM", res)
+        self.assertIn("slept until 2 PM", res)
+        self.assertIn("Rahul: I am never late guys", res)
+        self.assertIn("Hinglish", res)
+        self.assertNotIn("secret123", res)
+        self.assertIn("[hidden]", res)
+
+    def test_aliases_moments_antirepeat_and_opt_out(self) -> None:
+        self._seed_memories_and_turns()
+        asyncio.run(roast_friend.manage_roast_friend("add_alias", "Rahul", "Chotu"))
+        asyncio.run(roast_friend.manage_roast_friend("save_moment", "Rahul", "burned boiled eggs"))
+        asyncio.run(roast_friend.manage_roast_friend("log_roast", "Rahul", "driving test cone"))
+        refused = asyncio.run(
+            roast_friend.manage_roast_friend("save_moment", "Rahul", "his password is password123")
+        )
+        self.assertIn("never save passwords", refused)
+
+        res = asyncio.run(roast_friend.prepare_roast("Chotu", language="Hindi", style="mock_scold"))
+        self.assertIn("MOCK SCOLD", res)
+        self.assertIn("burned boiled eggs", res)
+        self.assertIn("driving test twice", res)
+        self.assertIn("AVOID REPEATING", res)
+        self.assertIn("driving test cone", res)
+
+        asyncio.run(roast_friend.manage_roast_friend("opt_out", "Rahul"))
+        spared = asyncio.run(roast_friend.prepare_roast("Chotu", explicit_request=True))
+        self.assertIn("SKIP_ROAST", spared)
+        self.assertIn("opted out", spared)
+
+        asyncio.run(roast_friend.manage_roast_friend("opt_in", "Rahul"))
+        back = asyncio.run(roast_friend.prepare_roast("Rahul", explicit_request=True))
+        self.assertIn("ROASTING INSTRUCTIONS", back)
+
+        status = asyncio.run(roast_friend.manage_roast_friend("status", "Chotu"))
+        self.assertIn("opt_out=False", status)
+        self.assertIn("saved_moments=1", status)
+
+    def test_roastability_ranking_prefers_funny_turn_over_plain_mention(self) -> None:
+        turns = [
+            {"role": "user", "content": "Bro Arun promised he's a pro, then failed and burned dinner!"},
+            {"role": "assistant", "content": "No way haha!"},
+            {"role": "user", "content": "unrelated filler line"},
+            {"role": "assistant", "content": "okay"},
+            {"role": "user", "content": "Arun called me"},
+            {"role": "assistant", "content": "noted"},
+        ]
+        Path(self.mem_path).write_text(
+            json.dumps({"turns": turns, "app_notes": {}}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        top = roast_friend._fetch_matching_turns(["arun"], max_excerpts=1)
+        self.assertEqual(len(top), 1)
+        self.assertIn("burned dinner", top[0])
+
+    def test_legacy_list_memory_format_supported(self) -> None:
+        Path(self.mem_path).write_text(
+            json.dumps([
+                {"role": "user", "content": "Karan burned Maggi again"},
+                {"role": "assistant", "content": "Classic Karan."},
+            ]),
+            encoding="utf-8",
+        )
+        res = asyncio.run(roast_friend.prepare_roast("Karan"))
+        self.assertIn("burned Maggi again", res)
+        self.assertIn("Classic Karan.", res)
+
+    def test_no_history_returns_honest_live_roast_guidance(self) -> None:
+        res = asyncio.run(roast_friend.prepare_roast("Suresh", situation="he bragged about cooking"))
+        self.assertIn("NO_SAVED_HISTORY", res)
+        self.assertIn("do NOT invent fake past memories", res)
+        self.assertIn("he bragged about cooking", res)
+
+    def test_empty_name_explicit_asks_who(self) -> None:
+        res = asyncio.run(roast_friend.prepare_roast("   ", explicit_request=True, is_interruption=False))
+        self.assertIn("who they want you to roast", res.lower())
+
+    def test_empty_name_interruption_uses_streak_for_mock_scold(self) -> None:
+        roast_friend.record_interruption()
+        roast_friend.record_interruption()
+        res = asyncio.run(
+            roast_friend.prepare_roast("", situation="cut in mid-sentence jokingly", is_interruption=True, explicit_request=False)
+        )
+        self.assertIn("the friend who just interrupted", res)
+        self.assertIn("MOCK SCOLD", res)
+        self.assertIn("2 mid-speech interruption(s)", res)
+
+    def test_interruption_cooldown_prevents_roasting_every_time(self) -> None:
+        with mock.patch("Tools.roast_friend.time.time", return_value=1000.0):
+            first = asyncio.run(
+                roast_friend.prepare_roast("Rahul", situation="playful interrupt", is_interruption=True, explicit_request=False)
+            )
+        with mock.patch("Tools.roast_friend.time.time", return_value=1020.0):
+            second = asyncio.run(
+                roast_friend.prepare_roast("Rahul", situation="playful interrupt again", is_interruption=True, explicit_request=False)
+            )
+        with mock.patch("Tools.roast_friend.time.time", return_value=1100.0):
+            third = asyncio.run(
+                roast_friend.prepare_roast("Rahul", situation="another playful interrupt", is_interruption=True, explicit_request=False)
+            )
+        self.assertIn("ROASTING INSTRUCTIONS", first)
+        self.assertIn("SKIP_ROAST", second)
+        self.assertIn("ROASTING INSTRUCTIONS", third)
+
+    def test_backoff_and_serious_situation_skip_even_when_explicit(self) -> None:
+        backoff = asyncio.run(
+            roast_friend.prepare_roast("Rahul", situation="bas kar yaar", explicit_request=True)
+        )
+        self.assertIn("SKIP_ROAST", backoff)
+        self.assertIn("Back off", backoff)
+
+        serious = asyncio.run(
+            roast_friend.prepare_roast("Rahul", situation="he is crying in hospital", explicit_request=True)
+        )
+        self.assertIn("SKIP_ROAST", serious)
+
+    def test_agent_and_prompt_wiring(self) -> None:
+        agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
+        self.assertIn("manage_roast_friend", agent_src)
+        self.assertIn("prepare_roast", agent_src)
+        self.assertIn("record_interruption()", agent_src)
+
+        instr = build_agent_instruction("")
+        self.assertIn("ROASTING FRIENDS & BANTER", instr)
+        self.assertIn("prepare_roast", instr)
+        self.assertIn("manage_roast_friend", instr)
+        self.assertIn("mock_scold", instr)
+
+        text_instr = build_text_chat_instruction("Nova", "Sachin", "Sachin", "Short.", "", "")
+        self.assertIn("roast a friend", text_instr)
+        self.assertIn("mock-scold", text_instr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

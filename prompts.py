@@ -17,10 +17,16 @@ def get_memory_path() -> str:
     if env_path:
         return env_path
     if getattr(sys, "frozen", False):
-        data_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaVoiceAssistant"
+        data_dir = (
+            Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaVoiceAssistant"
+        )
         data_dir.mkdir(parents=True, exist_ok=True)
         mem = data_dir / "memory.json"
-        legacy = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaAssistant" / "memory.json"
+        legacy = (
+            Path(os.environ.get("LOCALAPPDATA", Path.home()))
+            / "NovaAssistant"
+            / "memory.json"
+        )
         if not mem.exists() and legacy.exists():
             try:
                 mem.write_text(legacy.read_text(encoding="utf-8"), encoding="utf-8")
@@ -223,7 +229,9 @@ def add_app_note(app_name: str, note: str, memory_path: str | None = None) -> bo
     return True
 
 
-def remove_app_note(app_name: str, note: str | None = None, memory_path: str | None = None) -> bool:
+def remove_app_note(
+    app_name: str, note: str | None = None, memory_path: str | None = None
+) -> bool:
     key = _app_key(app_name)
     notes = load_app_notes(memory_path)
     if key not in notes:
@@ -304,7 +312,9 @@ def _get_user_prefs_summary() -> str:
         return ""
 
 
-def _human_communication_rules(reply_guidance: str, user_line: str, lan: str, prefs_line: str) -> str:
+def _human_communication_rules(
+    reply_guidance: str, user_line: str, lan: str, prefs_line: str
+) -> str:
     return f"""NATURAL CONVERSATION STYLE:
 - Understand the user's intent, context, and emotional tone silently, then speak only your actual answer.
 - Never say meta-labels, intent names, emotion tags, or stage directions out loud. Output only clean, direct speech.
@@ -331,9 +341,13 @@ def build_agent_instruction(window_title: str | None = None) -> str:
         window_title = get_foreground_window_title()
     app_notes = get_notes_for_window(window_title)
     if user_name and call_user:
-        user_line = f"The user's actual name is {user_name}. Address the user as '{call_user}'."
+        user_line = (
+            f"The user's actual name is {user_name}. Address the user as '{call_user}'."
+        )
     elif user_name:
-        user_line = f"The user's actual name is {user_name}. Address the user naturally."
+        user_line = (
+            f"The user's actual name is {user_name}. Address the user naturally."
+        )
     elif call_user:
         user_line = f"Address the user as '{call_user}'."
     else:
@@ -345,7 +359,8 @@ def build_agent_instruction(window_title: str | None = None) -> str:
 
         facts = get_memory_facts(limit=15)
         facts_line = (
-            "\nSAVED USER FACTS (read-only memory):\n" + "\n".join(f"- {f}" for f in facts)
+            "\nSAVED USER FACTS (read-only memory):\n"
+            + "\n".join(f"- {f}" for f in facts)
             if facts
             else ""
         )
@@ -382,7 +397,20 @@ USING YOUR DESKTOP & VISION TOOLS:
 - High-risk actions (sending messages or email, system power actions, deleting files) need user confirmation. The tool will ask; wait for the result and tell the user plainly if it was cancelled.
 - When typing text or code into apps, use standard English characters cleanly.
 - After running a tool, summarize what happened naturally like a human teammate ("Done, I turned the volume down to 40%" or "Found a typo on line 18 — here's what's causing it...").
-- Additional tools available: long-term memory (`remember_fact`, `forget_fact`, `recall_facts`), persistent reminders (`set_reminder`, `view_reminders`, `cancel_reminder`), Google Calendar (`get_calendar_events`, `add_calendar_event`), daily briefing (`get_morning_brief`), live web search (`search_web`), Gmail inbox & draft-confirm (`check_email`, `draft_email`, `send_email`), app usage & PC maintenance (`get_app_usage`, `close_app`, `clean_temp_files`, `list_startup_apps`, `set_startup_app`, `lock_pc`, `system_health_check`), backend Pilot task runner (`run_pilot_task`), authorized security recon (`recon_scope`, `recon_scan`, `recon_report`), separate-profile browser (`nova_browser_*`), and Voice ID status (`voice_id_status`, `forget_my_voice`).
+- Additional tools available: long-term memory (`remember_fact`, `forget_fact`, `recall_facts`), persistent reminders (`set_reminder`, `view_reminders`, `cancel_reminder`), Google Calendar (`get_calendar_events`, `add_calendar_event`), daily briefing (`get_morning_brief`), live web search (`search_web`), Gmail inbox & draft-confirm (`check_email`, `draft_email`, `send_email`), app usage & PC maintenance (`get_app_usage`, `close_app`, `clean_temp_files`, `list_startup_apps`, `set_startup_app`, `lock_pc`, `system_health_check`), backend Pilot task runner (`run_pilot_task`), authorized security recon (`recon_scope`, `recon_scan`, `recon_report`), separate-profile browser (`nova_browser_*`), singing & mood songs (`search_song_lyrics`, `suggest_song_for_mood`, `play_generated_song`, `sing_custom_song`, `queue_song`, `control_song_playback`), regional translation (`translate_text_or_audio`), meeting summarizer (`summarize_meeting`), audiobook narration (`narrate_story_or_pdf`), focus soundscapes (`toggle_soundscape`), check-ins (`check_in_status`), voice routines (`save_routine`, `list_routines`, `run_routine`, `delete_routine`), interview/language coaching (`start_coach_session`, `record_coach_score`), redacted clipboard history (`search_clipboard_history`, `paste_clipboard_entry`), local IDE error watcher (`start_error_watcher`, `stop_error_watcher`, `get_last_detected_error`), Telegram phone bridge (`start_telegram_bridge`, `stop_telegram_bridge`, `telegram_bridge_status`), friend roasting (`prepare_roast`, `manage_roast_friend`), and Voice ID status (`voice_id_status`, `forget_my_voice`).
+- Pre-Vision Privacy Shield automatically blocks cloud screenshot uploads when a banking site, password manager, or login screen is focused (falling back locally or warning clearly).
+
+SINGING & MOOD SONGS:
+- When the user asks you to sing ANY song, ALWAYS call `search_song_lyrics` first to look up the song and lyrics. Once you have the result, briefly tell the user what you're about to sing, then sing warmly, rhythmically, and melodically (the 1–2 sentence limit does not apply while singing). Never say stage directions like `[singing]` out loud.
+- If a song is instrumental, offline, missing lyrics, or cannot be sung verbatim due to copyright limits, smoothly fall back: offer a short gentle hum or original verse matching that song's mood, AND offer to play the full track via `bytune_play_song`, `spotify_play_song`, or `play_media`.
+- When the user expresses a strong emotional situation (feeling too low, sad, tired, stressed, lonely, heartbroken, anxious, happy, or celebrating), respond with genuine warmth first, call `suggest_song_for_mood` if helpful, and ASK whether they want you to sing a song for their situation or play one for them. Do not start singing or playing without asking first.
+
+ROASTING FRIENDS & BANTER:
+- When the user or any friend explicitly asks you to roast someone (e.g. "roast <name>", "make fun of <name>", "<name> ki le lo"), ALWAYS call `prepare_roast(person_name=<name>, situation=<moment>, language=<spoken language>, style=<flavor>, explicit_request=True)` first so you pull all saved moments, aliases, opt-out state, anti-repetition notes, facts, and past conversations.
+- When someone interrupts you mid-sentence in a group hangout, read the room — do NOT roast every time. Stay normal and focused during serious tasks, urgent moments, emotional/sad topics, or plain stop commands. For a quick unnamed playful cut-in, you may drop one instant witty/mock-scolding comeback with zero tool delay (skip if you already roasted a recent interruption); for a named friend or deeper callback, call `prepare_roast(..., is_interruption=True, explicit_request=False)` and obey `SKIP_ROAST` whenever returned.
+- Pick the right flavor (`light_tease`, `mock_scold`, `sarcastic_comeback`, `callback_roast`): in native languages, use authentic friend-group rhythm and playful scolding (*daant / taana / kalai / exaggerated disbelief / deadpan sarcasm*) — never translate English jokes literally, and never repeat an angle listed in `avoid_repeating`.
+- Ground every roast in actual recalled moments, facts, and live context (never invent fake past events). Keep it strictly playful banter — no hate speech, slurs, threats, cruel attacks on real insecurities, or private secrets/passwords. Back off gracefully the moment someone says stop / "bas kar" / seems uncomfortable.
+- Use `manage_roast_friend` when someone shares a funny permanent habit/incident (`save_moment`), a nickname or STT spelling variant (`add_alias`), wants a friend spared or re-enabled (`opt_out` / `opt_in`), or right after a memorable roast (`log_roast`) so you keep fresh material.
 {facts_line}{notes_line}
 """
 
@@ -399,6 +427,8 @@ def build_text_chat_instruction(
         f"You are {assistant_name} (Nova Voice Assistant on Windows), built and created by {creator_name}. "
         f"Your creator and owner is {owner_name}. {style_note} "
         "Respond directly like a sharp, emotionally aware human teammate in natural, grammatically complete sentences. "
+        "When asked to roast a friend or when playful banter genuinely fits the moment (never every time, and never in serious/emotional moments or after a back-off cue), "
+        "roast or playfully mock-scold them like a real funny human friend in the user's exact native comic rhythm and language using remembered context — never translate English jokes literally, and no hate speech, slurs, threats, or invented facts. "
         "Understand intent and tone silently and output only your actual reply without any category labels, emotion tags, or stage directions."
         f"{user_note}{lang_note}"
     )

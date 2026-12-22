@@ -466,6 +466,42 @@ from Tools.pc_maintenance import (
 from Tools.pilot_runner import run_pilot_task
 from Tools.reminder import pop_due_reminders
 from Tools.security_recon import recon_report, recon_scan, recon_scope
+from Tools.roast_friend import (
+    manage_roast_friend,
+    prepare_roast,
+    record_interruption,
+)
+from Tools.sing_song import search_song_lyrics, suggest_song_for_mood
+from Tools.audio_studio import (
+    control_song_playback,
+    narrate_story_or_pdf,
+    play_generated_song,
+    queue_song,
+    sing_custom_song,
+    summarize_meeting,
+    toggle_soundscape,
+    translate_text_or_audio,
+)
+from Tools.companion_tools import (
+    check_in_status,
+    delete_routine,
+    list_routines,
+    record_coach_score,
+    run_routine,
+    save_routine,
+    start_coach_session,
+)
+from Tools.power_tools import (
+    clipboard_monitor,
+    get_last_detected_error,
+    paste_clipboard_entry,
+    search_clipboard_history,
+    start_error_watcher,
+    start_telegram_bridge,
+    stop_error_watcher,
+    stop_telegram_bridge,
+    telegram_bridge_status,
+)
 from Tools.voice_id import forget_my_voice, voice_id_status
 
 
@@ -612,6 +648,37 @@ class UltimateAdvancedNova(Agent):
             extract_text_from_image,
             describe_image_for_accessibility,
             identify_objects_in_image,
+            # Media & Singing
+            search_song_lyrics,
+            suggest_song_for_mood,
+            play_generated_song,
+            sing_custom_song,
+            queue_song,
+            control_song_playback,
+            translate_text_or_audio,
+            summarize_meeting,
+            narrate_story_or_pdf,
+            toggle_soundscape,
+            # Companion & Routines
+            check_in_status,
+            save_routine,
+            list_routines,
+            delete_routine,
+            run_routine,
+            start_coach_session,
+            record_coach_score,
+            # Smart Power Tools
+            search_clipboard_history,
+            paste_clipboard_entry,
+            start_error_watcher,
+            stop_error_watcher,
+            get_last_detected_error,
+            start_telegram_bridge,
+            stop_telegram_bridge,
+            telegram_bridge_status,
+            # Friend roasting & banter
+            prepare_roast,
+            manage_roast_friend,
             # Media & Spotify
             open_spotify,
             spotify_next,
@@ -859,12 +926,23 @@ class UltimateAdvancedNova(Agent):
             "yes",
         )
 
+        try:
+            max_out_tokens = max(
+                256,
+                min(
+                    4096,
+                    int(os.getenv("NOVA_MAX_OUTPUT_TOKENS", "1024").strip() or "1024"),
+                ),
+            )
+        except ValueError:
+            max_out_tokens = 1024
+
         return RealtimeModel(
             model=model_name,
             api_key=api_key,
             voice=voice_name,
             temperature=0.65,
-            max_output_tokens=512,
+            max_output_tokens=max_out_tokens,
             enable_affective_dialog=affective,
             proactivity=proactive,
             thinking_config=genai_types.ThinkingConfig(
@@ -1275,6 +1353,12 @@ async def entrypoint(ctx: agents.JobContext):
     # Global safety gate: double-Esc abort, drive-mode takeover, mode state.
     safety_gate.start_listener()
     start_app_tracker()
+    if os.getenv("NOVA_CLIPBOARD_HISTORY", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    ):
+        clipboard_monitor.start()
     event_loop = asyncio.get_running_loop()
     current_session: Dict[str, Any] = {"session": None}
 
@@ -1866,13 +1950,24 @@ async def entrypoint(ctx: agents.JobContext):
                 if instant_router.looks_instant(enhanced):
                     asyncio.create_task(_run_instant(enhanced, session))
                 # Freefall-style instant stop: no model needed while Nova talks.
-                if instant_stop_enabled and _INSTANT_STOP_RE.match(txt.lower()):
+                is_stop_cmd = instant_stop_enabled and bool(
+                    _INSTANT_STOP_RE.match(txt.lower())
+                )
+                if is_stop_cmd:
                     state = str(getattr(session, "agent_state", "") or "").lower()
                     if state in ("thinking", "speaking"):
                         print(
                             "⚡ [INSTANT] Stop command heard. Interrupting.", flush=True
                         )
                         asyncio.create_task(session.interrupt())
+                elif (
+                    final
+                    and txt.lower() != "<noise>"
+                    and sum(1 for ch in txt if ch.isalnum()) >= 2
+                    and str(getattr(session, "agent_state", "") or "").lower()
+                    == "speaking"
+                ):
+                    record_interruption()
             except Exception:
                 pass
 

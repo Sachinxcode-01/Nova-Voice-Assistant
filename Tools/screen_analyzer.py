@@ -17,6 +17,7 @@ import base64
 import io
 import logging
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -301,6 +302,60 @@ def _get_active_window_title() -> str:
         return (win.title or "").strip() if win else ""
     except Exception:
         return ""
+
+
+# ─────────────────────────────────────────────
+# PRE-VISION PRIVACY SHIELD (blocks cloud uploads on sensitive windows)
+# ─────────────────────────────────────────────
+
+_PRIVACY_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    (
+        "password manager",
+        re.compile(
+            r"\b(?:1password|bitwarden|keepass\w*|lastpass|dashlane|nordpass|proton\s*pass|"
+            r"password\s+manager|saved\s+passwords|google\s+password|apple\s+passwords)\b",
+            re.I,
+        ),
+    ),
+    (
+        "banking or payment screen",
+        re.compile(
+            r"\b(?:net\s*banking|online\s+banking|hdfc|icici|axis\s+bank|kotak|sbi|"
+            r"razorpay|paytm|phonepe|google\s+pay|gpay|paypal|stripe|upi|"
+            r"checkout|credit\s+card|debit\s+card|card\s+details|"
+            r"coinbase|binance|zerodha|groww|upstox|demat|wallet)\b",
+            re.I,
+        ),
+    ),
+    (
+        "login or authentication screen",
+        re.compile(
+            r"\b(?:log\s*in|sign\s*in|enter\s+password|forgot\s+password|reset\s+password|"
+            r"change\s+password|two[- ]factor|2fa|mfa|otp|verification\s+code|"
+            r"authenticate|api\s+keys?|credentials|private\s+browsing|incognito|inprivate)\b",
+            re.I,
+        ),
+    ),
+)
+
+
+def is_sensitive_screen(window_title: str) -> Optional[str]:
+    """Return a short reason when cloud screenshot upload should be blocked, else None."""
+    if os.getenv("NOVA_PRIVACY_SHIELD", "1").strip().lower() in ("0", "false", "no", "off"):
+        return None
+    title = (window_title or "").strip()
+    if not title:
+        return None
+    for label, pattern in _PRIVACY_PATTERNS:
+        if pattern.search(title):
+            return label
+    extra_raw = os.getenv("NOVA_PRIVACY_KEYWORDS", "").strip()
+    if extra_raw:
+        low = title.lower()
+        for kw in (part.strip().lower() for part in extra_raw.split(",")):
+            if kw and kw in low:
+                return f"protected window ('{kw}')"
+    return None
 
 
 # ─────────────────────────────────────────────
@@ -827,8 +882,9 @@ class HybridScreenAnalyzer:
         info_str = self.capture.format_info(meta)
         use_ui = self.cfg.show_ui if show_ui is None else show_ui
         provider_pref = (provider_override or os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider)).strip().lower()
-        has_openrouter = bool(self._openrouter_key())
-        has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
+        privacy_reason = is_sensitive_screen(meta.get("active_window", ""))
+        has_openrouter = bool(self._openrouter_key()) and privacy_reason is None
+        has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip()) and privacy_reason is None
 
         ui = None
         if use_ui:
@@ -837,7 +893,7 @@ class HybridScreenAnalyzer:
             elif provider_pref in ("auto", "gemini") and has_gemini:
                 model_badge = self.cfg.gemini_model
             else:
-                model_badge = self.cfg.ollama_model
+                model_badge = "privacy-local" if privacy_reason else self.cfg.ollama_model
             ui = ScreenAnalysisUI(query=query, model=model_badge, screenshot_info=info_str)
             ui.set_step(0, "done", f"{meta['kb']} KB")
 
@@ -847,6 +903,10 @@ class HybridScreenAnalyzer:
             used_model = ""
             result_text = ""
             errors: List[str] = []
+
+            if privacy_reason:
+                logger.info("Privacy Shield skipped cloud upload (%s): %s", privacy_reason, meta.get("active_window", ""))
+                errors.append(f"Privacy Shield blocked cloud upload ({privacy_reason})")
 
             # Path A: OpenRouter Vision (primary cloud vision when OPENROUTER_API_KEY is set)
             if provider_pref in ("auto", "openrouter") and has_openrouter:
@@ -909,6 +969,19 @@ class HybridScreenAnalyzer:
             elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
             if not result_text:
+                if privacy_reason and provider_pref in ("openrouter", "gemini"):
+                    return {
+                        "ok": True,
+                        "privacy_blocked": True,
+                        "provider": "privacy_shield",
+                        "model": "local-shield",
+                        "elapsed_ms": elapsed_ms,
+                        "active_window": meta.get("active_window", ""),
+                        "analysis": (
+                            f"Privacy Shield skipped uploading this screenshot to the cloud because a {privacy_reason} is focused. "
+                            "Switch to a non-sensitive window or use local Ollama/OCR if you want local-only reading."
+                        ),
+                    }
                 err_summary = " | ".join(errors) or "No vision engine available."
                 if ui:
                     ui.error(err_summary)
@@ -944,6 +1017,7 @@ class HybridScreenAnalyzer:
                 "analysis": result_text,
                 "provider": used_provider,
                 "model": used_model,
+                "privacy_blocked": privacy_reason is not None,
                 "elapsed_ms": elapsed_ms,
                 "active_window": meta.get("active_window", ""),
                 "resolution": f"{meta.get('orig_width', meta.get('width', 0))}x{meta.get('orig_height', meta.get('height', 0))}",

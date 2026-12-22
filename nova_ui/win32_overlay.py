@@ -302,6 +302,7 @@ class NativeWin32Shell:
         self.pilot_elapsed = 0.0
 
         self._cue: dict | None = None
+        self._karaoke: dict | None = None
         self._threads: list[threading.Thread] = []
 
     def start(self):
@@ -311,6 +312,7 @@ class NativeWin32Shell:
             self._run_orb_widget,
             self._run_pilot_pill,
             self._run_pointer_cue,
+            self._run_karaoke_bar,
             self._run_tray,
             self._run_esc_hook,
         ):
@@ -373,6 +375,109 @@ class NativeWin32Shell:
                 "end": now + dur,
                 "dur": dur,
             }
+
+    def show_karaoke_line(
+        self,
+        text: str,
+        next_line: str = "",
+        duration: float = 5.0,
+    ):
+        """Show a click-through bottom-center karaoke lyric line on desktop."""
+        clean = str(text or "").strip()[:110]
+        if not clean:
+            self.clear_karaoke()
+            return
+        now = time.monotonic()
+        dur = max(0.5, min(30.0, float(duration)))
+        with self._lock:
+            self._karaoke = {
+                "text": clean,
+                "next": str(next_line or "").strip()[:90],
+                "end": now + dur,
+            }
+
+    def clear_karaoke(self):
+        with self._lock:
+            self._karaoke = None
+
+    def _run_karaoke_bar(self):
+        dpi = _dpi_scale()
+        win_w = int(round(760 * dpi))
+        win_h = int(round(76 * dpi))
+        ss = 2
+        hinst = kernel32.GetModuleHandleW(None)
+        cls_name = "NovaKaraokeBarOverlay"
+
+        @WNDPROC
+        def wnd_proc(hwnd, msg, wparam, lparam):
+            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+        wc = WNDCLASSEXW()
+        wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+        wc.lpfnWndProc = wnd_proc
+        wc.hInstance = hinst
+        wc.lpszClassName = cls_name
+        user32.RegisterClassExW(ctypes.byref(wc))
+
+        sw = user32.GetSystemMetrics(SM_CXSCREEN)
+        sh = user32.GetSystemMetrics(SM_CYSCREEN)
+        x0 = (sw - win_w) // 2
+        y0 = max(20, sh - win_h - int(round(88 * dpi)))
+        ex_style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        hwnd = user32.CreateWindowExW(ex_style, cls_name, "", WS_POPUP, x0, y0, win_w, win_h, None, None, hinst, None)
+        if not hwnd:
+            return
+
+        try:
+            font_main = ImageFont.truetype("C:/Windows/Fonts/segoeuib.ttf", int(20 * dpi * ss))
+            font_next = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", int(13 * dpi * ss))
+        except Exception:
+            font_main = ImageFont.load_default()
+            font_next = ImageFont.load_default()
+
+        shown = False
+        last_key = ("", "")
+        msg = wt.MSG()
+        while not self._stop.is_set():
+            while user32.PeekMessageW(ctypes.byref(msg), hwnd, 0, 0, 1):
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+
+            now = time.monotonic()
+            with self._lock:
+                data = dict(self._karaoke) if self._karaoke else None
+
+            if not data or now >= data["end"]:
+                if shown:
+                    user32.ShowWindow(hwnd, SW_HIDE)
+                    shown = False
+                    last_key = ("", "")
+                time.sleep(0.08)
+                continue
+
+            key = (data["text"], data["next"])
+            if not shown:
+                user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+                shown = True
+
+            if key != last_key:
+                last_key = key
+                img = Image.new("RGBA", (win_w * ss, win_h * ss), (0, 0, 0, 0))
+                d = ImageDraw.Draw(img)
+                d.rounded_rectangle(
+                    (4, 4, win_w * ss - 5, win_h * ss - 5),
+                    radius=int(16 * dpi * ss),
+                    fill=(12, 14, 22, 215),
+                    outline=(62, 230, 255, 190),
+                    width=max(2, ss),
+                )
+                cx = (win_w * ss) // 2
+                main_y = int(win_h * ss * (0.37 if data["next"] else 0.5))
+                d.text((cx, main_y), data["text"], fill=(255, 255, 255, 250), font=font_main, anchor="mm")
+                if data["next"]:
+                    d.text((cx, int(win_h * ss * 0.74)), data["next"], fill=(175, 200, 220, 210), font=font_next, anchor="mm")
+                self._blit_pil_to_layered(hwnd, img.resize((win_w, win_h), Image.Resampling.LANCZOS))
+            time.sleep(0.05)
 
     def _run_pointer_cue(self):
         dpi = _dpi_scale()
