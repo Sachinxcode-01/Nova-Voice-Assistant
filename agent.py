@@ -190,6 +190,7 @@ from Tools.code_handler import fix_code_error
 from Tools.file_searching import find_and_open, list_folder
 from Tools.press_key import press_key, use_smart_clipboard
 from Tools.open_app import open_app
+from Tools.developer_mode import turn_on_developer_mode
 from Tools.scan_system_for_viruses import scan_system_for_viruses
 from Tools.time_volume_bright import (
     control_screen_brightness,
@@ -517,6 +518,16 @@ from Tools.power_tools import (
     stop_telegram_bridge,
     telegram_bridge_status,
 )
+from Tools.continuity_bridge import (
+    continuity_bridge,
+    continuity_bridge_status,
+    get_phone_inbox,
+    pair_continuity_device,
+    send_screenshot_to_phone,
+    send_to_phone,
+    start_continuity_bridge,
+    stop_continuity_bridge,
+)
 from Tools.voice_id import forget_my_voice, voice_id_status
 
 
@@ -574,6 +585,7 @@ class UltimateAdvancedNova(Agent):
             search_web,
             get_time_info,
             open_app,
+            turn_on_developer_mode,
             get_system_info_deep,
             get_weather,
             manage_window,
@@ -695,6 +707,14 @@ class UltimateAdvancedNova(Agent):
             start_telegram_bridge,
             stop_telegram_bridge,
             telegram_bridge_status,
+            # Cross-Device Continuity Bridge (Local LAN)
+            start_continuity_bridge,
+            stop_continuity_bridge,
+            continuity_bridge_status,
+            pair_continuity_device,
+            send_to_phone,
+            get_phone_inbox,
+            send_screenshot_to_phone,
             # Friend roasting & banter
             prepare_roast,
             manage_roast_friend,
@@ -1392,6 +1412,15 @@ async def entrypoint(ctx: agents.JobContext):
         "no",
     ):
         clipboard_monitor.start()
+    if os.getenv("NOVA_CONTINUITY_AUTOSTART", "0").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    ):
+        try:
+            continuity_bridge.start()
+        except Exception as _cont_exc:
+            logger.warning("Continuity bridge autostart failed: %s", _cont_exc)
     event_loop = asyncio.get_running_loop()
     current_session: Dict[str, Any] = {"session": None}
 

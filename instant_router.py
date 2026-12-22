@@ -11,6 +11,7 @@ waiting for the voice LLM:
     zoom in / zoom out
     switch window
     open <app or domain>      -> Tools.open_app.open_app() / browser URL
+    turn on developer mode    -> Tools.developer_mode.turn_on_developer_mode()
     switch to dry-run/background/drive/guide mode -> safety_gate.set_mode()
 """
 
@@ -134,6 +135,11 @@ def match(text: str, now: Optional[float] = None) -> Optional[InstantAction]:
         mode = re.sub(r"[\s-]+", "-", m.group(1).lower())
         if mode in ("dry-run", "background", "drive", "guide"):
             return InstantAction("mode", value=mode, reply=f"Switched to {mode} mode.")
+
+    from Tools.developer_mode import is_developer_mode_command
+
+    if is_developer_mode_command(s):
+        return InstantAction("developer_mode", reply="Turning on developer mode.")
 
     m = _SCROLL.match(low)
     if m:
@@ -271,6 +277,11 @@ async def execute_instant(text: str) -> tuple[bool, str]:
                 ctypes.windll.user32.keybd_event(action.amount, 0, 0, 0)
                 ctypes.windll.user32.keybd_event(action.amount, 0, 2, 0)
             return True, action.reply
+        if action.kind == "developer_mode":
+            from Tools.developer_mode import turn_on_developer_mode
+
+            result = await turn_on_developer_mode()
+            return True, str(result)
         if action.kind == "mode":
             from safety_gate import set_mode
 
@@ -333,6 +344,7 @@ if __name__ == "__main__":
         "switch to background mode": ("mode", "background", 0),
         "switch to drive mode": ("mode", "drive", 0),
         "dry run mode": ("mode", "dry-run", 0),
+        "turn on developer mode": ("developer_mode", "", 0),
     }
     for phrase, (kind, value, amount) in checks.items():
         act = match(phrase, now=now)
