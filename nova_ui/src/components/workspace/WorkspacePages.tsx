@@ -26,7 +26,7 @@ const LANG_ENV_MAP: Record<string, string> = {
 export function WorkspacePages() {
   const [geminiModel, setGeminiModel] = createSignal('gemini-2.5-flash-native-audio-preview-12-2025');
   const [visionProvider, setVisionProvider] = createSignal('auto');
-  const [openrouterModel, setOpenrouterModel] = createSignal('google/gemini-2.5-flash');
+  const [openrouterModel, setOpenrouterModel] = createSignal('google/gemini-2.5-flash-lite');
   const [googleKey, setGoogleKey] = createSignal('');
   const [groqKey, setGroqKey] = createSignal('');
   const [tavilyKey, setTavilyKey] = createSignal('');
@@ -187,7 +187,7 @@ export function WorkspacePages() {
         NOVA_VOICE: LOCKED_VOICE,
         NOVA_GEMINI_MODEL: geminiModel().trim() || 'gemini-2.5-flash-native-audio-preview-12-2025',
         SCREEN_VISION_PROVIDER: visionProvider(),
-        OPENROUTER_VISION_MODEL: openrouterModel().trim() || 'google/gemini-2.5-flash',
+        OPENROUTER_VISION_MODEL: openrouterModel().trim() || 'google/gemini-2.5-flash-lite',
         ...(googleKey().trim() ? { GOOGLE_API_KEY: googleKey().trim() } : {}),
         ...(groqKey().trim() ? { GROQ_API_KEY: groqKey().trim() } : {}),
         ...(tavilyKey().trim() ? { TAVILY_API_KEY: tavilyKey().trim() } : {}),
@@ -847,7 +847,7 @@ export function WorkspacePages() {
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>OPENROUTER_VISION_MODEL</span>
-                  <input type="text" placeholder="google/gemini-2.5-flash" value={openrouterModel()} onInput={(e) => setOpenrouterModel(e.currentTarget.value)} style={inputStyle} />
+                  <input type="text" placeholder="google/gemini-2.5-flash-lite" value={openrouterModel()} onInput={(e) => setOpenrouterModel(e.currentTarget.value)} style={inputStyle} />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>OLLAMA_HOST</span>

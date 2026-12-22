@@ -53,6 +53,10 @@ try:
 except Exception:
     pass
 
+# Keep one active Gemini key in-process to avoid google_genai dual-key warnings.
+if os.environ.get("GOOGLE_API_KEY", "").strip() and os.environ.get("GEMINI_API_KEY", "").strip():
+    os.environ.pop("GEMINI_API_KEY", None)
+
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger("nova.agent")
 logger.setLevel(logging.INFO)

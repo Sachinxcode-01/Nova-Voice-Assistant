@@ -76,7 +76,11 @@ if defined SIGNTOOL (
 )
 
 REM Generate SHA-256 verification manifest and setup release manifest (.txt)
-powershell -NoProfile -Command "$h = (Get-FileHash -Path '%SETUP_EXE%' -Algorithm SHA256).Hash; $sz = (Get-Item '%SETUP_EXE%').Length; $exeH = (Get-FileHash -Path '%ROOT%\dist\NovaVoiceAssistant\NovaVoiceAssistant.exe' -Algorithm SHA256).Hash; \"$h  NovaVoiceAssistant-Setup.exe`r`nBytes: $sz\" | Set-Content -Path '%ROOT%\output\NovaVoiceAssistant-Setup.sha256.txt' -Encoding UTF8; \"NovaVoiceAssistant Windows Installer Release Manifest`r`n================================================`r`nInstaller : NovaVoiceAssistant-Setup.exe`r`nInstaller SHA-256 : $h`r`nInstaller Size    : $sz bytes`r`nApplication EXE   : NovaVoiceAssistant.exe`r`nApp EXE SHA-256   : $exeH`r`nRuntime Mode      : Chrome/Browser UI + Live Terminal Logs (Chats, Tools, Stats, Errors)`r`nSecurity          : Windows DPAPI Secret Vault, NTFS ACLs, Strict Loopback CORS/Origin/Host, Owner Lock`r`nRequirements      : Windows 10/11 x64, GOOGLE_API_KEY (and optional LIVEKIT_* for voice)`r`n\" | Set-Content -Path '%ROOT%\output\NovaVoiceAssistant-Setup.txt' -Encoding UTF8"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%NOVA_UI%write_manifest.ps1" -SetupExe "%SETUP_EXE%" -AppExe "%ROOT%\dist\NovaVoiceAssistant\NovaVoiceAssistant.exe" -OutDir "%ROOT%\output"
+if errorlevel 1 (
+    echo [ERROR] Failed to write release manifests.
+    popd & exit /b 1
+)
 
 echo(
 echo ===========================================================
