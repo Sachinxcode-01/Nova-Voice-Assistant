@@ -78,10 +78,12 @@ async def _speak_instruction(session: Any, instruction: str) -> None:
     """Speak a proactive prompt safely across Gemini Live 2.5 and 3.1 models.
 
     `gemini-3.1-flash-live-preview` marks `mutable_chat_context=False`, so LiveKit's
-    `session.generate_reply()` raises RealtimeError there. Fallback to realtime text input.
+    `session.generate_reply()` raises RealtimeError there. Fallback to realtime text
+    input and never fall through to `generate_reply()` on 3.1 Live models.
     """
     if session is None or not instruction:
         return
+    is_non_mutable = "3.1" in os.getenv("NOVA_GEMINI_MODEL", "gemini-3.1-flash-live-preview").lower()
     try:
         activity = getattr(session, "_activity", None)
         rt = (
@@ -90,14 +92,22 @@ async def _speak_instruction(session: Any, instruction: str) -> None:
             else None
         )
         model = getattr(rt, "_realtime_model", None) if rt is not None else None
+        model_name = str(getattr(model, "model", "") or "").lower()
         caps = getattr(model, "capabilities", None)
-        if caps is not None and not getattr(caps, "mutable_chat_context", True):
+        if (
+            "3.1" in model_name
+            or (caps is not None and not getattr(caps, "mutable_chat_context", True))
+        ):
+            is_non_mutable = True
+        if is_non_mutable:
             active = getattr(rt, "_active_session", None)
             if active is not None:
                 await active.send_realtime_input(text=instruction)
             return
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Proactive speak skipped: %s", exc)
+        if is_non_mutable:
+            return
     await session.generate_reply(instructions=instruction)
 
 
@@ -142,6 +152,7 @@ from Tools.context_aware import (
     predict_next,
     record_command,
 )
+from Tools.emotion_engine import EmotionEngine
 from Tools.voice_enhancer import enhance
 
 # =========================
@@ -483,8 +494,10 @@ from Tools.audio_studio import (
     translate_text_or_audio,
 )
 from Tools.companion_tools import (
+    capture_care_note,
     check_in_status,
     delete_routine,
+    get_proactive_care_prompt,
     list_routines,
     record_coach_score,
     run_routine,
@@ -546,6 +559,7 @@ class UltimateAdvancedNova(Agent):
         self._chat_log_path = _get_log_path()
         self._memory_path = get_memory_path()
         self._voice_name = _resolve_gemini_voice()
+        self._emotion = EmotionEngine(persist=True)
 
         self._seen_notifications: set = set()
         self._notifications_primed = False
@@ -879,7 +893,9 @@ class UltimateAdvancedNova(Agent):
         ]
 
         super().__init__(
-            instructions=build_agent_instruction(),
+            instructions=build_agent_instruction(
+                emotion_context=self._emotion.format_prompt_block()
+            ),
             tools=tool_list,
             llm=self._init_llm(),
         )
@@ -1069,7 +1085,7 @@ class UltimateAdvancedNova(Agent):
 
         instruction = (
             f"A new {app} notification just arrived from '{title}': '{body}'. "
-            f"Tell the user naturally in one brief spoken sentence in their language."
+            f"Tell the user naturally in one brief spoken sentence in the active conversation language (default Hindi; Kannada or another language only if explicitly requested)."
         )
         if self._current_session:
             try:
@@ -1142,7 +1158,7 @@ class UltimateAdvancedNova(Agent):
         text = reminder["text"]
         instruction = (
             f'The user\'s reminder is due right now: "{text}". '
-            f"Speak up warmly and clearly to remind them in their preferred language."
+            f"Speak up warmly and clearly to remind them in the active conversation language (default Hindi; Kannada or another language only if explicitly requested)."
         )
         if self._current_session:
             try:
@@ -1489,6 +1505,54 @@ async def entrypoint(ctx: agents.JobContext):
         "assistant_text": "",
     }
 
+    # Emotional steering & lightweight acoustic energy accumulator.
+    emotion_state: Dict[str, Any] = {
+        "last_push": 0.0,
+        "last_sig": None,
+        "rms_sum": 0.0,
+        "rms_count": 0,
+    }
+
+    async def _sync_emotion(snap: Any, changed: bool, *, force: bool = False) -> None:
+        if not changed and not force:
+            return
+        sig = snap.signature()
+        if not force and sig == emotion_state["last_sig"]:
+            return
+        emotion_state["last_sig"] = sig
+        print(
+            f"💭 [EMOTION] mood={snap.mood} | intensity={snap.intensity} | "
+            f"traj={snap.trajectory} | src={snap.source}"
+            + (" | CRISIS" if snap.crisis else ""),
+            flush=True,
+        )
+        asyncio.create_task(
+            agent._emit_bridge_event(
+                {"type": "emotion_state", "state": snap.to_dict()}
+            )
+        )
+        now_m = time.monotonic()
+        urgent = bool(
+            snap.crisis
+            or (
+                snap.mood in ("heartbreak", "sad", "lonely", "anxious", "angry")
+                and snap.intensity == "strong"
+            )
+        )
+        if not urgent and not force and (now_m - float(emotion_state["last_push"])) < 4.0:
+            return
+        emotion_state["last_push"] = now_m
+        instr = build_agent_instruction(
+            app_notes_state.get("title") or "",
+            emotion_context=agent._emotion.format_prompt_block(),
+        )
+        if instr != app_notes_state.get("instructions"):
+            app_notes_state["instructions"] = instr
+            try:
+                await agent.update_instructions(instr)
+            except Exception as emo_err:
+                logger.debug(f"Emotion instruction update skipped: {emo_err}")
+
     def _mark_user_activity(text: str = "", *, remember: bool = False) -> None:
         """User spoke: reset the quiet timer and the follow-up counter."""
         idle["last_user_at"] = time.monotonic()
@@ -1539,19 +1603,42 @@ async def entrypoint(ctx: agents.JobContext):
                     " | ".join(idle["user_texts"][-2:]) or "(no words captured)"
                 )
                 last_reply = (idle["assistant_text"] or "(no reply captured)")[:240]
-                instruction = (
-                    f"The user has been quiet for about {mins} minute(s) after your last exchange. "
-                    f"Recent conversation:\nUser said: {recent_user}\nYour last reply: {last_reply}\n"
-                    "Continue like a close, curious human friend. Ask ONE short, natural follow-up "
-                    "question or share one small thought that explores that same topic a little more "
-                    "(for example what they think, how it went, or an interesting detail about it). "
-                    "Do not repeat your last sentence. Do not call any tools. Speak in the user's "
-                    "preferred language. Keep it to one sentence, under 20 words."
-                )
-                print(
-                    f"🤫 [IDLE] User quiet for ~{mins} min. Asking a follow-up about the conversation.",
-                    flush=True,
-                )
+                emo_snap = agent._emotion.snapshot()
+                care_info = get_proactive_care_prompt(mood=emo_snap.mood)
+                if care_info is not None:
+                    instruction = (
+                        f"The user has been quiet for about {mins} minute(s). "
+                        f"{care_info['prompt']} "
+                        "Do not repeat your last sentence. Do not name mood labels or say stage directions. "
+                        "Do not call any tools. Speak in the active conversation language "
+                        "(default Hindi; Kannada or another language only if explicitly requested). "
+                        "Keep it to one short, warm, caring sentence, under 22 words."
+                    )
+                    print(
+                        f"💛 [CARE] Proactive check-in ({care_info['kind']}).",
+                        flush=True,
+                    )
+                    asyncio.create_task(
+                        agent._emit_bridge_event(
+                            {"type": "care_checkin", "kind": care_info["kind"]}
+                        )
+                    )
+                else:
+                    mood_guidance = agent._emotion.get_idle_guidance()
+                    instruction = (
+                        f"The user has been quiet for about {mins} minute(s) after your last exchange. "
+                        f"Recent conversation:\nUser said: {recent_user}\nYour last reply: {last_reply}\n"
+                        f"Current emotional context: mood={emo_snap.mood} ({emo_snap.intensity}). "
+                        f"{mood_guidance} "
+                        "Continue like a close, emotionally present human friend. "
+                        "Do not repeat your last sentence. Do not name the mood label or say stage directions. "
+                        "Do not call any tools. Speak in the active conversation "
+                        "language (default Hindi; Kannada or another language only if explicitly requested). Keep it to one short warm sentence, under 20 words."
+                    )
+                    print(
+                        f"🤫 [IDLE] User quiet for ~{mins} min. Asking a follow-up about the conversation.",
+                        flush=True,
+                    )
                 try:
                     await asyncio.wait_for(
                         _speak_instruction(session, instruction), timeout=30.0
@@ -1588,6 +1675,8 @@ async def entrypoint(ctx: agents.JobContext):
             # and masking real multi-second reply delays as 0.02s–0.4s.
             if rms >= 0.025:
                 latency["last_voice"] = now
+                emotion_state["rms_sum"] += rms
+                emotion_state["rms_count"] += 1
                 if not latency["user_speaking"]:
                     # Keep latency window focused on active turns; drop stale markers (>15s old)
                     # only when no reply is currently pending in thinking.
@@ -1613,6 +1702,11 @@ async def entrypoint(ctx: agents.JobContext):
                 last_voice = float(latency.get("last_voice") or now)
                 latency["detect_s"] = max(0.0, last_voice - started) if started else 0.0
                 latency["speech_end"] = last_voice
+                if emotion_state["rms_count"] > 0:
+                    avg_rms = emotion_state["rms_sum"] / emotion_state["rms_count"]
+                    emotion_state["rms_sum"] = 0.0
+                    emotion_state["rms_count"] = 0
+                    agent._emotion.observe_acoustic(avg_rms, latency["detect_s"])
         except Exception:
             pass
 
@@ -1946,6 +2040,22 @@ async def entrypoint(ctx: agents.JobContext):
                         )
                     except Exception:
                         pass
+                    if (
+                        txt.lower() != "<noise>"
+                        and sum(1 for ch in txt if ch.isalnum()) >= 2
+                    ):
+                        try:
+                            capture_care_note(txt)
+                        except Exception:
+                            pass
+                        try:
+                            emo_snap, emo_changed = agent._emotion.observe_text(txt)
+                            if emo_changed:
+                                asyncio.create_task(
+                                    _sync_emotion(emo_snap, emo_changed)
+                                )
+                        except Exception:
+                            pass
                 # Zero-LLM instant commands (~20 ms) before the model reply.
                 if instant_router.looks_instant(enhanced):
                     asyncio.create_task(_run_instant(enhanced, session))
@@ -2001,6 +2111,20 @@ async def entrypoint(ctx: agents.JobContext):
                         if clean_text != chat_summary["last_logged_user"]:
                             chat_summary["last_logged_user"] = clean_text
                             print(f"🧑 [{ts_lbl}] USER   : {clean_text}", flush=True)
+                        try:
+                            capture_care_note(clean_text)
+                        except Exception:
+                            pass
+                        try:
+                            emo_snap, emo_changed = agent._emotion.observe_text(
+                                clean_text
+                            )
+                            if emo_changed:
+                                asyncio.create_task(
+                                    _sync_emotion(emo_snap, emo_changed)
+                                )
+                        except Exception:
+                            pass
                         # Proactive suggestion based on learned per-app and sequence patterns.
                         asyncio.create_task(
                             _emit_context_suggestions(
@@ -2041,9 +2165,22 @@ async def entrypoint(ctx: agents.JobContext):
                 )
                 if topic == "lk.control" and raw:
                     payload = json.loads(raw)
-                    if payload.get("type") == "interrupt":
+                    ptype = payload.get("type")
+                    if ptype == "interrupt":
                         print("[CONTROL] Interrupt signal received from UI", flush=True)
                         asyncio.create_task(session.interrupt())
+                    elif ptype == "voice_tone":
+                        emo_snap, emo_changed = agent._emotion.observe_voice_tone(
+                            mood=str(payload.get("mood") or "neutral"),
+                            confidence=float(payload.get("confidence") or 0.0),
+                            energy=float(payload.get("energy") or 0.0),
+                            pitch_hz=float(payload.get("pitchHz") or 0.0),
+                            speech_rate=float(payload.get("speechRate") or 0.0),
+                        )
+                        if emo_changed:
+                            asyncio.create_task(
+                                _sync_emotion(emo_snap, emo_changed)
+                            )
             except Exception:
                 pass
 
@@ -2192,7 +2329,10 @@ async def entrypoint(ctx: agents.JobContext):
                     notes_block = get_notes_for_window(title)
                     if notes_block != app_notes_state.get("notes_block"):
                         app_notes_state["notes_block"] = notes_block
-                        instr = build_agent_instruction(title)
+                        instr = build_agent_instruction(
+                            title,
+                            emotion_context=agent._emotion.format_prompt_block(),
+                        )
                         if instr != app_notes_state["instructions"]:
                             app_notes_state["instructions"] = instr
                             try:
@@ -2226,7 +2366,10 @@ async def entrypoint(ctx: agents.JobContext):
             current_session["session"] = session
             try:
                 safety_gate.set_target(await asyncio.to_thread(foreground_window_title))
-                initial_instr = build_agent_instruction(app_notes_state["title"] or "")
+                initial_instr = build_agent_instruction(
+                    app_notes_state["title"] or "",
+                    emotion_context=agent._emotion.format_prompt_block(),
+                )
                 if initial_instr != app_notes_state["instructions"]:
                     app_notes_state["instructions"] = initial_instr
                     await agent.update_instructions(initial_instr)

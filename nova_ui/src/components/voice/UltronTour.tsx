@@ -129,10 +129,11 @@ export function UltronTour() {
     try {
       const base = ultronStore.getBackendHttpBase();
       const langMap: Record<string, string> = {
+        'hi-IN': 'Hindi',
+        'kn-IN': 'Kannada',
         'en-IN': 'English and Hindi',
         'en-GB': 'English (UK)',
         'en-US': 'English (US)',
-        'hi-IN': 'Hindi',
       };
       const payload: Record<string, string> = {
         USER_NAME: cur.actualName.trim(),
@@ -495,14 +496,15 @@ export function UltronTour() {
                 value={s().lang}
                 onChange={(e) =>
                   ultronStore.updateSettings({
-                    lang: e.currentTarget.value as 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN',
+                    lang: e.currentTarget.value as 'hi-IN' | 'kn-IN' | 'en-IN' | 'en-GB' | 'en-US',
                   })
                 }
               >
+                <option value="hi-IN">{`Hindi (default · ${name()} replies in Hindi)`}</option>
+                <option value="kn-IN">{`Kannada (${name()} replies in Kannada)`}</option>
                 <option value="en-IN">English (India) & Hindi</option>
                 <option value="en-GB">English (UK)</option>
                 <option value="en-US">English (US)</option>
-                <option value="hi-IN">{`Hindi (${name()} replies in Hindi)`}</option>
               </select>
             </div>
 
@@ -512,7 +514,7 @@ export function UltronTour() {
                 <input
                   id="tour-voice"
                   type="text"
-                  value="Leda (LiveKit · Indian English / Hindi)"
+                  value="Leda (LiveKit · Hindi / English / Kannada)"
                   readOnly
                 />
               </div>

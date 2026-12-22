@@ -750,7 +750,7 @@ def _health_payload() -> dict[str, Any]:
             or creator_name,
             "userName": os.environ.get("USER_NAME", ""),
             "callUser": os.environ.get("NOVA_CALL_USER", ""),
-            "language": os.environ.get("LAN", "English and Hindi"),
+            "language": os.environ.get("LAN", "Hindi"),
             "voice": "Leda",
             "geminiModel": os.environ.get(
                 "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
@@ -946,7 +946,7 @@ def _print_status_dashboard(
     ).strip()
     user_name = os.environ.get("USER_NAME", "").strip() or "Not set"
     call_user = os.environ.get("NOVA_CALL_USER", "").strip() or "sir"
-    lang_name = os.environ.get("LAN", "English and Hindi")
+    lang_name = os.environ.get("LAN", "Hindi")
     vp = _read_voiceprint_status()
 
     if not has_lk:
@@ -1280,10 +1280,11 @@ class BridgeHub:
                 await self.broadcast(self.last_context_suggestion)
             if mtype == "set_settings" and isinstance(s, dict):
                 lang_map = {
+                    "hi-IN": "Hindi",
+                    "kn-IN": "Kannada",
                     "en-IN": "English and Hindi",
                     "en-GB": "English (UK)",
                     "en-US": "English (US)",
-                    "hi-IN": "Hindi",
                 }
                 updates: dict[str, str] = {}
                 if s.get("assistantName"):
@@ -1346,6 +1347,22 @@ class BridgeHub:
 
         if mtype == "voice_tone":
             mood = str(data.get("mood") or "neutral").strip().lower()
+            try:
+                eng = getattr(self, "_emotion_engine", None)
+                if eng is None:
+                    from Tools.emotion_engine import EmotionEngine
+
+                    eng = EmotionEngine(persist=True)
+                    self._emotion_engine = eng
+                eng.observe_voice_tone(
+                    mood=mood,
+                    confidence=float(data.get("confidence") or 0.0),
+                    energy=float(data.get("energy") or 0.0),
+                    pitch_hz=float(data.get("pitchHz") or 0.0),
+                    speech_rate=float(data.get("speechRate") or 0.0),
+                )
+            except Exception:
+                pass
             if mood != getattr(self, "_last_tone_mood", ""):
                 self._last_tone_mood = mood
                 _tlog(
@@ -1522,7 +1539,7 @@ class BridgeHub:
         ).strip()
         brain_mode = str(s.get("brain") or "cloud").strip().lower()
         lang_pref = str(
-            s.get("lang") or os.environ.get("LAN", "English and Hindi")
+            s.get("lang") or os.environ.get("LAN", "Hindi")
         ).strip()
 
         style_note = (
@@ -1536,11 +1553,41 @@ class BridgeHub:
         if call_user:
             name_parts.append(f"Always address the user as '{call_user}' when natural.")
         user_note = (" " + " ".join(name_parts)) if name_parts else ""
-        lang_note = (
-            " Reply in Hindi (Devanagari or Hinglish matching user)."
-            if lang_pref == "hi-IN"
-            else f" Preferred language context: {lang_pref}."
-        )
+        lang_code_map = {
+            "hi-IN": "Hindi",
+            "kn-IN": "Kannada",
+            "en-IN": "English and Hindi",
+            "en-GB": "English (UK)",
+            "en-US": "English (US)",
+        }
+        resolved_lang = lang_code_map.get(lang_pref, lang_pref or "Hindi")
+        try:
+            from prompts import build_language_rules
+
+            lang_note = " " + build_language_rules(resolved_lang).replace("\n", " ")
+        except Exception:
+            lang_note = (
+                " Speak Hindi by default. Switch to Kannada or any other language only when the user explicitly asks. "
+                "Keep Hindi in Hindi, English in English, and Kannada in clean, natural spoken Kannada with no grammar mistakes."
+            )
+        emotion_context = ""
+        try:
+            eng = getattr(self, "_emotion_engine", None)
+            if eng is None:
+                from Tools.emotion_engine import EmotionEngine
+
+                eng = EmotionEngine(persist=True)
+                self._emotion_engine = eng
+            eng.observe_text(text)
+            emotion_context = eng.format_prompt_block()
+            try:
+                from Tools.companion_tools import capture_care_note
+
+                capture_care_note(text)
+            except Exception:
+                pass
+        except Exception:
+            emotion_context = ""
         try:
             from prompts import build_text_chat_instruction
 
@@ -1551,6 +1598,7 @@ class BridgeHub:
                 style_note=style_note,
                 user_note=user_note,
                 lang_note=lang_note,
+                emotion_context=emotion_context,
             )
         except Exception:
             sys_prompt = (

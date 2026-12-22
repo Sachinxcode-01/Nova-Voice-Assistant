@@ -114,6 +114,11 @@ _FLAVORS: dict[str, str] = {
     "light_tease": (
         "LIGHT TEASE: Warm, grinning friend-group poking. Laugh WITH them, short and breezy."
     ),
+    "teasing_comedy": (
+        "TEASING COMEDY (funny leg-pulling & masti): Classic friend-group comedy — paint a hilarious "
+        "exaggerated scenario, funny nickname, or spot-on comparison from their real habits so everyone "
+        "bursts out laughing with zero bitterness."
+    ),
     "mock_scold": (
         "MOCK SCOLD (playful native 'daant/taana'): Sound like a dramatic, exasperated close friend "
         "scolding them with fake seriousness — rhetorical questions, exaggerated disbelief, sudden "
@@ -705,19 +710,22 @@ async def prepare_roast(
             f"- {lang_directive}\n"
             f"{streak_line}{avoid_line}"
             "- Build the punchline from the actual saved moments, facts, and conversation excerpts above — never invent fake history.\n"
+            "- Speak the roast/comedy DIRECTLY like a real friend — NEVER say 'Suniye:', 'Here is a roast:', 'Kaisa laga?', 'Kuch aur tadka?', or wrap it in quotes.\n"
+            "- NEVER apologize after a requested roast/tease (no 'mazaak ke liye maafi, ab main serious hoon' loop).\n"
             "- Keep it tight and punchy (1 to 3 crisp spoken sentences, natural pauses, no meta-labels, no stage directions, no emojis).\n"
-            "- Playful banter & mock-scolding only — never hate speech, slurs, threats, cruel attacks on real insecurities, or private secrets/passwords.\n"
-            f"- After delivering it, optionally call manage_roast_friend('log_roast', '{target_label}', '<short angle>') so you don't repeat this joke."
+            "- Playful banter, teasing comedy & mock-scolding only — never hate speech, slurs, threats, cruel attacks on real insecurities, or private secrets/passwords.\n"
+            f"- ALWAYS call manage_roast_friend('log_roast', '{target_label}', '<short angle>') right after delivering it so asking again gives a fresh joke instead of repeating the same one."
         )
 
     return (
         f"NO_SAVED_HISTORY: No past facts, moments, or conversation mentions were found for '{target_label}'.\n"
         "ROASTING INSTRUCTIONS:\n"
         f"- {flavor_rule}\n"
-        f"- Deliver a quick, witty, human-style roast of {target_label} based ONLY on the current moment/situation"
+        f"- Deliver a quick, witty, human-style roast or teasing comedy bit about {target_label} based ONLY on the current moment/situation"
         f"{f' ({clean_situation})' if clean_situation else ''} — do NOT invent fake past memories.\n"
         f"- {lang_directive}\n"
         f"{streak_line}{avoid_line}"
+        "- Speak it DIRECTLY — no 'Suniye:', no 'Kaisa laga?', no 'Kuch aur tadka?', and NEVER apologize after a requested joke/roast.\n"
         "- Keep it sharp, funny, and natural (1 to 2 spoken sentences, no meta-labels, no stage directions, no emojis).\n"
         "- Save any new funny details shared about them via manage_roast_friend('save_moment', ...) (never secrets)."
     )

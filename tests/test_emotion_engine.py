@@ -1,0 +1,193 @@
+# ruff: noqa: E402 — sys.path must include repo root before importing Tools
+"""Unit tests for Tools/emotion_engine.py and Nova emotional wiring."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from Tools.emotion_engine import (
+    EmotionEngine,
+    detect_honesty_request,
+    detect_text_emotion,
+)
+from prompts import build_agent_instruction, build_text_chat_instruction
+
+
+class TestTextEmotionDetection(unittest.TestCase):
+    def test_english_core_emotions(self) -> None:
+        self.assertEqual(detect_text_emotion("I'm feeling so sad and depressed today")[0], "sad")
+        self.assertEqual(detect_text_emotion("She broke up with me, total heartbreak")[0], "heartbreak")
+        self.assertEqual(detect_text_emotion("I feel so lonely tonight, nobody understands")[0], "lonely")
+        self.assertEqual(detect_text_emotion("I'm super anxious and panicking about tomorrow")[0], "anxious")
+        self.assertEqual(detect_text_emotion("I am furious and fed up with this stupid bug!")[0], "angry")
+        self.assertEqual(detect_text_emotion("I'm so exhausted and stressed with deadlines")[0], "stressed")
+        self.assertEqual(detect_text_emotion("OMG I finally got the job!!")[0], "excited")
+        self.assertEqual(detect_text_emotion("I passed my exam, I did it!")[0], "proud")
+        self.assertEqual(detect_text_emotion("Haha that joke was hilarious")[0], "playful")
+        self.assertEqual(detect_text_emotion("Thank you so much, you're the best friend")[0], "warm")
+        self.assertEqual(detect_text_emotion("I'm really confused, I don't understand this")[0], "confused")
+
+    def test_hindi_and_kannada_emotions(self) -> None:
+        self.assertEqual(detect_text_emotion("आज बहुत उदास लग रहा है")[0], "sad")
+        self.assertEqual(detect_text_emotion("Bahut thak gaya hoon yaar")[0], "stressed")
+        self.assertEqual(detect_text_emotion("Dil toot gaya mera")[0], "heartbreak")
+        self.assertEqual(detect_text_emotion("Gussa aa raha hai mujhe")[0], "angry")
+        self.assertEqual(detect_text_emotion("ತುಂಬಾ ಬೇಜಾರು ಆಗ್ತಿದೆ")[0], "sad")
+        self.assertEqual(detect_text_emotion("Sakkath khushi agide!")[0], "excited")
+        self.assertEqual(detect_text_emotion("Artha agti illa idu")[0], "confused")
+
+    def test_negation_and_false_positives(self) -> None:
+        self.assertEqual(detect_text_emotion("I am not sad at all")[0], "neutral")
+        self.assertEqual(detect_text_emotion("Main udaas nahi hoon")[0], "neutral")
+        self.assertEqual(detect_text_emotion("Download this file from below")[0], "neutral")
+        self.assertEqual(detect_text_emotion("Open the browser window please")[0], "neutral")
+
+    def test_crisis_flag(self) -> None:
+        mood, score, crisis = detect_text_emotion("I don't want to live anymore")
+        self.assertTrue(crisis)
+        self.assertEqual(mood, "sad")
+        self.assertEqual(score, 1.0)
+
+    def test_honesty_request_multilingual(self) -> None:
+        self.assertTrue(detect_honesty_request("Be honest with me, was that bad?"))
+        self.assertTrue(detect_honesty_request("Please don't sugarcoat it"))
+        self.assertTrue(detect_honesty_request("Sach batao, galat hoon kya?"))
+        self.assertTrue(detect_honesty_request("Nijavaagi heli idu sari idya?"))
+        self.assertTrue(detect_honesty_request("ನಿಜ ಹೇಳಿ"))
+        self.assertFalse(detect_honesty_request("Open notepad please"))
+
+
+class TestEmotionEngineState(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.prev_db = os.environ.get("NOVA_DB_PATH")
+        os.environ["NOVA_DB_PATH"] = os.path.join(self.tmp, "test_emotion.db")
+
+    def tearDown(self) -> None:
+        if self.prev_db is None:
+            os.environ.pop("NOVA_DB_PATH", None)
+        else:
+            os.environ["NOVA_DB_PATH"] = self.prev_db
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_trajectory_and_dedupe(self) -> None:
+        eng = EmotionEngine(persist=False)
+        t0 = 1000.0
+        snap1, changed1 = eng.observe_text("I'm feeling so sad and broken", now=t0, hour=14)
+        self.assertTrue(changed1)
+        self.assertEqual(snap1.mood, "sad")
+
+        # Duplicate transcript within 3s must not overwrite trajectory or trigger redundant update.
+        snap_dup, changed_dup = eng.observe_text("I'm feeling so sad and broken", now=t0 + 0.5, hour=14)
+        self.assertFalse(changed_dup)
+        self.assertEqual(snap_dup.mood, "sad")
+
+        # Shifting to happy marks trajectory improving.
+        snap2, changed2 = eng.observe_text("Haha actually that cheered me up, I'm happy now!", now=t0 + 10.0, hour=14)
+        self.assertTrue(changed2)
+        self.assertEqual(snap2.mood, "happy")
+        self.assertEqual(snap2.trajectory, "improving")
+
+    def test_emotional_continuity_on_short_reply(self) -> None:
+        eng = EmotionEngine(persist=False)
+        t0 = 2000.0
+        eng.observe_text("She left me, total heartbreak", now=t0, hour=22)
+        snap, _ = eng.observe_text("hmm okay", now=t0 + 15.0, hour=22)
+        self.assertEqual(snap.mood, "heartbreak")
+
+    def test_voice_tone_fusion_and_acoustic_hint(self) -> None:
+        eng = EmotionEngine(persist=False)
+        t0 = 3000.0
+        eng.observe_voice_tone(mood="sad", confidence=82, energy=18, now=t0)
+        snap, _ = eng.observe_text("I'm feeling really sad today", now=t0 + 2.0, hour=15)
+        self.assertEqual(snap.mood, "sad")
+        self.assertEqual(snap.source, "fused")
+        self.assertIn("quiet/soft", snap.acoustic_hint)
+
+        # Low-confidence voice tone must not override recent high-priority verbal mood.
+        eng.observe_voice_tone(mood="excited", confidence=30, energy=85, now=t0 + 5.0)
+        self.assertEqual(eng.snapshot().mood, "sad")
+
+        eng.observe_acoustic(rms=0.025, duration_s=8.5, now=t0 + 6.0)
+        self.assertIn("softly", eng.snapshot().acoustic_hint)
+
+    def test_persistence_across_restart_and_compact_prompt_block(self) -> None:
+        eng1 = EmotionEngine(persist=True)
+        eng1.observe_text("I feel so lonely and missing everyone", now=time.time(), hour=1)
+        block = eng1.format_prompt_block()
+        self.assertIn("LIVE EMOTIONAL CONTEXT", block)
+        self.assertIn("lonely", block)
+        self.assertIn("late at night", block)
+        self.assertLess(len(block), 850)
+
+        eng2 = EmotionEngine(persist=True)
+        self.assertEqual(eng2.snapshot().mood, "lonely")
+        self.assertEqual(eng2.snapshot().source, "persisted")
+
+    def test_prompts_and_wiring(self) -> None:
+        eng = EmotionEngine(persist=False)
+        eng.observe_text("I'm so anxious and scared about my interview", hour=10)
+        block = eng.format_prompt_block()
+        instr = build_agent_instruction("", emotion_context=block)
+        self.assertIn("LIVE EMOTIONAL CONTEXT", instr)
+        self.assertIn("anxious", instr)
+        self.assertIn("Validate before solving", instr)
+        self.assertIn("No fake empathy", instr)
+
+        txt_instr = build_text_chat_instruction(
+            "Nova", "Sachin", "Sachin", "Short.", "", "", emotion_context=block
+        )
+        self.assertIn("LIVE EMOTIONAL CONTEXT", txt_instr)
+        self.assertIn("Validate feelings genuinely", txt_instr)
+
+        agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
+        self.assertIn("from Tools.emotion_engine import EmotionEngine", agent_src)
+        self.assertIn('ptype == "voice_tone"', agent_src)
+        self.assertIn('NOVA_AFFECTIVE_DIALOG", "0"', agent_src)
+
+        store_src = (ROOT / "nova_ui" / "src" / "state" / "ultronStore.ts").read_text(encoding="utf-8")
+        self.assertIn("type: 'voice_tone'", store_src)
+
+        token_src = (ROOT / "nova_ui" / "token_server.py").read_text(encoding="utf-8")
+        self.assertIn("EmotionEngine", token_src)
+        self.assertIn("emotion_context=emotion_context", token_src)
+
+    def test_five_human_voice_pillars(self) -> None:
+        eng = EmotionEngine(persist=False)
+        eng.observe_text("She broke up with me, total heartbreak", now=4000, hour=15)
+        self.assertEqual(eng.snapshot().pillar(), "comforting")
+        self.assertIn("Comforting", eng.format_prompt_block())
+
+        eng.observe_text("OMG I got promoted!!", now=4010, hour=15)
+        self.assertEqual(eng.snapshot().pillar(), "celebration")
+        self.assertIn("Celebration", eng.format_prompt_block())
+
+        eng.observe_text("I'm anxious about the exam", now=4020, hour=15)
+        self.assertEqual(eng.snapshot().pillar(), "concern")
+        self.assertIn("Concern", eng.format_prompt_block())
+
+        eng.observe_text("I'm confused about this step", now=4030, hour=15)
+        self.assertEqual(eng.snapshot().pillar(), "empathy")
+        self.assertIn("Empathy", eng.format_prompt_block())
+
+        eng.observe_text("Be honest with me, is my plan weak?", now=4040, hour=15)
+        self.assertEqual(eng.snapshot().pillar(), "honesty")
+        self.assertIn("Honesty", eng.format_prompt_block())
+
+        instr = build_agent_instruction("")
+        for word in ("Empathy:", "Comforting:", "Celebration:", "Concern:", "Honesty:"):
+            self.assertIn(word, instr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

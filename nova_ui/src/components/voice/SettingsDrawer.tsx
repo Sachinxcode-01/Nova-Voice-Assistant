@@ -47,10 +47,11 @@ export function SettingsDrawer() {
       const cur = s();
       const base = ultronStore.getBackendHttpBase();
       const langMap: Record<string, string> = {
+        'hi-IN': 'Hindi',
+        'kn-IN': 'Kannada',
         'en-IN': 'English and Hindi',
         'en-GB': 'English (UK)',
         'en-US': 'English (US)',
-        'hi-IN': 'Hindi',
       };
       const body: Record<string, string> = {
         NOVA_NAME: name(),
@@ -241,14 +242,15 @@ export function SettingsDrawer() {
             value={s().lang}
             onChange={(e) =>
               ultronStore.updateSettings({
-                lang: e.currentTarget.value as 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN',
+                lang: e.currentTarget.value as 'hi-IN' | 'kn-IN' | 'en-IN' | 'en-GB' | 'en-US',
               })
             }
           >
+            <option value="hi-IN">{`Hindi (default · ${name()} replies in Hindi)`}</option>
+            <option value="kn-IN">{`Kannada (${name()} replies in Kannada)`}</option>
             <option value="en-IN">English (India)</option>
             <option value="en-GB">English (UK)</option>
             <option value="en-US">English (US)</option>
-            <option value="hi-IN">{`Hindi (${name()} replies in Hindi)`}</option>
           </select>
         </div>
 
@@ -258,7 +260,7 @@ export function SettingsDrawer() {
           <input
             id="jv-voice"
             type="text"
-            value="LiveKit · Leda (Indian English / Hindi)"
+            value="LiveKit · Leda (Hindi / English / Kannada)"
             readOnly
           />
         </div>

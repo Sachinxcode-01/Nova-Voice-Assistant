@@ -46,6 +46,16 @@ function loadSavedSettings(): UltronSettings {
     if (!merged.ownerName?.trim()) merged.ownerName = DEFAULT_SETTINGS.ownerName;
     merged.voiceId = 'Leda';
     merged.ttsEngine = 'ultron';
+    // Migrate legacy 1.05 default (no UI slider) back to natural 1.0x pace.
+    if (
+      typeof merged.speakingSpeed !== 'number' ||
+      !Number.isFinite(merged.speakingSpeed) ||
+      merged.speakingSpeed < 0.75 ||
+      merged.speakingSpeed > 1.5 ||
+      merged.speakingSpeed === 1.05
+    ) {
+      merged.speakingSpeed = DEFAULT_SETTINGS.speakingSpeed;
+    }
     if (!merged.pauseMs || merged.pauseMs < 150) merged.pauseMs = DEFAULT_SETTINGS.pauseMs;
     if (merged.pauseMs > 1500) merged.pauseMs = DEFAULT_SETTINGS.pauseMs;
     if (!merged.micSensitivity || merged.micSensitivity < 1 || merged.micSensitivity > 5) {
@@ -516,7 +526,7 @@ function startBrowserSpeechRec() {
     const rec = new Rec();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = settings().lang || 'en-IN';
+    rec.lang = settings().lang || 'hi-IN';
 
     rec.onresult = (event: any) => {
       let interim = '';
@@ -938,12 +948,27 @@ function startMicAnalysisLoop(sampleRate: number) {
       setUserTone(tone);
       if (tone.speaking && tone.mood !== lastSentTone) {
         lastSentTone = tone.mood;
-        sendWs('voice_tone', {
+        const tonePayload = {
           mood: tone.mood,
           confidence: Math.round(tone.confidence * 100),
           pitchHz: Math.round(tone.pitchHz),
           energy: Math.round(tone.energy * 100),
-        });
+          speechRate: Math.round(tone.speechRate * 100) / 100,
+        };
+        sendWs('voice_tone', tonePayload);
+        if (lkRoom && lkRoom.state === 'connected') {
+          try {
+            const lp = lkRoom.localParticipant as unknown as {
+              publishData?: (d: Uint8Array, o: { reliable: boolean; topic: string }) => Promise<void>;
+            };
+            lp.publishData?.(
+              new TextEncoder().encode(JSON.stringify({ type: 'voice_tone', ...tonePayload })),
+              { reliable: false, topic: 'lk.control' },
+            );
+          } catch {
+            // ignore live tone forward errors
+          }
+        }
       }
     }
     micAnalysisRaf = requestAnimationFrame(tick);
@@ -991,7 +1016,7 @@ async function attachAgentTrack(track: MediaStreamTrack) {
   const audioEl = new Audio();
   audioEl.srcObject = stream;
   audioEl.autoplay = true;
-  audioEl.playbackRate = settings().speakingSpeed || 1.05;
+  audioEl.playbackRate = settings().speakingSpeed || 1.0;
   activeAgentAudioEl = audioEl;
   audioEl.play().catch(() => { });
 
@@ -1288,7 +1313,7 @@ export function updateSettings(patch: Partial<UltronSettings>) {
       next.ownerKey = generateOwnerKey();
     }
     if (activeAgentAudioEl && typeof patch.speakingSpeed === 'number') {
-      activeAgentAudioEl.playbackRate = next.speakingSpeed || 1.05;
+      activeAgentAudioEl.playbackRate = next.speakingSpeed || 1.0;
     }
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
@@ -1419,7 +1444,7 @@ export function initUltronApp() {
   // Sync SpeechSynthesis voices
   if ('speechSynthesis' in window) {
     const loadVoices = () => {
-      const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en') || v.lang.startsWith('hi'));
+      const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en') || v.lang.startsWith('hi') || v.lang.startsWith('kn'));
       setAvailableVoices(voices);
     };
     loadVoices();

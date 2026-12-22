@@ -264,7 +264,7 @@ export interface UltronSettings {
   core: CoreMode;
   brain: 'cloud' | 'local';
   stt: 'livekit' | 'browser' | 'whisper';
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN';
+  lang: 'hi-IN' | 'kn-IN' | 'en-IN' | 'en-GB' | 'en-US';
   ttsEngine: 'ultron';
   voiceId: string;
   speakingSpeed: number;
@@ -298,10 +298,10 @@ export const DEFAULT_SETTINGS: UltronSettings = {
   core: 'neural',
   brain: 'cloud',
   stt: 'livekit',
-  lang: 'en-IN',
+  lang: 'hi-IN',
   ttsEngine: 'ultron',
   voiceId: 'Leda',
-  speakingSpeed: 1.05,
+  speakingSpeed: 1.0,
   replies: 'short',
   actualName: '',
   callUser: 'sir',

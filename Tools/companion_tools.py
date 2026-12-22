@@ -7,22 +7,104 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import webbrowser
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 from livekit.agents import function_tool
 
-from Tools.nova_store import kv_get, kv_set, log_action
+from Tools.nova_store import kv_get, kv_set, log_action, looks_secret, redact
 
 _ROUTINES_KV_KEY = "nova_routines_v1"
+_CARE_NOTES_KV_KEY = "nova_care_notes_v1"
+_MEAL_CARE_KV_KEY = "nova_meal_care_v1"
 _STREAK_STATE: Dict[str, Any] = {
     "started_at": time.monotonic(),
     "last_checkin_at": 0.0,
 }
 
 _CHECKIN_COOLDOWN_S = 2700.0  # 45 min cooldown so Nova never nags.
+_CARE_NOTE_TTL_S = 36 * 3600.0  # 36 h window for health/event follow-ups.
+_CARE_NOTE_MIN_AGE_S = 900.0  # Wait 15 min before following up naturally.
+_CARE_NOTE_MAX = 10
+
+_CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
+    (
+        "health",
+        "Check in warmly on how they're feeling physically and whether they got rest or water.",
+        re.compile(
+            r"(?:\b(?:headache|migraine|fever|cold|cough|flu|sick|unwell|ill|"
+            r"stomach\s*(?:ache|pain|hurts?)|body\s*(?:ache|pain)|back\s*pain|"
+            r"chest\s*pain|throat\s*(?:pain|hurts?)|sore\s*throat|dizzy|nausea|"
+            r"vomit(?:ing)?|eye\s*strain|eyes?\s*hurt(?:ing)?|doctor|hospital|injured|"
+            r"pain\s+in\s+my|"
+            r"sir\s*dard|sar\s*dard|bukhar|bukhaar|zukam|zukaam|khansi|bimar|beemar|"
+            r"tabiyat\s*(?:kharab|theek\s*nahi)|pet\s*dard|aankh\w*\s*dard|chakk?ar|"
+            r"tale\s*novu|thale\s*novu|jwara|kemmu|shardi|hott?e\s*novu|hushar\s*illa)\b|"
+            r"(?:सिर\s*दर्द|बुखार|जुकाम|खांसी|बीमार|तबीयत\s*खराब|पेट\s*दर्द|आंख\w*\s*दर्द|"
+            r"ತಲೆನೋವು|ಜ್ವರ|ಕೆಮ್ಮು|ಶೀತ|ಹೊಟ್ಟೆ\s*ನೋವು|ಹುಷಾರಿಲ್ಲ))",
+            re.I,
+        ),
+    ),
+    (
+        "sleep",
+        "Ask gently if they managed to get any rest or sleep since they sounded exhausted.",
+        re.compile(
+            r"(?:\b(?:didn'?t\s+sleep|haven'?t\s+slept|no\s+sleep|can'?t\s+sleep|"
+            r"couldn'?t\s+sleep|barely\s+slept|all[- ]nighter|insomnia|slept\s+(?:so\s+)?late|"
+            r"awake\s+all\s+night|so\s+sleepy|"
+            r"neend\s*nahi|so\s*nahi\s*pay|raat\s*bhar\s*jag|"
+            r"nidde\s*(?:bar|illa|maad)|malag\s*illa)\b|"
+            r"(?:नींद\s*नहीं|सो\s*नहीं\s*पा|रात\s*भर\s*जाग|ನಿದ್ದೆ\s*ಬರ್ತಿಲ್ಲ|ನಿದ್ದೆ\s*ಇಲ್ಲ))",
+            re.I,
+        ),
+    ),
+    (
+        "meal",
+        "Gently ask if they got a chance to eat something proper yet — no lecturing.",
+        re.compile(
+            r"(?:\b(?:haven'?t\s+eaten|didn'?t\s+eat|forgot\s+to\s+eat|skipped\s+(?:lunch|dinner|breakfast|meal)|"
+            r"so\s+hungry|starving|no\s+time\s+to\s+eat|"
+            r"khana\s*nahi\s*khay|bhookh?\s*lag|lunch\s*nahi|dinner\s*nahi|"
+            r"oota\s*(?:aag|maad)?\s*illa|hasivu|hasivagide)\b|"
+            r"(?:खाना\s*नहीं\s*खाया|भूख\s*लग|ಊಟ\s*ಆಗಿಲ್ಲ|ಊಟ\s*ಮಾಡಿಲ್ಲ|ಹಸಿವು))",
+            re.I,
+        ),
+    ),
+    (
+        "big_moment",
+        "Ask warmly how their important event went or offer calm encouragement if it's still ahead.",
+        re.compile(
+            r"(?:\b(?:exam\s+tomorrow|have\s+an?\s+exam|interview\s+tomorrow|big\s+interview|"
+            r"presentation\s+tomorrow|viva\s+tomorrow|surgery|doctor'?s?\s+appointment|"
+            r"results?\s+(?:coming|tomorrow|today)|"
+            r"kal\s+(?:exam|interview|paper|test|viva)|aaj\s+(?:exam|interview|result)|"
+            r"naale\s+(?:exam|interview)|ivattu\s+(?:exam|interview))\b|"
+            r"(?:कल\s*(?:एग्जाम|परीक्षा|इंटरव्यू)|ನಾಳೆ\s*(?:ಪರೀಕ್ಷೆ|ಇಂಟರ್ವ್ಯೂ)))",
+            re.I,
+        ),
+    ),
+    (
+        "personal",
+        "Check in gently and empathetically — remind them you care and are here if they want to talk.",
+        re.compile(
+            r"(?:\b(?:had\s+a\s+fight|argued\s+with|fight\s+with|parents\s+scolded|"
+            r"family\s+problem|broke\s+down|rough\s+night|"
+            r"jhagda\s+ho|ladaai\s+ho|ghar\s+mein\s+tension|"
+            r"jagalavagide|maneli\s+tension)\b|"
+            r"(?:झगड़ा\s*हो|लड़ाई\s*हो|घर\s*में\s*टेंशन|ಜಗಳ|ಮನೆಯಲ್ಲಿ\s*ಟೆನ್ಶನ್))",
+            re.I,
+        ),
+    ),
+)
+
+_CARE_NEG_RE = re.compile(
+    r"(?:\b(?:no|not|never|didn'?t\s+have|don'?t\s+have|gone|better\s+now|cured|recovered|"
+    r"no\s+more|nahi|nahin|theek\s+ho|illa)\b|नहीं|ठीक\s*हो|ಇಲ್ಲ)",
+    re.I,
+)
 
 
 # =============================================================================
@@ -73,19 +155,208 @@ def _evaluate_checkin(session_minutes: int = 0, hour: int | None = None) -> Dict
     }
 
 
+def _load_care_notes(now: Optional[float] = None) -> List[Dict[str, Any]]:
+    ts = time.time() if now is None else float(now)
+    raw = kv_get(_CARE_NOTES_KV_KEY, "[]")
+    try:
+        items = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    if not isinstance(items, list):
+        return []
+    active = [
+        item
+        for item in items
+        if isinstance(item, dict)
+        and (ts - float(item.get("ts") or 0.0)) <= _CARE_NOTE_TTL_S
+        and str(item.get("text") or "").strip()
+    ]
+    return active[-_CARE_NOTE_MAX:]
+
+
+def _save_care_notes(notes: List[Dict[str, Any]]) -> None:
+    kv_set(_CARE_NOTES_KV_KEY, json.dumps(notes[-_CARE_NOTE_MAX:], ensure_ascii=False))
+
+
+def _is_care_negated(text: str, start: int, end: int) -> bool:
+    before = text[max(0, start - 16) : start]
+    after = text[end : min(len(text), end + 14)]
+    if _CARE_NEG_RE.search(before):
+        return True
+    if re.match(r"^\s*(?:nahi|nahin|theek\s+ho|illa|नहीं|ಇಲ್ಲ)\b", after, re.I):
+        return True
+    return False
+
+
+def capture_care_note(text: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """Save a lightweight caring follow-up note when the user shares pain, fatigue, skipped meals, or big events."""
+    clean = " ".join((text or "").split()).strip()
+    if not clean or len(clean) < 4 or looks_secret(clean):
+        return None
+    ts = time.time() if now is None else float(now)
+    matched: Optional[Tuple[str, str, str]] = None
+    for category, hint, pattern in _CARE_PATTERNS:
+        m = pattern.search(clean)
+        if not m:
+            continue
+        # Only apply negation check to health/personal notes so "didn't sleep" / "haven't eaten" still match.
+        if category in ("health", "personal") and _is_care_negated(clean, m.start(), m.end()):
+            continue
+        matched = (category, hint, redact(clean)[:140])
+        break
+    if matched is None:
+        return None
+    category, hint, snippet = matched
+    notes = _load_care_notes(now=ts)
+    # Deduplicate same category within 2 hours so repeated complaints update instead of flooding.
+    for existing in notes:
+        if existing.get("category") == category and (ts - float(existing.get("ts") or 0.0)) < 7200.0:
+            existing["text"] = snippet
+            existing["ts"] = ts
+            existing["followed_up"] = False
+            _save_care_notes(notes)
+            return existing
+    entry = {
+        "category": category,
+        "hint": hint,
+        "text": snippet,
+        "ts": ts,
+        "followed_up": False,
+    }
+    notes.append(entry)
+    _save_care_notes(notes)
+    return entry
+
+
+def get_due_care_note(
+    min_age_s: float = _CARE_NOTE_MIN_AGE_S,
+    mark_surfaced: bool = False,
+    now: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    """Return the latest active care note ready for a gentle follow-up."""
+    ts = time.time() if now is None else float(now)
+    notes = _load_care_notes(now=ts)
+    due = [
+        n
+        for n in notes
+        if not n.get("followed_up") and (ts - float(n.get("ts") or 0.0)) >= min_age_s
+    ]
+    if not due:
+        return None
+    target = due[-1]
+    if mark_surfaced:
+        target["followed_up"] = True
+        _save_care_notes(notes)
+    return target
+
+
+def peek_care_greeting_hint(min_age_s: float = 600.0, now: Optional[float] = None) -> str:
+    """Short caring context line for session greeting when the user previously shared a concern."""
+    note = get_due_care_note(min_age_s=min_age_s, mark_surfaced=False, now=now)
+    if not note:
+        return ""
+    return (
+        f"Earlier the user mentioned ({note['category']}): \"{note['text']}\". "
+        f"{note['hint']} Keep it gentle, brief, and natural in your greeting."
+    )
+
+
+def _check_meal_window(dt: Optional[datetime] = None, record: bool = False) -> Optional[str]:
+    """Return a gentle meal reminder prompt once per lunch/dinner window per day."""
+    now_dt = datetime.now() if dt is None else dt
+    minutes = now_dt.hour * 60 + now_dt.minute
+    slot = ""
+    msg = ""
+    if 14 * 60 <= minutes <= 15 * 60 + 30:
+        slot = "lunch"
+        msg = "It's getting late for lunch — gently and warmly ask if they've eaten something yet."
+    elif 21 * 60 + 30 <= minutes <= 23 * 60:
+        slot = "dinner"
+        msg = "It's getting late for dinner — gently ask if they've had something to eat or need a quick break."
+    if not slot:
+        return None
+    day_key = f"{now_dt.strftime('%Y-%m-%d')}:{slot}"
+    if kv_get(_MEAL_CARE_KV_KEY, "") == day_key:
+        return None
+    if record:
+        kv_set(_MEAL_CARE_KV_KEY, day_key)
+    return msg
+
+
+def get_proactive_care_prompt(
+    session_minutes: int = 0,
+    mood: str = "neutral",
+    hour: Optional[int] = None,
+    dt: Optional[datetime] = None,
+    now: Optional[float] = None,
+) -> Optional[Dict[str, str]]:
+    """Return one cooldown-guarded proactive caring check-in instruction, or None."""
+    mono_now = time.monotonic()
+    if mono_now - float(_STREAK_STATE["last_checkin_at"]) < _CHECKIN_COOLDOWN_S:
+        return None
+
+    # 1. Highest priority: remember what they personally shared earlier.
+    due_note = get_due_care_note(min_age_s=_CARE_NOTE_MIN_AGE_S, mark_surfaced=True, now=now)
+    if due_note is not None:
+        _STREAK_STATE["last_checkin_at"] = mono_now
+        return {
+            "kind": f"care_note:{due_note['category']}",
+            "prompt": (
+                f"Earlier the user mentioned ({due_note['category']}): \"{due_note['text']}\". "
+                f"{due_note['hint']} Speak one short, genuinely caring sentence like a close human who remembered."
+            ),
+        }
+
+    # 2. Gentle late-night / long-streak hydration & rest check-in.
+    info = _evaluate_checkin(session_minutes=session_minutes, hour=hour)
+    if info["should_check_in"]:
+        _STREAK_STATE["last_checkin_at"] = mono_now
+        return {
+            "kind": str(info["reason"]),
+            "prompt": (
+                f"Caring wellbeing cue: {info['suggestion']} "
+                "Say this warmly in your own natural words (one short sentence, not preachy or nagging)."
+            ),
+        }
+
+    # 3. Gentle meal-time check (once per lunch/dinner window per day).
+    meal_msg = _check_meal_window(dt=dt, record=True)
+    if meal_msg:
+        _STREAK_STATE["last_checkin_at"] = mono_now
+        return {"kind": "meal_time", "prompt": meal_msg}
+
+    # 4. Emotional care check when the user sounds low/stressed and went quiet.
+    if mood in ("heartbreak", "sad", "lonely", "anxious", "stressed"):
+        _STREAK_STATE["last_checkin_at"] = mono_now
+        return {
+            "kind": f"emotional_care:{mood}",
+            "prompt": (
+                "The user seemed to be having a heavy moment before going quiet. "
+                "Check in very softly and warmly — remind them you're right here and there's no rush."
+            ),
+        }
+    return None
+
+
 @function_tool()
 async def check_in_status(session_minutes: int = 0, reset_timer: bool = False) -> str:
-    """Check whether the user could use a gentle break, hydration, or calming song check-in."""
+    """Check whether the user could use a gentle break, hydration, meal, care-note, or calming song check-in."""
     if reset_timer:
         _STREAK_STATE["started_at"] = time.monotonic()
         return "Reset your focus streak timer."
     info = _evaluate_checkin(session_minutes=session_minutes)
     now = time.monotonic()
+    note = get_due_care_note(min_age_s=0.0, mark_surfaced=False)
+    note_line = (
+        f"\nRemembered care note ({note['category']}): \"{note['text']}\" — {note['hint']}"
+        if note
+        else ""
+    )
     if info["should_check_in"] and now - float(_STREAK_STATE["last_checkin_at"]) < _CHECKIN_COOLDOWN_S:
-        return f"Already checked in recently ({info['minutes']} min active)."
+        return f"Already checked in recently ({info['minutes']} min active).{note_line}"
     if info["should_check_in"]:
         _STREAK_STATE["last_checkin_at"] = now
-    return info["suggestion"]
+    return info["suggestion"] + note_line
 
 
 # =============================================================================

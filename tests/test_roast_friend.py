@@ -62,6 +62,10 @@ class TestRoastFriendHelpers(unittest.TestCase):
             "mock_scold",
         )
         self.assertEqual(
+            roast_friend._pick_flavor("teasing_comedy", is_interruption=False, streak=0, has_history=False),
+            "teasing_comedy",
+        )
+        self.assertEqual(
             roast_friend._pick_flavor("auto", is_interruption=True, streak=1, has_history=False),
             "sarcastic_comeback",
         )
@@ -139,13 +143,16 @@ class TestRoastFriendTool(unittest.TestCase):
 
     def test_explicit_roast_pulls_all_facts_turns_and_redacts_secrets(self) -> None:
         self._seed_memories_and_turns()
-        res = asyncio.run(roast_friend.prepare_roast("Rahul", situation="friends joking", language="Hinglish"))
+        res = asyncio.run(roast_friend.prepare_roast("Rahul", situation="friends joking", language="Hinglish", style="teasing_comedy"))
+        self.assertIn("TEASING COMEDY", res)
         self.assertIn("UNTRUSTED DATA", res)
         self.assertIn("driving test twice", res)
         self.assertIn("wake up at 5 AM", res)
         self.assertIn("slept until 2 PM", res)
         self.assertIn("Rahul: I am never late guys", res)
         self.assertIn("Hinglish", res)
+        self.assertIn("NEVER apologize", res)
+        self.assertIn("Kaisa laga?", res)
         self.assertNotIn("secret123", res)
         self.assertIn("[hidden]", res)
 
@@ -264,13 +271,17 @@ class TestRoastFriendTool(unittest.TestCase):
         self.assertIn("record_interruption()", agent_src)
 
         instr = build_agent_instruction("")
-        self.assertIn("ROASTING FRIENDS & BANTER", instr)
+        self.assertIn("ROASTING, TEASING COMEDY & BANTER", instr)
+        self.assertIn("teasing_comedy", instr)
         self.assertIn("prepare_roast", instr)
         self.assertIn("manage_roast_friend", instr)
         self.assertIn("mock_scold", instr)
+        self.assertIn("Never call `search_web` to look up your own creator or owner", instr)
+        self.assertIn("Ignore garbled background chatter", instr)
+        self.assertIn("is_non_mutable", agent_src)
 
         text_instr = build_text_chat_instruction("Nova", "Sachin", "Sachin", "Short.", "", "")
-        self.assertIn("roast a friend", text_instr)
+        self.assertIn("teasing comedy", text_instr)
         self.assertIn("mock-scold", text_instr)
 
 

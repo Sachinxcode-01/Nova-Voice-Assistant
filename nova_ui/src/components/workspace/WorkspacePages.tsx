@@ -17,10 +17,11 @@ import { CORE_EDITIONS, THEMES, type CoreMode, type LookMode, type ThemeId } fro
 const LOCKED_VOICE = 'Leda';
 
 const LANG_ENV_MAP: Record<string, string> = {
+  'hi-IN': 'Hindi',
+  'kn-IN': 'Kannada',
   'en-IN': 'English and Hindi',
   'en-GB': 'English (UK)',
   'en-US': 'English (US)',
-  'hi-IN': 'Hindi',
 };
 
 export function WorkspacePages() {
@@ -645,13 +646,14 @@ export function WorkspacePages() {
                   <span>Language</span>
                   <select
                     value={s().lang}
-                    onChange={(e) => ultronStore.updateSettings({ lang: e.currentTarget.value as 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' })}
+                    onChange={(e) => ultronStore.updateSettings({ lang: e.currentTarget.value as 'hi-IN' | 'kn-IN' | 'en-IN' | 'en-GB' | 'en-US' })}
                     style={inputStyle}
                   >
+                    <option value="hi-IN">{`Hindi (default · ${name()} replies in Hindi)`}</option>
+                    <option value="kn-IN">{`Kannada (${name()} replies in Kannada)`}</option>
                     <option value="en-IN">English (India) & Hindi</option>
                     <option value="en-GB">English (UK)</option>
                     <option value="en-US">English (US)</option>
-                    <option value="hi-IN">{`Hindi (${name()} replies in Hindi)`}</option>
                   </select>
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
@@ -667,7 +669,7 @@ export function WorkspacePages() {
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>Voice (Locked)</span>
-                  <input type="text" value="LiveKit · Leda (Indian English / Hindi)" readOnly style={inputStyle} />
+                  <input type="text" value="LiveKit · Leda (Hindi / English / Kannada)" readOnly style={inputStyle} />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
                   <span>Reply Style</span>
