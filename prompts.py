@@ -96,11 +96,21 @@ _LEADING_LABEL_RE = re.compile(
 )
 
 
+_AFFECTIVE_TOKEN_RE = re.compile(
+    r"(?:emotion_(?:user|model)\s+[a-z_]+\s*(?:<ctrl\d+[\]>]|\s+)?|"
+    r"emotion_(?:user|model)\b\s*|"
+    r"<ctrl\d+[\]>])",
+    re.I,
+)
+
+
 def sanitize_spoken_reply(text: str) -> str:
-    """Remove accidental stage directions or speech-type/emotion labels from spoken replies."""
+    """Remove leaked affective-dialog tokens, stage directions, or meta-labels from replies."""
     cleaned = (text or "").strip()
     if not cleaned:
         return ""
+    # Strip Gemini Live affective-dialog control tokens (e.g. emotion_user calm<ctrl95>)
+    cleaned = _AFFECTIVE_TOKEN_RE.sub("", cleaned)
     cleaned = _STAGE_DIRECTION_RE.sub("", cleaned)
     # Strip up to two leading meta-labels (e.g. "Greeting: ...", "Satisfaction. ...")
     for _ in range(2):
@@ -114,12 +124,13 @@ def sanitize_spoken_reply(text: str) -> str:
 
 
 def _clean_memory_text(text: str) -> str:
-    """Strip legacy internal-thought markdown headers from saved memory lines."""
+    """Strip legacy thought headers and leaked emotion tokens from saved memory lines."""
     if not text:
         return ""
     cleaned = text.strip()
     # Remove legacy "**Heading**\n\n..." thought blocks if present
     cleaned = re.sub(r"^\*\*[^*\n]{2,60}\*\*\s*\n+", "", cleaned)
+    cleaned = sanitize_spoken_reply(cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
@@ -366,6 +377,7 @@ SAFETY MODES:
 USING YOUR DESKTOP & VISION TOOLS:
 - You have full real-time desktop tools: screen vision (`analyze_screen`, `read_screen_text`, `describe_screen`, `check_for_errors`), webcam (`camera_analysis`), apps & windows (`open_app`, `manage_window`, `list_windows`, `desktop_control`, `inspect_active_window`, `get_cursor_and_displays`), cursor/mouse/keyboard (`press_element`, `type_element`, `click_at`, `move_cursor`, `drag_mouse`, `type_text`, `press_key`, `scroll_content`, `click_on_screen_text`), VS Code, Excel, PDF, web search, Spotify, ByTune, VLC, YouTube, WhatsApp, Discord, Loggy3, Telegram, Email, files, reminders, scheduled tasks, system volume/brightness, and user preferences.
 - For UI clicking, prefer `inspect_active_window` + `press_element`/`type_element` (#N IDs) first; use `click_on_screen_text` or `click_at` (with `coordinate_space="screen"` or `"norm1000"`) when no accessibility control matches. Use `type_text` for reliable Unicode (English/Hindi/symbols) typing.
+- To open a URL in a new browser tab, ALWAYS press `ctrl+t` (or use `nova_browser_open`) first so the address bar is focused before typing the URL. Never call `type_text` with a URL directly onto an unfocused webpage.
 - When the user asks about what's on their screen, an error, code, webpage, or UI — immediately call `analyze_screen`, `check_for_errors`, or `read_screen_text` with their question. Don't guess what's on screen!
 - High-risk actions (sending messages or email, system power actions, deleting files) need user confirmation. The tool will ask; wait for the result and tell the user plainly if it was cancelled.
 - When typing text or code into apps, use standard English characters cleanly.

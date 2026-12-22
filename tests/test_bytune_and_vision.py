@@ -56,6 +56,24 @@ class TestByTuneControls(unittest.TestCase):
         self.assertFalse(bytune._is_player_bar_area({"cy": 320}, win_bottom=800))
         self.assertTrue(bytune._is_player_bar_area({"cy": 750}, win_bottom=800))
 
+    def test_get_bytune_window_ignores_ide_titles(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+
+        fake_wins = [
+            SimpleNamespace(title="Extracted - Antigravity IDE - Diff: bytune.py", _hWnd=1, width=1200, height=800),
+            SimpleNamespace(title="bytune.py - Visual Studio Code", _hWnd=2, width=1200, height=800),
+        ]
+        with mock.patch.object(bytune.gw, "getAllWindows", return_value=fake_wins), mock.patch.object(
+            bytune, "_is_bytune_process", return_value=False
+        ):
+            self.assertIsNone(bytune._get_bytune_window_sync())
+        real_win = SimpleNamespace(title="ByTune", _hWnd=3, width=1000, height=700)
+        with mock.patch.object(bytune.gw, "getAllWindows", return_value=fake_wins + [real_win]), mock.patch.object(
+            bytune, "_is_bytune_process", side_effect=lambda h: h == 3
+        ):
+            self.assertIs(bytune._get_bytune_window_sync(), real_win)
+
     def test_no_hardcoded_developer_paths_or_async_time_sleep(self) -> None:
         targets = [
             ROOT / "Tools" / "bytune.py",
@@ -109,7 +127,8 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
             "bytune_seek",
         ):
             self.assertIn(tool_name, src, f"Missing {tool_name} registration in agent.py")
-        self.assertIn('tool_choice="none"', src)
+        self.assertNotIn('tool_choice="none"', src)
+        self.assertIn("_speak_instruction", src)
 
     def test_openrouter_vision_defaults_and_retired_model_skip(self) -> None:
         prev = os.environ.get("OPENROUTER_VISION_MODEL")
@@ -155,6 +174,21 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
             sanitize_spoken_reply("Good morning, Sachin! What are we working on?"),
             "Good morning, Sachin! What are we working on?",
         )
+        # Leaked Gemini Live affective-dialog tokens must be stripped completely.
+        self.assertEqual(
+            sanitize_spoken_reply("emotion_user\nconfusion<ctrl95>emotion_model\nconcentration<ctrl95] Play ho raha hai."),
+            "Play ho raha hai.",
+        )
+        self.assertEqual(
+            sanitize_spoken_reply("emotion_user satisfaction<ctrl95>emotion_model joy<ctrl95>All set!"),
+            "All set!",
+        )
+        self.assertEqual(
+            sanitize_spoken_reply("emotion_user calm दोनों एनालिसिस हो गए हैं।"),
+            "दोनों एनालिसिस हो गए हैं।",
+        )
+        self.assertEqual(sanitize_spoken_reply("emotion_user"), "")
+        self.assertEqual(sanitize_spoken_reply("emotion_user calmness emotion_model joy"), "")
         self.assertEqual(
             sanitize_spoken_reply("Warm-up exercises reduce stiffness."),
             "Warm-up exercises reduce stiffness.",
@@ -164,6 +198,14 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
             "Action-packed films",
         )
         self.assertEqual(sanitize_spoken_reply("Greeting - Hello"), "Hello")
+
+    def test_agent_disables_affective_dialog_and_uses_fast_live_model(self) -> None:
+        src = (ROOT / "agent.py").read_text(encoding="utf-8")
+        self.assertIn('NOVA_AFFECTIVE_DIALOG", "0"', src)
+        self.assertIn("enable_affective_dialog=affective", src)
+        self.assertIn("gemini-3.1-flash-live-preview", src)
+        self.assertIn("_print_startup_panel", src)
+        self.assertIn("[SUMMARY]", src)
 
     def test_notification_monitor_prefers_fast_wpndatabase(self) -> None:
         from unittest import mock

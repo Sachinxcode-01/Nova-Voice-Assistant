@@ -54,7 +54,10 @@ except Exception:
     pass
 
 # Keep one active Gemini key in-process to avoid google_genai dual-key warnings.
-if os.environ.get("GOOGLE_API_KEY", "").strip() and os.environ.get("GEMINI_API_KEY", "").strip():
+if (
+    os.environ.get("GOOGLE_API_KEY", "").strip()
+    and os.environ.get("GEMINI_API_KEY", "").strip()
+):
     os.environ.pop("GEMINI_API_KEY", None)
 
 logging.basicConfig(level=logging.WARNING)
@@ -63,11 +66,40 @@ logger.setLevel(logging.INFO)
 
 # Instant stop command (freefall-style fast path, no model call).
 _INSTANT_STOP_RE = re.compile(
-    r"^(?:please\s+)?(?:stop(?:\s+(?:it|now|please|that))?|shut\s+up|be\s+quiet|"
-    r"cancel(?:\s+that)?|wait(?:\s+a\s+(?:second|moment))?|"
+    r"^(?:(?:no|hey|ok|okay|nova|please)[,\s]+)*"
+    r"(?:stop(?:\s+(?:it|now|please|that))?(?:[.,\s]+stop(?:\s+(?:it|now|please|that))?)*|"
+    r"shut\s+up|be\s+quiet|cancel(?:\s+that)?|wait(?:\s+a\s+(?:second|moment))?|"
     r"ruko|ruk\s+jao|chup|bas|band\s+karo)[\s.!?,]*$",
     re.I,
 )
+
+
+async def _speak_instruction(session: Any, instruction: str) -> None:
+    """Speak a proactive prompt safely across Gemini Live 2.5 and 3.1 models.
+
+    `gemini-3.1-flash-live-preview` marks `mutable_chat_context=False`, so LiveKit's
+    `session.generate_reply()` raises RealtimeError there. Fallback to realtime text input.
+    """
+    if session is None or not instruction:
+        return
+    try:
+        activity = getattr(session, "_activity", None)
+        rt = (
+            getattr(activity, "realtime_llm_session", None)
+            if activity is not None
+            else None
+        )
+        model = getattr(rt, "_realtime_model", None) if rt is not None else None
+        caps = getattr(model, "capabilities", None)
+        if caps is not None and not getattr(caps, "mutable_chat_context", True):
+            active = getattr(rt, "_active_session", None)
+            if active is not None:
+                await active.send_realtime_input(text=instruction)
+            return
+    except Exception:
+        pass
+    await session.generate_reply(instructions=instruction)
+
 
 # =========================
 # LIVEKIT & GOOGLE IMPORTS
@@ -798,19 +830,29 @@ class UltimateAdvancedNova(Agent):
             return None
 
         model_name = os.getenv(
-            "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+            "NOVA_GEMINI_MODEL", "gemini-3.1-flash-live-preview"
         ).strip()
         voice_name = _resolve_gemini_voice()
         self._voice_name = voice_name
+        self._model_name = model_name
 
         try:
-            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "450").strip() or "450")
+            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "300").strip() or "300")
         except ValueError:
-            pause_ms = 450
+            pause_ms = 300
         # Balance snappy turn-taking against background noise false triggers.
         silence_ms = max(
-            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 450)
+            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 300)
         )
+        self._silence_ms = silence_ms
+        # Disabled by default: affective dialog on Gemini Live preview models leaks
+        # raw `emotion_user ... <ctrl95> emotion_model ...` tokens into spoken output.
+        affective = os.getenv("NOVA_AFFECTIVE_DIALOG", "0").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        self._affective_dialog = affective
         proactive = os.getenv("NOVA_PROACTIVE", "0").strip().lower() in (
             "1",
             "true",
@@ -823,8 +865,7 @@ class UltimateAdvancedNova(Agent):
             voice=voice_name,
             temperature=0.65,
             max_output_tokens=512,
-            # Affective dialog lets Gemini hear the user's tone and match emotion.
-            enable_affective_dialog=True,
+            enable_affective_dialog=affective,
             proactivity=proactive,
             thinking_config=genai_types.ThinkingConfig(
                 thinking_budget=0,
@@ -855,6 +896,8 @@ class UltimateAdvancedNova(Agent):
 
     def append_memory_turn(self, role: str, content: str) -> None:
         text = (content or "").strip()
+        if role == "assistant":
+            text = sanitize_spoken_reply(text)
         if not text or role not in ("user", "assistant"):
             return
         try:
@@ -952,7 +995,7 @@ class UltimateAdvancedNova(Agent):
         )
         if self._current_session:
             try:
-                await self._current_session.generate_reply(instructions=instruction)
+                await _speak_instruction(self._current_session, instruction)
             except Exception as e:
                 logger.debug(f"Failed to announce notification: {e}")
         await self._log_conversation(
@@ -1025,7 +1068,7 @@ class UltimateAdvancedNova(Agent):
         )
         if self._current_session:
             try:
-                await self._current_session.generate_reply(instructions=instruction)
+                await _speak_instruction(self._current_session, instruction)
             except Exception as e:
                 logger.debug(f"Failed to deliver reminder: {e}")
         await self._log_conversation(
@@ -1093,7 +1136,7 @@ class UltimateAdvancedNova(Agent):
         )
         if self._current_session:
             try:
-                await self._current_session.generate_reply(instructions=instruction)
+                await _speak_instruction(self._current_session, instruction)
             except Exception as e:
                 logger.debug(f"Failed to run scheduled task {task_id}: {e}")
         await self._log_conversation("System", f"Scheduled task [{task_id}]: {desc}")
@@ -1119,6 +1162,69 @@ class UltimateAdvancedNova(Agent):
             pass
 
 
+def _print_startup_panel(
+    model_name: str,
+    voice_name: str,
+    tool_count: int,
+    silence_ms: int,
+    affective: bool,
+) -> None:
+    """Print a clean startup status banner showing API/key connectivity (never key values)."""
+
+    def _is_set(*keys: str) -> bool:
+        return any(bool(os.getenv(k, "").strip()) for k in keys)
+
+    def _badge(ok: bool, label: str) -> str:
+        mark = "OK" if ok else "--"
+        return f"[{mark}] {label:<20}"
+
+    lk_ok = all(
+        bool(os.getenv(k, "").strip())
+        for k in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
+    )
+    or_model = os.getenv(
+        "OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite"
+    ).strip()
+    if or_model == "google/gemini-2.5-flash":
+        or_model = "google/gemini-2.5-flash-lite"
+    vision_label = (
+        f"openrouter/{or_model.split('/')[-1]}"
+        if _is_set("OPENROUTER_API_KEY", "OPENROUTER_KEY")
+        else ("gemini" if _is_set("GOOGLE_API_KEY") else "ollama/ocr")
+    )
+    w = 84
+    bar = "═" * w
+
+    def _row(txt: str) -> str:
+        return f"║ {txt[: w - 2]:<{w - 2}} ║"
+
+    rows = [
+        f"╔{bar}╗",
+        _row("NOVA VOICE ASSISTANT — LIVE CONSOLE & REAL-TIME TELEMETRY"),
+        f"╠{bar}╣",
+        _row(f"Model : {model_name:<34} Voice : {voice_name:<8} Tools : {tool_count}"),
+        _row(
+            f"VAD   : pause={silence_ms}ms | Affective: {'ON' if affective else 'OFF'} | Vision: {vision_label}"
+        ),
+        f"╠{bar}╣",
+        _row("API & INTEGRATION STATUS (values hidden)"),
+        _row(
+            f"{_badge(_is_set('GOOGLE_API_KEY'), 'GOOGLE_API_KEY')}{_badge(_is_set('OPENROUTER_API_KEY', 'OPENROUTER_KEY'), 'OPENROUTER_KEY')}{_badge(lk_ok, 'LIVEKIT_CLOUD')}"
+        ),
+        _row(
+            f"{_badge(_is_set('GROQ_API_KEY'), 'GROQ_API_KEY')}{_badge(_is_set('TAVILY_API_KEY'), 'TAVILY_API_KEY')}{_badge(_is_set('OPENAI_API_KEY'), 'OPENAI_API_KEY')}"
+        ),
+        _row(
+            f"{_badge(_is_set('ANTHROPIC_API_KEY'), 'ANTHROPIC_API_KEY')}{_badge(_is_set('DEEPSEEK_API_KEY'), 'DEEPSEEK_API_KEY')}{_badge(_is_set('MISTRAL_API_KEY'), 'MISTRAL_API_KEY')}"
+        ),
+        _row(
+            f"{_badge(_is_set('NVIDIA_API_KEY'), 'NVIDIA_API_KEY')}{_badge(_is_set('GOOGLE_CALENDAR_ICS'), 'GOOGLE_CALENDAR')}{_badge(_is_set('YOUTUBE_API_KEY'), 'YOUTUBE_API_KEY')}"
+        ),
+        f"╚{bar}╝",
+    ]
+    print("\n".join(rows), flush=True)
+
+
 # =========================
 # ENTRYPOINT
 # =========================
@@ -1131,6 +1237,17 @@ async def entrypoint(ctx: agents.JobContext):
             "GOOGLE_API_KEY is missing or RealtimeModel failed to initialize. "
             "Set GOOGLE_API_KEY in Nova settings or .env."
         )
+    _print_startup_panel(
+        model_name=getattr(
+            agent,
+            "_model_name",
+            os.getenv("NOVA_GEMINI_MODEL", "gemini-3.1-flash-live-preview"),
+        ),
+        voice_name=agent._voice_name,
+        tool_count=len(agent.tools),
+        silence_ms=getattr(agent, "_silence_ms", 300),
+        affective=getattr(agent, "_affective_dialog", False),
+    )
 
     allow_barge_in = os.getenv("NOVA_BARGE_IN", "1").strip().lower() not in (
         "0",
@@ -1229,6 +1346,28 @@ async def entrypoint(ctx: agents.JobContext):
         "generation_at": None,
         "samples": [],
     }
+    # Live chat summary state for crisp real-time terminal logging.
+    chat_summary: Dict[str, Any] = {
+        "turns": 0,
+        "last_user": "",
+        "last_nova": "",
+        "last_logged_user": "",
+    }
+
+    def _print_chat_summary() -> None:
+        avg_s = (
+            f"{sum(latency['samples']) / len(latency['samples']):.2f}s"
+            if latency["samples"]
+            else "n/a"
+        )
+        u_short = (chat_summary["last_user"] or "—")[:50]
+        n_short = (chat_summary["last_nova"] or "—")[:60]
+        print(
+            f"💬 [SUMMARY] Turns={chat_summary['turns']} | Avg={avg_s} | "
+            f'User="{u_short}" -> Nova="{n_short}"',
+            flush=True,
+        )
+
     spectrum: Dict[str, Any] = {"last_print": 0.0, "bands": None}
 
     # Idle follow-up: when the user is quiet for a while, Nova asks one short,
@@ -1330,10 +1469,9 @@ async def entrypoint(ctx: agents.JobContext):
                     flush=True,
                 )
                 try:
-                    handle = session.generate_reply(
-                        instructions=instruction, tool_choice="none"
+                    await asyncio.wait_for(
+                        _speak_instruction(session, instruction), timeout=30.0
                     )
-                    await asyncio.wait_for(handle, timeout=30.0)
                 except Exception as idle_err:
                     logger.debug(f"Idle follow-up failed: {idle_err}")
                 finally:
@@ -1401,7 +1539,7 @@ async def entrypoint(ctx: agents.JobContext):
             if state not in ("listening", "idle"):
                 return
             now = time.monotonic()
-            if now - spectrum["last_print"] < 0.12:
+            if now - spectrum["last_print"] < 0.25:
                 return
             spectrum["last_print"] = now
             import numpy as np
@@ -1452,6 +1590,7 @@ async def entrypoint(ctx: agents.JobContext):
         "title": None,
         "app": None,
         "instructions": None,
+        "notes_block": "",
     }
 
     async def _emit_context_suggestions(title: str, last_command: str = "") -> None:
@@ -1615,6 +1754,11 @@ async def entrypoint(ctx: agents.JobContext):
                     f"avg={avg_s:.2f}s, target≤0.80s, spoke={spoke_s:.2f}s, {len(samples)} turns)",
                     flush=True,
                 )
+                print(
+                    f"🔍 [{datetime.now().strftime('%H:%M:%S')}] DETECT : "
+                    f"spoke={spoke_s:.2f}s | model={model_label} | latency={response_s:.2f}s | avg={avg_s:.2f}s",
+                    flush=True,
+                )
                 asyncio.create_task(
                     agent._emit_bridge_event(
                         {
@@ -1751,10 +1895,17 @@ async def entrypoint(ctx: agents.JobContext):
                 if role in ("user", "assistant") and text:
                     clean_text = str(text).strip()
                     if role == "assistant":
-                        clean_text = sanitize_spoken_reply(clean_text) or clean_text
+                        clean_text = sanitize_spoken_reply(clean_text)
+                        if not clean_text:
+                            return
                     who = "user" if role == "user" else "ultron"
+                    ts_lbl = datetime.now().strftime("%H:%M:%S")
                     if role == "user":
                         _mark_user_activity(clean_text, remember=True)
+                        chat_summary["last_user"] = clean_text
+                        if clean_text != chat_summary["last_logged_user"]:
+                            chat_summary["last_logged_user"] = clean_text
+                            print(f"🧑 [{ts_lbl}] USER   : {clean_text}", flush=True)
                         # Proactive suggestion based on learned per-app and sequence patterns.
                         asyncio.create_task(
                             _emit_context_suggestions(
@@ -1763,6 +1914,10 @@ async def entrypoint(ctx: agents.JobContext):
                         )
                     else:
                         idle["assistant_text"] = clean_text[:400]
+                        chat_summary["last_nova"] = clean_text
+                        chat_summary["turns"] += 1
+                        print(f"🤖 [{ts_lbl}] NOVA   : {clean_text}", flush=True)
+                        _print_chat_summary()
                         remember_said(clean_text)
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
                     agent.append_memory_turn(role, clean_text)
@@ -1935,13 +2090,20 @@ async def entrypoint(ctx: agents.JobContext):
                     if app_name != app_notes_state["app"]:
                         app_notes_state["app"] = app_name
                         await _emit_context_suggestions(title)
-                    instr = build_agent_instruction(title)
-                    if instr != app_notes_state["instructions"]:
-                        app_notes_state["instructions"] = instr
-                        try:
-                            await agent.update_instructions(instr)
-                        except Exception as upd_err:
-                            logger.debug(f"Instruction update skipped: {upd_err}")
+                    # Only push instruction updates over the live WebSocket when the
+                    # actual per-app notes block changed (avoids mid-turn 7KB stalls).
+                    from prompts import get_notes_for_window
+
+                    notes_block = get_notes_for_window(title)
+                    if notes_block != app_notes_state.get("notes_block"):
+                        app_notes_state["notes_block"] = notes_block
+                        instr = build_agent_instruction(title)
+                        if instr != app_notes_state["instructions"]:
+                            app_notes_state["instructions"] = instr
+                            try:
+                                await agent.update_instructions(instr)
+                            except Exception as upd_err:
+                                logger.debug(f"Instruction update skipped: {upd_err}")
             except asyncio.CancelledError:
                 break
             except Exception as watcher_err:
@@ -1986,7 +2148,7 @@ async def entrypoint(ctx: agents.JobContext):
                         "voice": agent._voice_name,
                         "model": os.getenv(
                             "NOVA_GEMINI_MODEL",
-                            "gemini-2.5-flash-native-audio-preview-12-2025",
+                            "gemini-3.1-flash-live-preview",
                         ).strip(),
                         "room": getattr(
                             ctx.room, "name", os.getenv("NOVA_ROOM", "nova-room")
@@ -2009,7 +2171,7 @@ async def entrypoint(ctx: agents.JobContext):
                 name="nova-app-notes",
             )
             try:
-                await session.generate_reply(instructions=build_session_instruction())
+                await _speak_instruction(session, build_session_instruction())
             except Exception as greet_err:
                 print(f"⚠️ [AGENT] Greeting failed after start: {greet_err}", flush=True)
 

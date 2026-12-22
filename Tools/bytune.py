@@ -65,7 +65,20 @@ BYTUNE_SHORTCUTS: Dict[str, Tuple[str, ...]] = {
     "lyrics_later": ("]",),
 }
 
-_EXCLUDED_TITLE_HINTS = ("novavoiceassistant", "windowsterminal", "chrome", "edge", "explorer")
+_EXCLUDED_TITLE_HINTS = (
+    "novavoiceassistant",
+    "windowsterminal",
+    "antigravity",
+    "visual studio code",
+    "vscode",
+    "cursor",
+    "chrome",
+    "edge",
+    "explorer",
+    "powershell",
+    "command prompt",
+    "bytune.py",
+)
 
 
 # ==================== DISCOVERY & WINDOW HELPERS ====================
@@ -90,32 +103,55 @@ def _find_bytune_exe() -> Optional[str]:
     return None
 
 
+def _is_bytune_process(hwnd: Any) -> bool:
+    """Return True when hwnd belongs to the real ByTune.exe process."""
+    if not hwnd or os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        import psutil
+
+        pid = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(int(hwnd), ctypes.byref(pid))
+        if pid.value <= 0:
+            return False
+        name = (psutil.Process(pid.value).name() or "").lower()
+        return name == "bytune.exe" or name.startswith("bytune")
+    except Exception:
+        return False
+
+
 def _get_bytune_window_sync() -> Optional[Any]:
-    """Return the main ByTune window (excluding Nova terminal / unrelated titles)."""
+    """Return the main ByTune window (prefers real ByTune.exe, excludes IDEs/browsers)."""
     try:
         wins = gw.getAllWindows()
     except Exception:
         return None
-    matches: List[Any] = []
+    matches: List[Tuple[bool, Any]] = []
     for w in wins:
         title = (getattr(w, "title", "") or "").strip()
         low = title.lower()
-        if "bytune" not in low:
-            continue
-        if any(h in low for h in _EXCLUDED_TITLE_HINTS):
-            continue
-        matches.append(w)
+        is_proc = _is_bytune_process(getattr(w, "_hWnd", None))
+        if not is_proc:
+            if "bytune" not in low:
+                continue
+            if any(h in low for h in _EXCLUDED_TITLE_HINTS):
+                continue
+        matches.append((is_proc, w))
     if not matches:
         return None
-    # Prefer exact "ByTune" or visible largest window.
+    # Prefer real ByTune.exe process, exact "ByTune" title, then largest visible window.
     matches.sort(
-        key=lambda w: (
-            (getattr(w, "title", "") or "").strip().lower() == "bytune",
-            getattr(w, "width", 0) * getattr(w, "height", 0),
+        key=lambda item: (
+            item[0],
+            (getattr(item[1], "title", "") or "").strip().lower() == "bytune",
+            getattr(item[1], "width", 0) * getattr(item[1], "height", 0),
         ),
         reverse=True,
     )
-    return matches[0]
+    return matches[0][1]
 
 
 def _activate_window_sync(win: Any) -> bool:
@@ -203,12 +239,12 @@ def _get_bytune_uia_window_sync(win: Any) -> Optional[Any]:
     desktop = Desktop(backend="uia")
     try:
         if hwnd:
-            for dw in desktop.windows():
-                try:
-                    if int(dw.handle) == hwnd:
-                        return dw
-                except Exception:
-                    continue
+            wrapper = desktop.window(handle=hwnd).wrapper_object()
+            if wrapper is not None:
+                return wrapper
+    except Exception:
+        pass
+    try:
         for dw in desktop.windows():
             try:
                 title = (dw.window_text() or "").lower()
@@ -250,10 +286,15 @@ def _elem_info(ctrl: Any) -> Dict[str, Any]:
     }
 
 
-def _scan_uia_controls_sync(win: Any, max_nodes: int = 350) -> List[Dict[str, Any]]:
-    """Collect interactive UIA elements from the ByTune Electron window."""
+def _scan_uia_controls_sync(
+    win: Any, max_nodes: int = 250, budget_s: float = 1.2
+) -> List[Dict[str, Any]]:
+    """Collect interactive UIA elements from ByTune within a strict time budget."""
+    import time as _t
+
+    deadline = _t.monotonic() + budget_s
     uia_win = _get_bytune_uia_window_sync(win)
-    if uia_win is None:
+    if uia_win is None or _t.monotonic() >= deadline:
         return []
     out: List[Dict[str, Any]] = []
     try:
@@ -261,11 +302,41 @@ def _scan_uia_controls_sync(win: Any, max_nodes: int = 350) -> List[Dict[str, An
     except Exception:
         return []
     for ctrl in descs[:max_nodes]:
+        if _t.monotonic() >= deadline:
+            break
         info = _elem_info(ctrl)
         if info["type"] in ("Button", "Edit", "ListItem", "Hyperlink", "MenuItem", "TabItem", "Text"):
             if info["w"] > 0 and info["h"] > 0:
                 out.append(info)
     return out
+
+
+async def _scan_uia_fast(
+    win: Any, max_nodes: int = 250, timeout_s: float = 1.5
+) -> List[Dict[str, Any]]:
+    """Run UIA scan on a daemon thread with hard timeout so stuck COM calls never hang."""
+    import threading
+
+    result: Dict[str, Any] = {"items": []}
+    done = threading.Event()
+
+    def _worker() -> None:
+        try:
+            result["items"] = _scan_uia_controls_sync(
+                win, max_nodes, max(0.5, timeout_s - 0.2)
+            )
+        except Exception:
+            result["items"] = []
+        finally:
+            done.set()
+
+    t = threading.Thread(target=_worker, name="bytune-uia-scan", daemon=True)
+    t.start()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while not done.is_set() and loop.time() < deadline:
+        await asyncio.sleep(0.05)
+    return result["items"] if done.is_set() else []
 
 
 def _click_uia_item_sync(item: Dict[str, Any]) -> bool:
@@ -363,9 +434,12 @@ async def _paste_text_unicode(text: str) -> None:
         await asyncio.to_thread(pyautogui.write, text, interval=0.03)
 
 
-async def _blur_search_if_focused(win: Any) -> None:
+async def _blur_search_if_focused(
+    win: Any, items: Optional[List[Dict[str, Any]]] = None
+) -> None:
     """If #global-search has focus, press Escape once so single-key shortcuts work."""
-    items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+    if items is None:
+        items = await _scan_uia_fast(win, timeout_s=1.0)
     search_box = _find_matching_control(
         items,
         lambda it: it["type"] == "Edit" and "play" in it["name"].lower(),
@@ -431,7 +505,7 @@ async def bytune_play() -> str:
         if win is None:
             return status
         bottom = _win_bottom(win)
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win, timeout_s=1.5)
         # If player bar already shows a Pause button, music is already playing.
         already_playing = _find_matching_control(
             items,
@@ -449,9 +523,9 @@ async def bytune_play() -> str:
         )
         if play_btn and await asyncio.to_thread(_click_uia_item_sync, play_btn):
             return "▶️ Playing ByTune."
-        await _blur_search_if_focused(win)
+        await _blur_search_if_focused(win, items)
         await _send_shortcut("play_pause", win)
-        return "▶️ Toggled play in ByTune."
+        return "▶️ Sent Play command (Space) in ByTune."
     except Exception as exc:
         return f"❌ Error playing ByTune: {exc}"
 
@@ -467,7 +541,7 @@ async def bytune_pause() -> str:
         await asyncio.to_thread(_activate_window_sync, win)
         await asyncio.sleep(0.2)
         bottom = _win_bottom(win)
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win, timeout_s=1.5)
         already_paused = _find_matching_control(
             items,
             lambda it: it["type"] == "Button"
@@ -484,9 +558,9 @@ async def bytune_pause() -> str:
         )
         if pause_btn and await asyncio.to_thread(_click_uia_item_sync, pause_btn):
             return "⏸️ ByTune paused."
-        await _blur_search_if_focused(win)
+        await _blur_search_if_focused(win, items)
         await _send_shortcut("play_pause", win)
-        return "⏸️ Toggled pause in ByTune."
+        return "⏸️ Sent Pause command (Space) in ByTune."
     except Exception as exc:
         return f"❌ Error pausing ByTune: {exc}"
 
@@ -502,7 +576,7 @@ async def bytune_next() -> str:
         await asyncio.to_thread(_activate_window_sync, win)
         await asyncio.sleep(0.15)
         bottom = _win_bottom(win)
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win, timeout_s=1.2)
         next_btn = _find_matching_control(
             items,
             lambda it: it["type"] == "Button"
@@ -511,7 +585,7 @@ async def bytune_next() -> str:
         )
         if next_btn and await asyncio.to_thread(_click_uia_item_sync, next_btn):
             return "⏭️ Skipped to next song in ByTune."
-        await _blur_search_if_focused(win)
+        await _blur_search_if_focused(win, items)
         await _send_shortcut("next", win)
         return "⏭️ Skipped to next song in ByTune."
     except Exception as exc:
@@ -529,7 +603,7 @@ async def bytune_previous() -> str:
         await asyncio.to_thread(_activate_window_sync, win)
         await asyncio.sleep(0.15)
         bottom = _win_bottom(win)
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win, timeout_s=1.2)
         prev_btn = _find_matching_control(
             items,
             lambda it: it["type"] == "Button"
@@ -538,7 +612,7 @@ async def bytune_previous() -> str:
         )
         if prev_btn and await asyncio.to_thread(_click_uia_item_sync, prev_btn):
             return "⏮️ Went to previous song in ByTune."
-        await _blur_search_if_focused(win)
+        await _blur_search_if_focused(win, items)
         await _send_shortcut("previous", win)
         return "⏮️ Went to previous song in ByTune."
     except Exception as exc:
@@ -558,7 +632,7 @@ async def _search_and_play_impl(song_name: str) -> str:
     bottom = _win_bottom(win)
 
     # 1. Focus #global-search (UIA first, else ByTune's real Ctrl+F shortcut).
-    items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+    items = await _scan_uia_fast(win)
     search_box = _find_matching_control(
         items,
         lambda it: it["type"] == "Edit"
@@ -586,7 +660,7 @@ async def _search_and_play_impl(song_name: str) -> str:
     clicked = False
     for _attempt in range(5):
         await asyncio.sleep(0.6)
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win)
         result_play = _find_matching_control(
             items,
             lambda it: it["type"] == "Button"
@@ -620,7 +694,7 @@ async def _search_and_play_impl(song_name: str) -> str:
         )
 
     await asyncio.sleep(0.6)
-    items_after = await asyncio.to_thread(_scan_uia_controls_sync, win)
+    items_after = await _scan_uia_fast(win)
     pause_visible = _find_matching_control(
         items_after,
         lambda it: it["type"] == "Button"
@@ -662,7 +736,7 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
         target_label = "shuffle" if shuffle else "play liked songs"
 
         async def _try_click_play_liked() -> bool:
-            items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+            items = await _scan_uia_fast(win)
             btn = _find_matching_control(
                 items,
                 lambda it: it["type"] == "Button"
@@ -681,7 +755,7 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
             return "❤️ Playing Liked Songs in ByTune." + (" (shuffled)" if shuffle else "")
 
         # Navigate via sidebar: Open Your Library -> Liked Songs.
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win)
         liked_nav = _find_matching_control(
             items,
             lambda it: "liked songs" in it["name"].lower()
@@ -695,7 +769,7 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
             if lib_btn:
                 await asyncio.to_thread(_click_uia_item_sync, lib_btn)
                 await asyncio.sleep(0.5)
-                items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+                items = await _scan_uia_fast(win)
                 liked_nav = _find_matching_control(
                     items,
                     lambda it: "liked songs" in it["name"].lower()
@@ -726,7 +800,7 @@ async def bytune_like_song() -> str:
             return status
 
         bottom = _win_bottom(win)
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win)
         like_btn = _select_best_like_button(items, bottom)
         if like_btn is None:
             return "⚠️ Could not find the Like button in ByTune. Make sure a song is currently loaded."
@@ -757,7 +831,7 @@ async def bytune_lyrics() -> str:
         if win is None:
             return status
 
-        items = await asyncio.to_thread(_scan_uia_controls_sync, win)
+        items = await _scan_uia_fast(win)
         lyrics_btn = _find_matching_control(
             items,
             lambda it: it["type"] == "Button"
