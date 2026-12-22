@@ -83,7 +83,9 @@ async def _speak_instruction(session: Any, instruction: str) -> None:
     """
     if session is None or not instruction:
         return
-    is_non_mutable = "3.1" in os.getenv("NOVA_GEMINI_MODEL", "gemini-3.1-flash-live-preview").lower()
+    is_non_mutable = (
+        "3.1" in os.getenv("NOVA_GEMINI_MODEL", "gemini-3.1-flash-live-preview").lower()
+    )
     try:
         activity = getattr(session, "_activity", None)
         rt = (
@@ -94,9 +96,8 @@ async def _speak_instruction(session: Any, instruction: str) -> None:
         model = getattr(rt, "_realtime_model", None) if rt is not None else None
         model_name = str(getattr(model, "model", "") or "").lower()
         caps = getattr(model, "capabilities", None)
-        if (
-            "3.1" in model_name
-            or (caps is not None and not getattr(caps, "mutable_chat_context", True))
+        if "3.1" in model_name or (
+            caps is not None and not getattr(caps, "mutable_chat_context", True)
         ):
             is_non_mutable = True
         if is_non_mutable:
@@ -153,6 +154,7 @@ from Tools.context_aware import (
     record_command,
 )
 from Tools.emotion_engine import EmotionEngine
+from Tools.night_mode import night_mode, parse_night_mode_command
 from Tools.voice_enhancer import enhance
 
 # =========================
@@ -560,6 +562,9 @@ class UltimateAdvancedNova(Agent):
         self._memory_path = get_memory_path()
         self._voice_name = _resolve_gemini_voice()
         self._emotion = EmotionEngine(persist=True)
+        self._night_mode = night_mode
+        self._night_mode.evaluate()
+        self._night_notifications_muted = self._night_mode.is_active()
 
         self._seen_notifications: set = set()
         self._notifications_primed = False
@@ -894,7 +899,8 @@ class UltimateAdvancedNova(Agent):
 
         super().__init__(
             instructions=build_agent_instruction(
-                emotion_context=self._emotion.format_prompt_block()
+                emotion_context=self._emotion.format_prompt_block(),
+                night_context=self._night_mode.format_prompt_block(),
             ),
             tools=tool_list,
             llm=self._init_llm(),
@@ -1083,6 +1089,11 @@ class UltimateAdvancedNova(Agent):
         if not title and not body:
             return
 
+        if self._night_notifications_muted or self._night_mode.is_active():
+            await self._log_conversation(
+                "System", f"[NIGHT SILENCED] Notification [{app}]: {title} — {body}"
+            )
+            return
         instruction = (
             f"A new {app} notification just arrived from '{title}': '{body}'. "
             f"Tell the user naturally in one brief spoken sentence in the active conversation language (default Hindi; Kannada or another language only if explicitly requested)."
@@ -1156,10 +1167,16 @@ class UltimateAdvancedNova(Agent):
 
     async def _trigger_reminder(self, reminder_id: str, reminder: Dict[str, Any]):
         text = reminder["text"]
-        instruction = (
-            f'The user\'s reminder is due right now: "{text}". '
-            f"Speak up warmly and clearly to remind them in the active conversation language (default Hindi; Kannada or another language only if explicitly requested)."
-        )
+        if self._night_mode.is_active():
+            instruction = (
+                f'Night Mode is active. The user\'s reminder is due right now: "{text}". '
+                "Speak softly, gently, and calmly in one brief soothing sentence in the active conversation language (default Hindi; Kannada or another language only if explicitly requested)."
+            )
+        else:
+            instruction = (
+                f'The user\'s reminder is due right now: "{text}". '
+                f"Speak up warmly and clearly to remind them in the active conversation language (default Hindi; Kannada or another language only if explicitly requested)."
+            )
         if self._current_session:
             try:
                 await _speak_instruction(self._current_session, instruction)
@@ -1513,6 +1530,116 @@ async def entrypoint(ctx: agents.JobContext):
         "rms_count": 0,
     }
 
+    # Night Mode runtime baseline & seamless restoration state.
+    night_runtime: Dict[str, Any] = {
+        "notifications_enabled": True,
+        "idle_after": idle_after,
+        "idle_repeat": idle_repeat,
+        "idle_max": idle_max,
+        "last_cmd_key": None,
+        "last_cmd_at": 0.0,
+    }
+
+    def _capture_normal_settings() -> Dict[str, Any]:
+        return {
+            "notifications_enabled": True,
+            "idle_after": idle_after,
+            "idle_repeat": idle_repeat,
+            "idle_max": idle_max,
+        }
+
+    async def _apply_night_transition(
+        nm_state: Any,
+        transition: Optional[str],
+        restored: Optional[Dict[str, Any]],
+        *,
+        force_instr: bool = False,
+    ) -> None:
+        if transition == "entered":
+            agent._night_notifications_muted = True
+            night_runtime["notifications_enabled"] = False
+            night_runtime["idle_after"] = max(idle_after, 300.0)
+            night_runtime["idle_repeat"] = max(idle_repeat, 300.0)
+            night_runtime["idle_max"] = min(idle_max, 1)
+            print(
+                f"🌙 [NIGHT] Night Mode ON ({nm_state.reason}, schedule={nm_state.schedule}) — "
+                "soft voice, caring tone, reduced interruptions.",
+                flush=True,
+            )
+            asyncio.create_task(
+                agent._emit_bridge_event(
+                    {"type": "night_mode_state", "state": nm_state.to_dict()}
+                )
+            )
+        elif transition == "exited":
+            base = restored or _capture_normal_settings()
+            agent._night_notifications_muted = False
+            night_runtime["notifications_enabled"] = bool(
+                base.get("notifications_enabled", True)
+            )
+            night_runtime["idle_after"] = float(base.get("idle_after", idle_after))
+            night_runtime["idle_repeat"] = float(base.get("idle_repeat", idle_repeat))
+            night_runtime["idle_max"] = int(base.get("idle_max", idle_max))
+            print(
+                "☀️ [NIGHT] Night Mode OFF — normal settings seamlessly restored.",
+                flush=True,
+            )
+            asyncio.create_task(
+                agent._emit_bridge_event(
+                    {"type": "night_mode_state", "state": nm_state.to_dict()}
+                )
+            )
+        elif nm_state.active and not agent._night_notifications_muted:
+            agent._night_notifications_muted = True
+            night_runtime["notifications_enabled"] = False
+            night_runtime["idle_after"] = max(idle_after, 300.0)
+            night_runtime["idle_repeat"] = max(idle_repeat, 300.0)
+            night_runtime["idle_max"] = min(idle_max, 1)
+
+        if transition or force_instr:
+            instr = build_agent_instruction(
+                app_notes_state.get("title") or "",
+                emotion_context=agent._emotion.format_prompt_block(),
+                night_context=agent._night_mode.format_prompt_block(),
+            )
+            if instr != app_notes_state.get("instructions"):
+                app_notes_state["instructions"] = instr
+                try:
+                    await agent.update_instructions(instr)
+                except Exception as nm_err:
+                    logger.debug(f"Night mode instruction update skipped: {nm_err}")
+
+    async def _handle_night_mode_voice_cmd(
+        cmd: str, txt: str, session: AgentSession
+    ) -> None:
+        key = f"{cmd}:{' '.join(txt.lower().split())}"
+        now_m = time.monotonic()
+        if (
+            night_runtime["last_cmd_key"] == key
+            and now_m - float(night_runtime["last_cmd_at"]) < 2.5
+        ):
+            return
+        night_runtime["last_cmd_key"] = key
+        night_runtime["last_cmd_at"] = now_m
+        nm_state, transition, restored, msg = agent._night_mode.set_override(
+            cmd, normal_settings=_capture_normal_settings()
+        )
+        await _apply_night_transition(nm_state, transition, restored, force_instr=True)
+        print(f"🌙 [NIGHT] Voice override '{cmd}' -> {msg}", flush=True)
+        speak_hint = (
+            f"{msg} Confirm this naturally in one short sentence in the active conversation language "
+            "(default Hindi; Kannada or another language only if explicitly requested). "
+            + (
+                "Keep your voice soft, warm, and calm."
+                if nm_state.active
+                else "Use your normal warm everyday voice."
+            )
+        )
+        try:
+            await _speak_instruction(session, speak_hint)
+        except Exception as sp_err:
+            logger.debug(f"Night mode confirm speak skipped: {sp_err}")
+
     async def _sync_emotion(snap: Any, changed: bool, *, force: bool = False) -> None:
         if not changed and not force:
             return
@@ -1527,9 +1654,7 @@ async def entrypoint(ctx: agents.JobContext):
             flush=True,
         )
         asyncio.create_task(
-            agent._emit_bridge_event(
-                {"type": "emotion_state", "state": snap.to_dict()}
-            )
+            agent._emit_bridge_event({"type": "emotion_state", "state": snap.to_dict()})
         )
         now_m = time.monotonic()
         urgent = bool(
@@ -1539,12 +1664,17 @@ async def entrypoint(ctx: agents.JobContext):
                 and snap.intensity == "strong"
             )
         )
-        if not urgent and not force and (now_m - float(emotion_state["last_push"])) < 4.0:
+        if (
+            not urgent
+            and not force
+            and (now_m - float(emotion_state["last_push"])) < 4.0
+        ):
             return
         emotion_state["last_push"] = now_m
         instr = build_agent_instruction(
             app_notes_state.get("title") or "",
             emotion_context=agent._emotion.format_prompt_block(),
+            night_context=agent._night_mode.format_prompt_block(),
         )
         if instr != app_notes_state.get("instructions"):
             app_notes_state["instructions"] = instr
@@ -1588,11 +1718,16 @@ async def entrypoint(ctx: agents.JobContext):
                     if idle["last_followup_at"] is not None
                     else None
                 )
-                if since_user < idle_after:
+                eff_after = float(night_runtime["idle_after"])
+                eff_repeat = float(night_runtime["idle_repeat"])
+                eff_max = int(night_runtime["idle_max"])
+                if eff_max <= 0:
                     continue
-                if idle["followups"] >= idle_max:
+                if since_user < eff_after:
                     continue
-                if since_followup is not None and since_followup < idle_repeat:
+                if idle["followups"] >= eff_max:
+                    continue
+                if since_followup is not None and since_followup < eff_repeat:
                     continue
                 idle["busy"] = True
                 idle["followups"] += 1
@@ -1605,7 +1740,24 @@ async def entrypoint(ctx: agents.JobContext):
                 last_reply = (idle["assistant_text"] or "(no reply captured)")[:240]
                 emo_snap = agent._emotion.snapshot()
                 care_info = get_proactive_care_prompt(mood=emo_snap.mood)
-                if care_info is not None:
+                if agent._night_mode.is_active():
+                    care_cue = (
+                        care_info["prompt"]
+                        if care_info is not None
+                        else "It is late evening in Night Mode — softly ask if they want to wind down, rest their eyes, or sleep soon. No pressure."
+                    )
+                    instruction = (
+                        f"Night Mode is active and the user has been quiet for about {mins} minute(s). "
+                        f"{care_cue} "
+                        "Speak very softly, gently, and calmly in one short caring sentence (under 18 words) "
+                        "in the active conversation language (default Hindi; Kannada or another language only if explicitly requested). "
+                        "Do not call any tools or mention mode labels."
+                    )
+                    print(
+                        "🌙 [CARE] Gentle Night Mode wind-down check-in.",
+                        flush=True,
+                    )
+                elif care_info is not None:
                     instruction = (
                         f"The user has been quiet for about {mins} minute(s). "
                         f"{care_info['prompt']} "
@@ -2056,6 +2208,14 @@ async def entrypoint(ctx: agents.JobContext):
                                 )
                         except Exception:
                             pass
+                # Manual voice override for Night Mode (on / off / auto / status).
+                if final:
+                    nm_cmd = parse_night_mode_command(txt)
+                    if nm_cmd is not None:
+                        asyncio.create_task(
+                            _handle_night_mode_voice_cmd(nm_cmd, txt, session)
+                        )
+                        return
                 # Zero-LLM instant commands (~20 ms) before the model reply.
                 if instant_router.looks_instant(enhanced):
                     asyncio.create_task(_run_instant(enhanced, session))
@@ -2111,6 +2271,13 @@ async def entrypoint(ctx: agents.JobContext):
                         if clean_text != chat_summary["last_logged_user"]:
                             chat_summary["last_logged_user"] = clean_text
                             print(f"🧑 [{ts_lbl}] USER   : {clean_text}", flush=True)
+                        nm_cmd = parse_night_mode_command(clean_text)
+                        if nm_cmd is not None:
+                            asyncio.create_task(
+                                _handle_night_mode_voice_cmd(
+                                    nm_cmd, clean_text, session
+                                )
+                            )
                         try:
                             capture_care_note(clean_text)
                         except Exception:
@@ -2178,9 +2345,7 @@ async def entrypoint(ctx: agents.JobContext):
                             speech_rate=float(payload.get("speechRate") or 0.0),
                         )
                         if emo_changed:
-                            asyncio.create_task(
-                                _sync_emotion(emo_snap, emo_changed)
-                            )
+                            asyncio.create_task(_sync_emotion(emo_snap, emo_changed))
             except Exception:
                 pass
 
@@ -2314,6 +2479,11 @@ async def entrypoint(ctx: agents.JobContext):
     ) -> None:
         while not room_closed.is_set() and not stop_event.is_set():
             try:
+                nm_state, nm_trans, nm_restored = agent._night_mode.evaluate(
+                    normal_settings=_capture_normal_settings()
+                )
+                if nm_trans is not None:
+                    await _apply_night_transition(nm_state, nm_trans, nm_restored)
                 title = await asyncio.to_thread(foreground_window_title)
                 safety_gate.set_target(title)
                 if title != app_notes_state["title"]:
@@ -2332,6 +2502,7 @@ async def entrypoint(ctx: agents.JobContext):
                         instr = build_agent_instruction(
                             title,
                             emotion_context=agent._emotion.format_prompt_block(),
+                            night_context=agent._night_mode.format_prompt_block(),
                         )
                         if instr != app_notes_state["instructions"]:
                             app_notes_state["instructions"] = instr
@@ -2366,9 +2537,14 @@ async def entrypoint(ctx: agents.JobContext):
             current_session["session"] = session
             try:
                 safety_gate.set_target(await asyncio.to_thread(foreground_window_title))
+                nm_state, nm_trans, nm_restored = agent._night_mode.evaluate(
+                    normal_settings=_capture_normal_settings()
+                )
+                await _apply_night_transition(nm_state, nm_trans, nm_restored)
                 initial_instr = build_agent_instruction(
                     app_notes_state["title"] or "",
                     emotion_context=agent._emotion.format_prompt_block(),
+                    night_context=agent._night_mode.format_prompt_block(),
                 )
                 if initial_instr != app_notes_state["instructions"]:
                     app_notes_state["instructions"] = initial_instr

@@ -81,7 +81,9 @@ class TestCaringFeatures(unittest.TestCase):
         self.assertIsNone(companion_tools.get_proactive_care_prompt(session_minutes=20, hour=14, dt=dt_lunch))
 
     def test_emotional_care_and_checkin_tool(self) -> None:
-        res = companion_tools.get_proactive_care_prompt(session_minutes=15, mood="sad", hour=12)
+        res = companion_tools.get_proactive_care_prompt(
+            session_minutes=15, mood="sad", hour=12, dt=datetime(2026, 12, 22, 12, 0)
+        )
         self.assertIsNotNone(res)
         assert res is not None
         self.assertEqual(res["kind"], "emotional_care:sad")

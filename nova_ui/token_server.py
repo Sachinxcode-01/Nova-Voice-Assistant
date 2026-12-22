@@ -1588,6 +1588,18 @@ class BridgeHub:
                 pass
         except Exception:
             emotion_context = ""
+        night_context = ""
+        try:
+            from Tools.night_mode import night_mode as _nm, parse_night_mode_command
+
+            nm_cmd = parse_night_mode_command(text)
+            if nm_cmd is not None:
+                _nm.set_override(nm_cmd)
+            else:
+                _nm.evaluate()
+            night_context = _nm.format_prompt_block()
+        except Exception:
+            night_context = ""
         try:
             from prompts import build_text_chat_instruction
 
@@ -1599,6 +1611,7 @@ class BridgeHub:
                 user_note=user_note,
                 lang_note=lang_note,
                 emotion_context=emotion_context,
+                night_context=night_context,
             )
         except Exception:
             sys_prompt = (
