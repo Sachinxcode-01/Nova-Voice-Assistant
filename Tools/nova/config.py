@@ -133,7 +133,7 @@ def load_config(
 
     default_model = "gemini-2.5-flash"
     if not gemini_key and openrouter_key:
-        default_model = "google/gemini-2.5-flash"
+        default_model = "google/gemini-2.5-flash-lite"
     chosen_model = (
         model
         or os.getenv("NOVA_PLANNER_MODEL", "")

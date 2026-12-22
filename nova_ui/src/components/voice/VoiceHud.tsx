@@ -19,10 +19,16 @@ import {
   onMount,
 } from 'solid-js';
 import { getThemeHex } from '../../lib/theme';
+import { AetherMatrixOrb } from '../../orb/AetherMatrixOrb';
 import { ClassicOrb } from '../../orb/ClassicOrb';
+import { HeartEditionOrb } from '../../orb/HeartEditionOrb';
 import { NeuralOrbRenderer } from '../../orb/NeuralOrb';
+import { QuantumPrismOrb } from '../../orb/QuantumPrismOrb';
 import { SentinelHumanoidRenderer } from '../../orb/SentinelHumanoid';
+import { SingularityOrb } from '../../orb/SingularityOrb';
+import type { OrbEngine } from '../../orb/sharedWebgl';
 import { ultronStore } from '../../state/ultronStore';
+import { CORE_EDITIONS, type CoreMode } from '../../types/ultron';
 import { ActivityDrawer } from './ActivityDrawer';
 import { SettingsDrawer } from './SettingsDrawer';
 import { SupportModal } from './SupportModal';
@@ -75,11 +81,18 @@ export function VoiceHud() {
   const [updateDismissed, setUpdateDismissed] = createSignal(false);
 
   let orbCanvasRef: HTMLCanvasElement | undefined;
-  let humanoidCanvasRef: HTMLCanvasElement | undefined;
-  let logScrollRef: HTMLDivElement | undefined;
-  let neuralRenderer: NeuralOrbRenderer | null = null;
-  let classicRenderer: ClassicOrb | null = null;
+  const [humanoidCanvas, setHumanoidCanvas] = createSignal<HTMLCanvasElement | undefined>();
+  let orbRenderer: OrbEngine | null = null;
+  let activeOrbCore: CoreMode | null = null;
   let humanoidRenderer: SentinelHumanoidRenderer | null = null;
+
+  const disposeOrb = () => {
+    orbRenderer?.dispose();
+    orbRenderer = null;
+    activeOrbCore = null;
+  };
+
+  let logScrollRef: HTMLDivElement | undefined;
 
   onMount(() => {
     const tClock = window.setInterval(() => setClockNow(new Date()), 1000);
@@ -126,13 +139,12 @@ export function VoiceHud() {
       window.clearInterval(tClock);
       window.clearTimeout(tSplash);
       window.removeEventListener('keydown', onKeyDown);
-      neuralRenderer?.dispose();
-      classicRenderer?.dispose();
+      disposeOrb();
       humanoidRenderer?.dispose();
     });
   });
 
-  // Mount/switch Orb vs Classic vs Humanoid renderers reactively
+  // Mount/switch Orb editions (Neural, Classic, Prism, Singularity, Heart, Aether) vs Humanoid
   createEffect(() => {
     const look = ultronStore.settings().look;
     const core = ultronStore.settings().core;
@@ -140,52 +152,105 @@ export function VoiceHud() {
 
     if (look === 'humanoid') {
       document.title = 'Nova · Sentinel Mode';
-      neuralRenderer?.dispose();
-      neuralRenderer = null;
-      classicRenderer?.dispose();
-      classicRenderer = null;
-      if (humanoidCanvasRef && !humanoidRenderer) {
-        humanoidRenderer = new SentinelHumanoidRenderer(humanoidCanvasRef);
+      disposeOrb();
+      const canvasEl = humanoidCanvas();
+      if (canvasEl && canvasEl.isConnected && !humanoidRenderer) {
+        humanoidRenderer = new SentinelHumanoidRenderer(canvasEl);
       }
       humanoidRenderer?.setAccentHex(hex);
     } else {
-      document.title = 'N·O·V·A — Nova Voice Assistant';
+      const editionSpec = CORE_EDITIONS.find((e) => e.id === core);
+      document.title =
+        core === 'heart'
+          ? 'N·O·V·A — Heart Edition ♥'
+          : editionSpec?.isNew
+            ? `N·O·V·A — ${editionSpec.shortLabel} Edition`
+            : 'N·O·V·A — Nova Voice Assistant';
       humanoidRenderer?.dispose();
       humanoidRenderer = null;
       if (!orbCanvasRef) return;
 
-      if (core === 'neural') {
-        classicRenderer?.dispose();
-        classicRenderer = null;
-        if (!neuralRenderer) {
-          neuralRenderer = new NeuralOrbRenderer(orbCanvasRef);
+      if (!orbRenderer || activeOrbCore !== core) {
+        disposeOrb();
+        switch (core) {
+          case 'prism':
+            orbRenderer = new QuantumPrismOrb(orbCanvasRef);
+            break;
+          case 'singularity':
+            orbRenderer = new SingularityOrb(orbCanvasRef);
+            break;
+          case 'heart':
+            orbRenderer = new HeartEditionOrb(orbCanvasRef);
+            break;
+          case 'aether':
+            orbRenderer = new AetherMatrixOrb(orbCanvasRef);
+            break;
+          case 'classic':
+            orbRenderer = new ClassicOrb(orbCanvasRef, true);
+            break;
+          case 'neural':
+          default:
+            orbRenderer = new NeuralOrbRenderer(orbCanvasRef);
+            break;
         }
-        neuralRenderer.setAccentHex(hex);
-      } else {
-        neuralRenderer?.dispose();
-        neuralRenderer = null;
-        if (!classicRenderer) {
-          classicRenderer = new ClassicOrb(orbCanvasRef, true);
-        }
-        classicRenderer.setAccentHex(hex);
+        activeOrbCore = core;
       }
+      orbRenderer.setAccentHex(hex);
     }
   });
 
-  // Push live orb state & audio levels at 60fps reactivity
+  // Push live orb state, audio levels, bands & emotional voice tone at 60fps reactivity
   createEffect(() => {
     const st = ultronStore.orbState();
     const ph = ultronStore.phase();
     const amp = ultronStore.amp();
     const listen = ultronStore.listenLevel();
     const bands = ultronStore.agentBands();
-    neuralRenderer?.setState(st);
-    neuralRenderer?.setAudio(amp, listen);
-    classicRenderer?.setState(st);
-    classicRenderer?.setAudio(amp, listen);
+    const tone = ultronStore.userTone();
+    orbRenderer?.setState(st);
+    orbRenderer?.setAudio(amp, listen);
+    orbRenderer?.setAudioBands?.(bands);
+    orbRenderer?.setTone?.(tone);
     humanoidRenderer?.setPhase(ph);
     humanoidRenderer?.setAudio(amp, listen);
     humanoidRenderer?.setAudioBands(bands);
+  });
+
+  const activeEdition = createMemo(() => {
+    const core = ultronStore.settings().core;
+    return CORE_EDITIONS.find((e) => e.id === core) ?? CORE_EDITIONS[0];
+  });
+
+  const switchEdition = (core: CoreMode) => {
+    const spec = CORE_EDITIONS.find((e) => e.id === core);
+    ultronStore.updateSettings({
+      look: 'orb',
+      core,
+      ...(spec ? { theme: spec.defaultTheme } : {}),
+    });
+  };
+
+  const heartWhisper = createMemo(() => {
+    const tone = ultronStore.userTone();
+    const ph = ultronStore.phase();
+    if (tone.speaking && tone.confidence > 0.3) {
+      const map: Record<string, string> = {
+        calm: 'Feeling calm with you. Take your time.',
+        happy: 'I love that warm energy in your voice.',
+        excited: 'Your excitement lights up the room!',
+        stressed: 'Breathe easy — I am right here to help.',
+        sad: 'I am listening gently. You are not alone.',
+        angry: 'I hear you. Let us solve this together.',
+        confused: 'No worries — let us figure it out step by step.',
+        anxious: 'Slow down a moment, I have got your back.',
+        surprised: 'Whoa — tell me everything!',
+      };
+      return map[tone.mood] ?? 'I am listening closely with you.';
+    }
+    if (ph === 'speaking') return 'Speaking to you with warmth ♥';
+    if (ph === 'listening') return 'Listening softly… speak whenever you are ready.';
+    if (ph === 'thinking') return 'Holding that thought carefully…';
+    return 'Heart Edition · Here whenever you need me ♥';
   });
 
   // Auto-scroll transcript
@@ -282,12 +347,17 @@ export function VoiceHud() {
       class="jv"
       classList={{ 'jv-humanoid': ultronStore.settings().look === 'humanoid' }}
       data-theme={ultronStore.settings().theme}
+      data-edition={ultronStore.settings().look === 'orb' ? ultronStore.settings().core : 'humanoid'}
     >
       <div class="jv-grid" />
 
       {/* Humanoid fullscreen Three.js canvas */}
       <Show when={ultronStore.settings().look === 'humanoid'}>
-        <canvas id="stage" ref={humanoidCanvasRef} class="jv-humanoid-canvas" />
+        <canvas
+          id="stage"
+          ref={(el) => setHumanoidCanvas(el)}
+          class="jv-humanoid-canvas"
+        />
       </Show>
 
       {/* Startup Splash Overlay */}
@@ -303,7 +373,14 @@ export function VoiceHud() {
       <header class="jv-top">
         <div class="jv-brand">
           <div class="jv-title">{spacedBrand()}</div>
-          <div class="jv-sub">{subtitleText()}</div>
+          <div class="jv-sub">
+            {subtitleText()}
+            <Show when={ultronStore.settings().look === 'orb' && activeEdition().isNew}>
+              <span class="jv-ed-meta">
+                {`${activeEdition().tier} · ${activeEdition().shortLabel} · ${activeEdition().particles}`}
+              </span>
+            </Show>
+          </div>
         </div>
 
         <div class="jv-top-right">
@@ -433,6 +510,37 @@ export function VoiceHud() {
           <div class="jv-status">
             <span class="jv-status-dot" />
             <span>{statusText()}</span>
+          </div>
+
+          <Show when={ultronStore.settings().look === 'orb' && ultronStore.settings().core === 'heart'}>
+            <div class="jv-heart-whisper">{heartWhisper()}</div>
+          </Show>
+
+          <div class="jv-editions" role="tablist" aria-label="UI Editions">
+            <For each={CORE_EDITIONS}>
+              {(ed) => {
+                const isSelected = () =>
+                  ultronStore.settings().look === 'orb' && ultronStore.settings().core === ed.id;
+                const dotHex = getThemeHex(ed.defaultTheme);
+                return (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected()}
+                    class="jv-ed-btn"
+                    classList={{ on: isSelected() }}
+                    title={`${ed.tagline} (${ed.particles} particles)`}
+                    onClick={() => switchEdition(ed.id)}
+                  >
+                    <span class="jv-ed-dot" style={{ background: dotHex, color: dotHex }} />
+                    <Show when={ed.isNew}>
+                      <span class="jv-ed-tier">{ed.tier}</span>
+                    </Show>
+                    <span>{ed.shortLabel}</span>
+                  </button>
+                );
+              }}
+            </For>
           </div>
 
           <div class="jv-mode-pills">

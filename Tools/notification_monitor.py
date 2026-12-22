@@ -74,7 +74,18 @@ def get_active_notifications() -> list:
     Returns: list of dicts — {app, title, body, time, id}
     Yeh blocking function hai — asyncio.to_thread() se call karo.
     """
-    # Method 1: winrt (when winrt package is installed)
+    # Method 1: Fast Windows Notification SQLite store (~20ms, zero event loops).
+    # Avoids winrt + asyncio.run() in worker threads, which stalled ~24s per poll
+    # and spammed IOCP proactor creation logs during live voice sessions.
+    notifications = _read_wpndatabase()
+    if notifications or os.getenv("NOVA_USE_WINRT_NOTIFICATIONS", "0").strip().lower() not in (
+        "1",
+        "true",
+        "yes",
+    ):
+        return notifications
+
+    # Method 2: Optional winrt fallback when explicitly enabled.
     try:
         import asyncio
         from winrt.windows.ui.notifications.management import UserNotificationListener
@@ -109,5 +120,4 @@ def get_active_notifications() -> list:
     except Exception as e:
         logger.debug(f"winrt failed: {e}")
 
-    # Method 2: Fast Windows Notification SQLite store (avoids slow UIA/pywinauto tree scans)
-    return _read_wpndatabase()
+    return notifications

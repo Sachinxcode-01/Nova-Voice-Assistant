@@ -64,7 +64,7 @@ class VisionConfig:
         default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
     )
     openrouter_model: str = field(
-        default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash")
+        default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite")
     )
     openrouter_base_url: str = field(
         default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
@@ -559,6 +559,14 @@ _PREFERRED_OLLAMA_VISION = (
 )
 
 
+_OPENROUTER_FALLBACK_MODELS = (
+    "google/gemini-2.5-flash-lite",
+    "google/gemini-3.1-flash-lite",
+    "google/gemini-3.5-flash-lite",
+)
+_RETIRED_OPENROUTER_MODELS = frozenset({"google/gemini-2.5-flash"})
+
+
 class HybridScreenAnalyzer:
     def __init__(
         self,
@@ -570,6 +578,8 @@ class HybridScreenAnalyzer:
         self._ollama_client: Optional[ollama.Client] = None
         self._gemini_client: Optional[Any] = None
         self._gemini_key: str = ""
+        self._http_client: Optional[Any] = None
+        self._working_openrouter_model: str = ""
 
     def _get_gemini_client(self):
         api_key = os.getenv("GOOGLE_API_KEY", "").strip()
@@ -616,61 +626,90 @@ class HybridScreenAnalyzer:
         active_win = meta.get("active_window") or "Unknown"
         res = f"{meta.get('orig_width', meta.get('width', 0))}x{meta.get('orig_height', meta.get('height', 0))}"
         return (
-            "You are Nova's real-time screen vision module. Analyze this desktop screenshot accurately and concisely.\n"
+            "Analyze this desktop screenshot accurately and concisely.\n"
             f"Active window title: {active_win}\n"
             f"Screen resolution: {res}\n"
             f"User request: {query}\n\n"
-            "Instructions:\n"
-            "- Answer the user's question directly based ONLY on what is clearly visible on screen.\n"
+            "Rules:\n"
+            "- Answer directly based only on what is clearly visible on screen.\n"
             "- Read exact error messages, code, numbers, URLs, or UI labels when relevant.\n"
-            "- Keep the response natural, crisp, and ready to be spoken aloud (avoid bloated markdown)."
+            "- Reply in 1 to 3 natural spoken sentences (more only if asked to read all text/code). No markdown or labels."
         )
 
     def _openrouter_key(self) -> str:
         return (os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")).strip()
 
-    def _infer_openrouter(self, prompt: str, image_bytes: bytes) -> str:
-        import json
-        import urllib.request
+    def _openrouter_candidates(self) -> List[str]:
+        configured = (os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model) or "").strip()
+        raw = [self._working_openrouter_model, configured, *_OPENROUTER_FALLBACK_MODELS]
+        out: List[str] = []
+        for model in raw:
+            if not model or model in _RETIRED_OPENROUTER_MODELS or model in out:
+                continue
+            out.append(model)
+        return out or list(_OPENROUTER_FALLBACK_MODELS)
 
+    def _get_http_client(self):
+        if self._http_client is None:
+            import httpx
+
+            self._http_client = httpx.Client(
+                timeout=httpx.Timeout(18.0, connect=5.0),
+            )
+        return self._http_client
+
+    def _infer_openrouter(self, prompt: str, image_bytes: bytes) -> str:
         api_key = self._openrouter_key()
         if not api_key:
             raise RuntimeError("OpenRouter unavailable (missing OPENROUTER_API_KEY)")
-        model_name = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model).strip() or "google/gemini-2.5-flash"
         base_url = os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip() or "https://openrouter.ai/api/v1"
+        url = base_url.rstrip("/") + "/chat/completions"
         b64 = base64.b64encode(image_bytes).decode("ascii")
-        payload = {
-            "model": model_name,
-            "temperature": self.cfg.temperature,
-            "max_tokens": self.cfg.max_tokens,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                    ],
-                }
-            ],
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
         }
-        req = urllib.request.Request(
-            base_url.rstrip("/") + "/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8", "replace"))
-        content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-        if isinstance(content, list):
-            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-        text = str(content or "").strip()
-        if not text:
-            raise RuntimeError("OpenRouter Vision returned empty response")
-        return text
+        client = self._get_http_client()
+        max_tokens = min(int(self.cfg.max_tokens), 512)
+        last_err: Optional[Exception] = None
+        for model_name in self._openrouter_candidates():
+            payload = {
+                "model": model_name,
+                "temperature": self.cfg.temperature,
+                "max_tokens": max_tokens,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                        ],
+                    }
+                ],
+            }
+            try:
+                resp = client.post(url, json=payload, headers=headers)
+                if resp.status_code in (404, 429, 502, 503, 504):
+                    detail = resp.text[:200]
+                    last_err = RuntimeError(f"HTTP {resp.status_code} ({model_name}): {detail}")
+                    logger.warning(f"OpenRouter model {model_name} failed ({resp.status_code}), trying next")
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                if isinstance(content, list):
+                    content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+                text = str(content or "").strip()
+                if text:
+                    self._working_openrouter_model = model_name
+                    self.cfg.openrouter_model = model_name
+                    return text
+                last_err = RuntimeError(f"OpenRouter Vision returned empty response ({model_name})")
+            except Exception as exc:
+                last_err = exc
+                logger.warning(f"OpenRouter model {model_name} error: {exc}")
+                continue
+        raise RuntimeError(f"OpenRouter Vision failed: {last_err or 'no working model'}")
 
     def _infer_gemini(self, prompt: str, image_bytes: bytes) -> str:
         client = self._get_gemini_client()
@@ -684,8 +723,13 @@ class HybridScreenAnalyzer:
         for model_name in candidates:
             cfg_kwargs: Dict[str, Any] = {
                 "temperature": self.cfg.temperature,
-                "max_output_tokens": self.cfg.max_tokens,
+                "max_output_tokens": min(int(self.cfg.max_tokens), 512),
             }
+            if hasattr(genai_types, "AutomaticFunctionCallingConfig"):
+                try:
+                    cfg_kwargs["automatic_function_calling"] = genai_types.AutomaticFunctionCallingConfig(disable=True)
+                except Exception:
+                    pass
             if "2.5" in model_name:
                 try:
                     cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)

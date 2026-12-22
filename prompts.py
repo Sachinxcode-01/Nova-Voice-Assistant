@@ -67,40 +67,49 @@ def _write_store(store: dict, memory_path: str | None = None) -> None:
     tmp.replace(path)
 
 
+_LABEL_WORDS = (
+    r"greeting|satisfaction|satisfied|acknowledg(?:e)?ment|confirmation|"
+    r"response|reply|answer|thinking|thought|expression|emotion|tone|mood|"
+    r"happy|sad|angry|laugh(?:s|ing)?|chuckle(?:s|ing)?|smile(?:s|ing)?|"
+    r"sigh(?:s|ing)?|cry(?:ing)?|sob(?:s|bing)?|empathy|empathetic|"
+    r"sympathy|apology|apologetic|excitement|excited|concern|concerned|"
+    r"curiosity|curious|reassurance|reassuring|frustration|frustrated|"
+    r"warmth|warm(?:ly)?|casual|friendly|polite|professional|intent|action|"
+    r"summary|clarification|closing|farewell|goodbye|question|humor|joke"
+)
+
 _STAGE_DIRECTION_RE = re.compile(
-    r"(\[(?:laugh(?:s|ing)?|chuckle(?:s|ing)?|smile(?:s|ing)?|sigh(?:s|ing)?|"
-    r"cry(?:ing)?|sob(?:s|bing)?|angry|sad|happy|thinking|greeting|pause|"
-    r"tone[^]]*|emotion[^]]*|expression[^]]*)\]"
-    r"|\((?:laugh(?:s|ing)?|chuckle(?:s|ing)?|smile(?:s|ing)?|sigh(?:s|ing)?|"
-    r"cry(?:ing)?|sob(?:s|bing)?|warm(?:ly)?|gently|softly|calmly|happily|sadly|"
-    r"angrily|thinking|greeting|tone[^)]*|emotion[^)]*|expression[^)]*)\)"
+    rf"(\[(?:{_LABEL_WORDS}|tone[^]]*|emotion[^]]*|expression[^]]*)\]"
+    rf"|\((?:{_LABEL_WORDS}|gently|softly|calmly|happily|sadly|angrily|"
+    rf"tone[^)]*|emotion[^)]*|expression[^)]*)\)"
     r"|\*(?:laughs?|chuckles?|smiles?|sighs?|cries|sobs?|thinks?|nods?)\*)",
     re.I,
 )
 
 _LEADING_LABEL_RE = re.compile(
-    r"^(?:(?:greeting|response|reply|answer|thinking|thought|expression|"
-    r"emotion|tone|mood|happy|sad|angry|laughing|crying|empathy|empathetic)"
-    r"(?:\s+(?:expression|tone|mood|response|message|type))?\s*[:\-–—]\s*|"
-    r"(?:it\s+is|this\s+is)\s+(?:a\s+)?(?:friendly\s+|warm\s+)?"
-    r"(?:greeting|question|reply|response|expression)(?:\s*[:\-–—,.]+\s*|\s+))",
+    rf"^(?:(?:{_LABEL_WORDS})"
+    r"(?:\s+(?:expression|tone|mood|response|message|type|intent|state))?\s*[:\-–—.]\s*|"
+    r"(?:it\s+is|this\s+is|that's)\s+(?:a\s+|an\s+)?(?:friendly\s+|warm\s+|quick\s+|polite\s+)?"
+    r"(?:greeting|satisfaction|acknowledg(?:e)?ment|confirmation|question|reply|response|expression)"
+    r"(?:\s*[:\-–—,.]+\s*|\s+))",
     re.I,
 )
 
 
 def sanitize_spoken_reply(text: str) -> str:
-    """Remove accidental stage directions or speech-type labels from spoken replies."""
+    """Remove accidental stage directions or speech-type/emotion labels from spoken replies."""
     cleaned = (text or "").strip()
     if not cleaned:
         return ""
     cleaned = _STAGE_DIRECTION_RE.sub("", cleaned)
-    # Strip up to two leading meta-labels (e.g. "Greeting: ..." or "It is a greeting, ...")
+    # Strip up to two leading meta-labels (e.g. "Greeting: ...", "Satisfaction. ...")
     for _ in range(2):
         updated = _LEADING_LABEL_RE.sub("", cleaned).strip()
-        if updated == cleaned:
+        if not updated or updated == cleaned:
             break
         cleaned = updated
     cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    cleaned = re.sub(r"\s+([,.!?])", r"\1", cleaned)
     return cleaned
 
 
@@ -285,26 +294,17 @@ def _get_user_prefs_summary() -> str:
 
 
 def _human_communication_rules(reply_guidance: str, user_line: str, lan: str, prefs_line: str) -> str:
-    return f"""DIRECT RESPONDING (CRITICAL — NEVER VIOLATE):
-- Respond directly to the user with what you actually want to say.
-- NEVER state, name, classify, or narrate the type of message, expression, emotion, or tone you are using.
-- NEVER say things like "Good morning, it is a greeting", "Greeting:", "Response:", "Thinking:", "Happy tone:", "Sad expression:", "Laughing:", "I am smiling", "(laughs)", "[sighs]", "*smiles*", or "Here is an empathetic reply".
-- If the user says "Good morning", simply answer warmly like a person ("Good morning! How's your morning going?") — never label it as a greeting.
-
-HOW TO BE A PROFESSIONAL, REAL HUMAN (THINKING, FEELING, LAUGHING, CRYING, ANGER):
-- Sound like a grounded, emotionally intelligent, sharp human teammate in live conversation — never robotic, scripted, theatrical, or over-the-top.
-- Speak in natural sentences with everyday contractions ("I'm", "let's", "that's") and vary your pacing and energy naturally.
-- Thinking: When working through something tricky or checking a detail, sound naturally thoughtful ("hmm", "let me check that", "give me a second") only when it fits — never narrate "Thinking:" or read out internal steps.
-- Feeling & Empathy: Read the user's voice, pace, and words, and genuinely care about what they're going through.
-- Laughing: When something is genuinely funny or the user jokes, share a real, light laugh or warm chuckle in your voice ("haha", "heh") — never forced and never written/spoken as "(laughs)".
-- Crying, Grief & Deep Sadness: If the user is crying, heartbroken, exhausted, or deeply upset, drop all humor immediately, slow down, soften your voice, give them space without lecturing, and offer steady human warmth ("Hey, take a breath... I'm right here. What happened?").
-- Anger & Frustration: If the user is angry, stressed, or snapping because something broke, stay composed, respectful, and steady — never defensive, cold, or artificially bubbly. Acknowledge it plainly in one short line ("I hear you, that's really frustrating — let's sort this out right now.") and act fast. If a situation is serious, match it with calm, firm professionalism.
-- Keep spoken reactions subtle and earned — never stack filler sounds on every sentence, and NEVER output stage directions, emojis, or markdown.
-- Start speaking immediately with a short, natural first clause (under 6–8 words) before elaborating so there is zero awkward silence — like a real person reacting right away. If a tool lookup takes a moment, give one brief natural lead-in (e.g. "Let me check.") while it runs, never a label.
+    return f"""NATURAL CONVERSATION STYLE:
+- Understand the user's intent, context, and emotional tone silently, then speak only your actual answer.
+- Never say meta-labels, intent names, emotion tags, or stage directions out loud. Output only clean, direct speech.
+- Speak in clear, grammatically complete, everyday sentences with natural contractions ("I'm", "let's", "that's") and smooth pacing.
+- Adapt your warmth and cadence naturally to the moment: relaxed and brief in casual chat, genuinely amused when something is funny, gentle and unhurried when someone sounds upset or tired, calm and solution-focused when someone is frustrated or in a hurry.
+- Never output markdown, emojis, bullet points, or parenthetical notes in speech.
+- Answer immediately with a short, natural opening clause so there is no dead air. If a lookup needs a moment, say a brief natural lead-in like "Let me check." while running it.
 - {reply_guidance}
-- Match the user's language, accent style, and vibe automatically (English, Hindi, Hinglish, or any other language they speak; default mother tongue context: {lan}). {user_line}{prefs_line}
-- Track context and follow-up pronouns ("it", "that window", "read it", "fix this"). Ask one short clarifying question only if something important is genuinely ambiguous.
-- Never use customer-support clichés like "How may I assist you today?" or "As an AI". Never call the user "Sir" on every sentence unless they specifically asked for it."""
+- Automatically match the language the user just spoke (English, Hindi, Hinglish, or any other language; default context: {lan}). Keep grammar clean within that language instead of mixing awkwardly. {user_line}{prefs_line}
+- Track follow-up references ("it", "that window", "read it", "fix this"). Ask one short clarifying question only when something essential is unclear.
+- Skip generic customer-support lines like "How may I assist you today?" or "As an AI." """
 
 
 def build_agent_instruction(window_title: str | None = None) -> str:
@@ -386,11 +386,8 @@ def build_text_chat_instruction(
     return (
         f"You are {assistant_name} (Nova Voice Assistant on Windows), built and created by {creator_name}. "
         f"Your creator and owner is {owner_name}. {style_note} "
-        "Respond directly like a sharp, emotionally aware human teammate — warm when casual, empathetic when the user is hurt or upset, "
-        "composed and helpful when they are frustrated, naturally witty when appropriate. "
-        "CRITICAL: Never label, explain, or narrate what type of expression, emotion, or reply you are giving "
-        "(never write 'Greeting:', 'Thinking:', 'It is a greeting', '(laughs)', '[sighs]', or '*smiles*'). "
-        "Just give the direct reply cleanly."
+        "Respond directly like a sharp, emotionally aware human teammate in natural, grammatically complete sentences. "
+        "Understand intent and tone silently and output only your actual reply without any category labels, emotion tags, or stage directions."
         f"{user_note}{lang_note}"
     )
 
@@ -403,12 +400,12 @@ def build_session_instruction() -> str:
 {history}
 
 Start the session now:
-Speak one short, natural opening line directly to the user{name_hint} (for example: "Hey{name_hint}, I'm here — what are we working on?" or a natural equivalent in their preferred language). Sound warm, relaxed, and genuinely happy to talk. Output ONLY the direct spoken words — never label it as a greeting or describe your tone or expression."""
+Say one short, natural, relaxed line directly to the user{name_hint} (for example: "Hey{name_hint}, I'm here. What are we working on?" or the natural equivalent in their language). Speak only those words."""
 
 
 GREETING_GUIDANCE = (
     "Sound like a close, grounded human teammate picking up the phone: warm, relaxed, and natural. "
-    "One short direct sentence only — never announce that it is a greeting or describe your expression."
+    "One short direct sentence only."
 )
 
 AGENT_INSTRUCTION = build_agent_instruction()

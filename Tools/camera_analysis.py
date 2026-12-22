@@ -13,12 +13,11 @@ Pull model:
 
 import asyncio
 import base64
-import json
+import logging
 import os
 import cv2
 import time
 import threading
-import urllib.request
 from typing import Optional
 from dataclasses import dataclass, field
 
@@ -51,7 +50,7 @@ class OllamaConfig:
     host:        str   = field(default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434"))
     model:       str   = field(default_factory=lambda: os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b"))
     gemini_model: str  = field(default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite"))
-    openrouter_model: str = field(default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash"))
+    openrouter_model: str = field(default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite"))
     openrouter_base_url: str = field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"))
     provider:    str   = field(default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower())
     temperature: float = 0.4
@@ -65,7 +64,7 @@ class OllamaConfig:
 class CameraConfig:
     width:         int = 1280
     height:        int = 720
-    warmup_frames: int = 4
+    warmup_frames: int = 2
     jpeg_quality:  int = 90
     device_index:  int = 0
 
@@ -469,6 +468,15 @@ class CameraCapture:
 # ANALYZER
 # ─────────────────────────────────────────────
 
+_OPENROUTER_FALLBACK_MODELS = (
+    "google/gemini-2.5-flash-lite",
+    "google/gemini-3.1-flash-lite",
+    "google/gemini-3.5-flash-lite",
+)
+_RETIRED_OPENROUTER_MODELS = frozenset({"google/gemini-2.5-flash"})
+_logger = logging.getLogger(__name__)
+
+
 class OllamaVisionAnalyzer:
     def __init__(
         self,
@@ -480,6 +488,8 @@ class OllamaVisionAnalyzer:
         self.client = ollama.Client(host=self.cfg.host)
         self._gemini_client = None
         self._gemini_key = ""
+        self._http_client = None
+        self._working_openrouter_model = ""
 
     def is_running(self) -> bool:
         try:
@@ -497,50 +507,81 @@ class OllamaVisionAnalyzer:
     def _openrouter_key(self) -> str:
         return (os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")).strip()
 
+    def _openrouter_candidates(self) -> list[str]:
+        configured = (os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model) or "").strip()
+        raw = [self._working_openrouter_model, configured, *_OPENROUTER_FALLBACK_MODELS]
+        out: list[str] = []
+        for model in raw:
+            if not model or model in _RETIRED_OPENROUTER_MODELS or model in out:
+                continue
+            out.append(model)
+        return out or list(_OPENROUTER_FALLBACK_MODELS)
+
+    def _get_http_client(self):
+        if self._http_client is None:
+            import httpx
+
+            self._http_client = httpx.Client(
+                timeout=httpx.Timeout(18.0, connect=5.0),
+            )
+        return self._http_client
+
     def _infer_openrouter(self, query: str, image_bytes: bytes) -> str:
         api_key = self._openrouter_key()
         if not api_key:
             raise RuntimeError("OPENROUTER_API_KEY not configured")
-        model_name = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model).strip() or "google/gemini-2.5-flash"
         base_url = os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip() or "https://openrouter.ai/api/v1"
+        url = base_url.rstrip("/") + "/chat/completions"
         prompt = (
-            "You are Nova's real-time webcam vision module. Look at this camera image and answer concisely and naturally "
-            "(1 to 3 spoken sentences, no markdown).\n"
+            "Look at this camera image and answer directly in 1 to 2 concise spoken sentences. "
+            "No markdown or labels.\n"
             f"User question: {query}"
         )
         b64 = base64.b64encode(image_bytes).decode("ascii")
-        payload = {
-            "model": model_name,
-            "temperature": self.cfg.temperature,
-            "max_tokens": self.cfg.max_tokens,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                    ],
-                }
-            ],
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
         }
-        req = urllib.request.Request(
-            base_url.rstrip("/") + "/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8", "replace"))
-        content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-        if isinstance(content, list):
-            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-        text = str(content or "").strip()
-        if not text:
-            raise RuntimeError("OpenRouter camera vision returned empty response")
-        return text
+        client = self._get_http_client()
+        max_tokens = min(int(self.cfg.max_tokens), 256)
+        last_err: Optional[Exception] = None
+        for model_name in self._openrouter_candidates():
+            payload = {
+                "model": model_name,
+                "temperature": self.cfg.temperature,
+                "max_tokens": max_tokens,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                        ],
+                    }
+                ],
+            }
+            try:
+                resp = client.post(url, json=payload, headers=headers)
+                if resp.status_code in (404, 429, 502, 503, 504):
+                    last_err = RuntimeError(f"HTTP {resp.status_code} ({model_name}): {resp.text[:200]}")
+                    _logger.warning("OpenRouter camera model %s failed (%s), trying next", model_name, resp.status_code)
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                if isinstance(content, list):
+                    content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+                text = str(content or "").strip()
+                if text:
+                    self._working_openrouter_model = model_name
+                    self.cfg.openrouter_model = model_name
+                    return text
+                last_err = RuntimeError(f"OpenRouter camera vision returned empty response ({model_name})")
+            except Exception as exc:
+                last_err = exc
+                _logger.warning("OpenRouter camera model %s error: %s", model_name, exc)
+                continue
+        raise RuntimeError(f"OpenRouter camera vision failed: {last_err or 'no working model'}")
 
     def _get_gemini_client(self):
         api_key = os.getenv("GOOGLE_API_KEY", "").strip()
@@ -635,6 +676,7 @@ class OllamaVisionAnalyzer:
             try:
                 return self._infer_openrouter(query, image_bytes)
             except Exception as or_err:
+                _logger.warning("OpenRouter camera vision failed, trying fallback: %s", or_err)
                 if provider == "openrouter" and not self.is_running():
                     return f"OpenRouter camera vision error: {or_err}"
 

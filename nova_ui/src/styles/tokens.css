@@ -51,15 +51,19 @@
   --jv-border-width: 1px;
 }
 
-/* 7 exact Voice HUD accent themes */
-.jv[data-theme="ultron"]  { --acc: #ff2a1f; }
-.jv[data-theme="neon"]    { --acc: #2f9bff; }
-.jv[data-theme="arc"]     { --acc: #3ee6ff; }
-.jv[data-theme="crimson"] { --acc: #ff4d5e; }
-.jv[data-theme="gold"]    { --acc: #ffc247; }
-.jv[data-theme="emerald"] { --acc: #3dffa8; }
-.jv[data-theme="violet"]  { --acc: #b388ff; }
-.jv[data-theme="indigo"]  { --acc: #6366f1; }
+/* Voice HUD accent themes (7 classic + 4 flagship edition palettes) */
+.jv[data-theme="ultron"]   { --acc: #ff2a1f; }
+.jv[data-theme="neon"]     { --acc: #2f9bff; }
+.jv[data-theme="arc"]      { --acc: #3ee6ff; }
+.jv[data-theme="crimson"]  { --acc: #ff4d5e; }
+.jv[data-theme="gold"]     { --acc: #ffc247; }
+.jv[data-theme="emerald"]  { --acc: #3dffa8; }
+.jv[data-theme="violet"]   { --acc: #b388ff; }
+.jv[data-theme="indigo"]   { --acc: #6366f1; }
+.jv[data-theme="sapphire"] { --acc: #38bdf8; }
+.jv[data-theme="solar"]    { --acc: #f59e0b; }
+.jv[data-theme="rose"]     { --acc: #ff4d8d; }
+.jv[data-theme="aurora"]   { --acc: #00f5d4; }
 
 html, body, #root {
   height: 100%;

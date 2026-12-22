@@ -1,6 +1,23 @@
-export type ThemeId = 'ultron' | 'neon' | 'arc' | 'crimson' | 'gold' | 'emerald' | 'violet';
+export type ThemeId =
+  | 'ultron'
+  | 'neon'
+  | 'arc'
+  | 'crimson'
+  | 'gold'
+  | 'emerald'
+  | 'violet'
+  | 'sapphire'
+  | 'solar'
+  | 'rose'
+  | 'aurora';
 export type LookMode = 'orb' | 'humanoid';
-export type CoreMode = 'neural' | 'classic';
+export type CoreMode =
+  | 'neural'
+  | 'classic'
+  | 'prism'
+  | 'singularity'
+  | 'heart'
+  | 'aether';
 export type OrbState =
   | 'idle'
   | 'wake'
@@ -42,6 +59,84 @@ export const THEMES: ThemeSpec[] = [
   { id: 'gold', label: 'Gold', hex: '#ffc247' },
   { id: 'emerald', label: 'Emerald', hex: '#3dffa8' },
   { id: 'violet', label: 'Violet', hex: '#b388ff' },
+  { id: 'sapphire', label: 'Quantum sapphire', hex: '#38bdf8' },
+  { id: 'solar', label: 'Solar gold', hex: '#f59e0b' },
+  { id: 'rose', label: 'Heart rose', hex: '#ff4d8d' },
+  { id: 'aurora', label: 'Aurora mint', hex: '#00f5d4' },
+];
+
+export interface CoreEditionSpec {
+  id: CoreMode;
+  tier: string;
+  label: string;
+  shortLabel: string;
+  tagline: string;
+  particles: string;
+  defaultTheme: ThemeId;
+  isNew?: boolean;
+  isEmotional?: boolean;
+}
+
+export const CORE_EDITIONS: CoreEditionSpec[] = [
+  {
+    id: 'neural',
+    tier: 'BASE',
+    label: 'Neural Orb (Classic 3D dust cloud)',
+    shortLabel: 'Neural',
+    tagline: 'Original red dust cloud & neuron lines',
+    particles: '60k+',
+    defaultTheme: 'ultron',
+  },
+  {
+    id: 'classic',
+    tier: 'LITE',
+    label: 'Classic Web (Canvas 2D, lightest)',
+    shortLabel: 'Classic',
+    tagline: 'Lightweight Fibonacci web, no WebGL',
+    particles: '920',
+    defaultTheme: 'arc',
+  },
+  {
+    id: 'prism',
+    tier: '01',
+    label: 'Quantum Prism (Geodesic lattice + glass HUD)',
+    shortLabel: 'Prism',
+    tagline: 'Obsidian sapphire geodesic core & harmonic rings',
+    particles: '65k',
+    defaultTheme: 'sapphire',
+    isNew: true,
+  },
+  {
+    id: 'singularity',
+    tier: '02',
+    label: 'Singularity Core (Accretion disk + polar jets)',
+    shortLabel: 'Singularity',
+    tagline: 'Relativistic molten-gold disk & lensing halo',
+    particles: '95k',
+    defaultTheme: 'solar',
+    isNew: true,
+  },
+  {
+    id: 'heart',
+    tier: '03',
+    label: 'Heart Edition (Art & Emotional companion)',
+    shortLabel: 'Heart ♥',
+    tagline: 'Living 3D heart, lub-dub pulse & tone aura',
+    particles: '90k',
+    defaultTheme: 'rose',
+    isNew: true,
+    isEmotional: true,
+  },
+  {
+    id: 'aether',
+    tier: '04',
+    label: 'Aether Matrix (Morphing curl nebula · flagship)',
+    shortLabel: 'Aether',
+    tagline: 'Sphere/torus/galaxy fluid aurora neural core',
+    particles: '130k',
+    defaultTheme: 'aurora',
+    isNew: true,
+  },
 ];
 
 export interface TranscriptMessage {

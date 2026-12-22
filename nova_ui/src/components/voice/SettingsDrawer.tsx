@@ -1,7 +1,7 @@
 import { X } from 'lucide-solid';
 import { For, Show, createSignal } from 'solid-js';
 import { ultronStore } from '../../state/ultronStore';
-import { THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
+import { CORE_EDITIONS, THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
 
 const LOCKED_VOICE = 'Leda';
 
@@ -183,14 +183,26 @@ export function SettingsDrawer() {
 
         {/* Core */}
         <div class="jv-field">
-          <label for="jv-core-sel">Core</label>
+          <label for="jv-core-sel">Core & UI Edition</label>
           <select
             id="jv-core-sel"
             value={s().core}
-            onChange={(e) => ultronStore.updateSettings({ core: e.currentTarget.value as CoreMode })}
+            onChange={(e) => {
+              const core = e.currentTarget.value as CoreMode;
+              const spec = CORE_EDITIONS.find((ed) => ed.id === core);
+              ultronStore.updateSettings({
+                core,
+                ...(spec?.isNew ? { theme: spec.defaultTheme } : {}),
+              });
+            }}
           >
-            <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
-            <option value="classic">Classic web (lighter, no WebGL)</option>
+            <For each={CORE_EDITIONS}>
+              {(ed) => (
+                <option value={ed.id}>
+                  {ed.isNew ? `${ed.tier} · ${ed.label}` : ed.label}
+                </option>
+              )}
+            </For>
           </select>
         </div>
 

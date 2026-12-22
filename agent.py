@@ -817,8 +817,8 @@ class UltimateAdvancedNova(Agent):
             model=model_name,
             api_key=api_key,
             voice=voice_name,
-            temperature=0.75,
-            max_output_tokens=1024,
+            temperature=0.65,
+            max_output_tokens=512,
             # Affective dialog lets Gemini hear the user's tone and match emotion.
             enable_affective_dialog=True,
             proactivity=proactive,
@@ -1326,9 +1326,7 @@ async def entrypoint(ctx: agents.JobContext):
                     flush=True,
                 )
                 try:
-                    handle = session.generate_reply(
-                        instructions=instruction, tool_choice="none"
-                    )
+                    handle = session.generate_reply(instructions=instruction)
                     await asyncio.wait_for(handle, timeout=30.0)
                 except Exception as idle_err:
                     logger.debug(f"Idle follow-up failed: {idle_err}")
@@ -1363,6 +1361,13 @@ async def entrypoint(ctx: agents.JobContext):
             if rms >= 0.025:
                 latency["last_voice"] = now
                 if not latency["user_speaking"]:
+                    # Keep latency window focused on active turns; drop stale markers (>15s old) on new speech.
+                    prev_end = latency.get("speech_end")
+                    if prev_end is not None and now - float(prev_end) > 15.0:
+                        latency["speech_end"] = None
+                    prev_final = latency.get("user_final_at")
+                    if prev_final is not None and now - float(prev_final) > 15.0:
+                        latency["user_final_at"] = None
                     latency["user_speaking"] = True
                     latency["speech_start"] = now
                     latency["generation_at"] = None
@@ -1531,6 +1536,10 @@ async def entrypoint(ctx: agents.JobContext):
                 if old_st == "thinking" and new_st == "listening":
                     think_at = latency.get("thinking_at")
                     latency["thinking_at"] = None
+                    # Clear stale turn markers so a cancelled turn doesn't skew the next reply's latency.
+                    latency["speech_end"] = None
+                    latency["user_final_at"] = None
+                    latency["generation_at"] = None
                     if think_at is not None and now - think_at > 0.3:
                         print(
                             f"⚠️ [LATENCY] Turn cancelled/stalled in thinking after {now - think_at:.2f}s without speaking",
@@ -1661,10 +1670,12 @@ async def entrypoint(ctx: agents.JobContext):
                     and txt.lower() != "<noise>"
                     and sum(1 for ch in txt if ch.isalnum()) >= 2
                 ):
-                    # Keep the first final transcript timestamp if a reply is still pending
-                    # so follow-up noise bursts don't hide long response waits.
-                    if latency.get("user_final_at") is None:
-                        latency["user_final_at"] = time.monotonic()
+                    now_mono = time.monotonic()
+                    prev_final = latency.get("user_final_at")
+                    # Keep a recent pending timestamp for short multi-chunk turns,
+                    # but expire stale ones from unanswered noise bursts (>15s).
+                    if prev_final is None or now_mono - float(prev_final) > 15.0:
+                        latency["user_final_at"] = now_mono
                 # Spoken yes/no answers a pending high-risk confirmation or email draft.
                 if final and has_pending_draft():
                     low = txt.lower().strip()

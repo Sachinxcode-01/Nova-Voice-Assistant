@@ -12,7 +12,7 @@ import {
 import { ALL_201_TOOLS, TOOL_SUITE_CATEGORIES } from '../../data/tools201Data';
 import { ultronStore } from '../../state/ultronStore';
 import { AudioMonitor } from '../voice/AudioMonitor';
-import { THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
+import { CORE_EDITIONS, THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
 
 const LOCKED_VOICE = 'Leda';
 
@@ -617,18 +617,28 @@ export function WorkspacePages() {
                   </select>
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>
-                  <span>Look & Core</span>
+                  <span>Look & Core Edition</span>
                   <select
-                    value={`${s().look}:${s().core}`}
+                    value={s().look === 'humanoid' ? 'humanoid:neural' : `orb:${s().core}`}
                     onChange={(e) => {
                       const [look, core] = e.currentTarget.value.split(':') as [LookMode, CoreMode];
-                      ultronStore.updateSettings({ look, core });
+                      const spec = CORE_EDITIONS.find((ed) => ed.id === core);
+                      ultronStore.updateSettings({
+                        look,
+                        core,
+                        ...(look === 'orb' && spec?.isNew ? { theme: spec.defaultTheme } : {}),
+                      });
                     }}
                     style={inputStyle}
                   >
-                    <option value="orb:neural">Neural Orb (3D WebGL)</option>
-                    <option value="orb:classic">Classic Orb (Lighter)</option>
-                    <option value="humanoid:neural">Humanoid Hologram</option>
+                    <For each={CORE_EDITIONS}>
+                      {(ed) => (
+                        <option value={`orb:${ed.id}`}>
+                          {ed.isNew ? `${ed.tier} · ${ed.label}` : ed.label}
+                        </option>
+                      )}
+                    </For>
+                    <option value="humanoid:neural">Humanoid Hologram (Sentinel 3D)</option>
                   </select>
                 </label>
                 <label style={{ display: 'grid', gap: '4px', 'font-size': '13px' }}>

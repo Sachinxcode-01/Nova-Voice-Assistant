@@ -52,8 +52,8 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         kind="openai",
         base_url="https://openrouter.ai/api/v1",
         env_keys=("OPENROUTER_API_KEY", "OPENROUTER_KEY"),
-        default_model="google/gemini-2.5-flash",
-        vision_model="google/gemini-2.5-flash",
+        default_model="google/gemini-2.5-flash-lite",
+        vision_model="google/gemini-2.5-flash-lite",
     ),
     ProviderSpec(
         name="gemini",

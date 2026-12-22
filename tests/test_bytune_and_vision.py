@@ -109,6 +109,60 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
             "bytune_seek",
         ):
             self.assertIn(tool_name, src, f"Missing {tool_name} registration in agent.py")
+        self.assertNotIn('tool_choice="none"', src)
+
+    def test_openrouter_vision_defaults_and_retired_model_skip(self) -> None:
+        prev = os.environ.get("OPENROUTER_VISION_MODEL")
+        try:
+            os.environ.pop("OPENROUTER_VISION_MODEL", None)
+            self.assertEqual(
+                screen_analyzer.VisionConfig().openrouter_model,
+                "google/gemini-2.5-flash-lite",
+            )
+            self.assertEqual(
+                camera_analysis.OllamaConfig().openrouter_model,
+                "google/gemini-2.5-flash-lite",
+            )
+            os.environ["OPENROUTER_VISION_MODEL"] = "google/gemini-2.5-flash"
+            sa = screen_analyzer.HybridScreenAnalyzer()
+            ca = camera_analysis.OllamaVisionAnalyzer()
+            self.assertNotIn("google/gemini-2.5-flash", sa._openrouter_candidates())
+            self.assertNotIn("google/gemini-2.5-flash", ca._openrouter_candidates())
+            self.assertEqual(sa._openrouter_candidates()[0], "google/gemini-2.5-flash-lite")
+            self.assertEqual(ca._openrouter_candidates()[0], "google/gemini-2.5-flash-lite")
+        finally:
+            if prev is None:
+                os.environ.pop("OPENROUTER_VISION_MODEL", None)
+            else:
+                os.environ["OPENROUTER_VISION_MODEL"] = prev
+
+    def test_sanitize_spoken_reply_strips_labels_keeps_natural_speech(self) -> None:
+        from prompts import sanitize_spoken_reply
+
+        self.assertEqual(sanitize_spoken_reply("Greeting: Hey Sachin!"), "Hey Sachin!")
+        self.assertEqual(sanitize_spoken_reply("Satisfaction. All set now."), "All set now.")
+        self.assertEqual(sanitize_spoken_reply("[Greeting] Good morning!"), "Good morning!")
+        self.assertEqual(sanitize_spoken_reply("(Satisfaction) Done."), "Done.")
+        self.assertEqual(
+            sanitize_spoken_reply("Good morning! It is a greeting. How are you?"),
+            "Good morning! It is a greeting. How are you?",
+        )
+        self.assertEqual(
+            sanitize_spoken_reply("It is a greeting, good morning!"),
+            "good morning!",
+        )
+        self.assertEqual(
+            sanitize_spoken_reply("Good morning, Sachin! What are we working on?"),
+            "Good morning, Sachin! What are we working on?",
+        )
+
+    def test_notification_monitor_prefers_fast_wpndatabase(self) -> None:
+        from unittest import mock
+        from Tools import notification_monitor
+
+        sample = [{"app": "Test", "title": "Hi", "body": "Body", "time": "12:00 PM", "id": "1"}]
+        with mock.patch.object(notification_monitor, "_read_wpndatabase", return_value=sample):
+            self.assertEqual(notification_monitor.get_active_notifications(), sample)
 
 
 if __name__ == "__main__":

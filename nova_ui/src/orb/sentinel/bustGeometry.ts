@@ -388,6 +388,9 @@ export function buildFallbackBustGeo(): THREE.BufferGeometry {
     const g = new THREE.CylinderGeometry(0.40, 0.47, 1.35, 72, 24, true);
     g.scale(1, 1, 0.9);
     g.translate(0, -1.22, -0.1);
+    // Match attribute layout (position-only) with buildHead/buildTorso so mergeGeometries succeeds.
+    g.deleteAttribute('normal');
+    g.deleteAttribute('uv');
     parts.push(g);
   }
 
@@ -433,6 +436,9 @@ export function buildFallbackBustGeo(): THREE.BufferGeometry {
   }
 
   const merged = mergeGeometries(parts, false);
+  if (!merged) {
+    throw new Error('Failed to merge fallback bust geometries');
+  }
   merged.computeVertexNormals();
   return merged;
 }
@@ -460,6 +466,7 @@ export async function loadAndBuildBustGeo(): Promise<THREE.BufferGeometry> {
     if (geos.length === 0) return buildFallbackBustGeo();
 
     const mergedRaw = mergeGeometries(geos, false);
+    if (!mergedRaw) return buildFallbackBustGeo();
     const welded = mergeVertices(mergedRaw, 1e-4);
 
     // Normalize LeePerrySmith so crown ~ +0.985, chin ~ -0.94, front face centered at z = 0.84

@@ -193,62 +193,40 @@ class AdvancedWindowManager:
             return None
     
     async def _focus_with_direct_api(self, window: gw.Window) -> bool:
-        """Use direct Windows API for reliable focus"""
+        """Use direct Windows API for fast, reliable focus without slow Alt+Tab cycling."""
         try:
             hwnd = self._get_window_handle(window)
             if not hwnd:
                 return False
-            
-            # Method 1: Simple SetForegroundWindow
-            try:
-                result = ctypes.windll.user32.SetForegroundWindow(hwnd)
-                if result:
-                    await asyncio.sleep(0.5)
-                    return True
-            except Exception as e:
-                logger.warning(f"SetForegroundWindow failed: {e}")
-            
-            # Method 2: ShowWindow with restore
-            try:
-                ctypes.windll.user32.ShowWindow(hwnd, self.SW_RESTORE)
-                ctypes.windll.user32.SetForegroundWindow(hwnd)
-                await asyncio.sleep(0.5)
-            except Exception as e:
-                logger.warning(f"ShowWindow restore failed: {e}")
-            
-            # Method 3: SetWindowPos to force to top
-            try:
-                ctypes.windll.user32.SetWindowPos(
-                    hwnd, self.HWND_TOP, 0, 0, 0, 0,
-                    self.SWP_NOSIZE | self.SWP_NOMOVE
-                )
-                await asyncio.sleep(0.3)
-            except Exception as e:
-                logger.warning(f"SetWindowPos failed: {e}")
-            
-            # Method 4: Alt+Tab simulation as last resort
-            try:
-                await asyncio.to_thread(pyautogui.keyDown, 'alt')
-                await asyncio.sleep(0.1)
-                await asyncio.to_thread(pyautogui.press, 'tab')
-                await asyncio.sleep(0.1)
-                await asyncio.to_thread(pyautogui.keyUp, 'alt')
-                await asyncio.sleep(0.5)
-                
-                # Multiple tab presses to cycle through windows
-                for _ in range(5):
-                    active = await self._get_active_window()
-                    if active and active.title == window.title:
+
+            user32 = ctypes.windll.user32
+
+            def _try_focus() -> bool:
+                try:
+                    user32.ShowWindow(hwnd, self.SW_RESTORE)
+                    user32.BringWindowToTop(hwnd)
+                    if user32.SetForegroundWindow(hwnd):
                         return True
-                    await asyncio.to_thread(pyautogui.press, 'tab')
-                    await asyncio.sleep(0.2)
-            except Exception as e:
-                logger.warning(f"Alt+Tab failed: {e}")
-            
-            # Final verification
-            active = await self._get_active_window()
-            return active and active.title == window.title
-            
+                    # Benign Alt tap bypasses Windows foreground focus lock cleanly.
+                    user32.keybd_event(0x12, 0, 0, 0)
+                    user32.keybd_event(0x12, 0, 2, 0)
+                    if user32.SetForegroundWindow(hwnd):
+                        return True
+                    user32.SetWindowPos(
+                        hwnd, self.HWND_TOP, 0, 0, 0, 0,
+                        self.SWP_NOSIZE | self.SWP_NOMOVE | self.SWP_SHOWWINDOW,
+                    )
+                    return user32.GetForegroundWindow() == hwnd
+                except Exception as exc:
+                    logger.warning(f"Direct focus attempt failed: {exc}")
+                    return False
+
+            ok = await asyncio.to_thread(_try_focus)
+            if ok:
+                return True
+            await asyncio.sleep(0.15)
+            return await asyncio.to_thread(lambda: user32.GetForegroundWindow() == hwnd)
+
         except Exception as e:
             logger.error(f"Direct API focus failed: {e}")
             return False
@@ -418,32 +396,32 @@ async def manage_window(
                 await asyncio.sleep(0.2)
                 
             if not target_window:
-                return f"❌ '{window_title}' विंडो नहीं मिली। 'list_windows' कमांड से सभी खुली विंडो देखें।"
+                return f"❌ Window '{window_title}' not found. Use list_windows to see open windows."
         else:
             target_window = await _window_manager._get_active_window()
             if not target_window:
-                return "❌ कोई सक्रिय विंडो नहीं मिली।"
+                return "❌ No active window found."
         
-        window_title_display = target_window.title.strip() if target_window.title else "अज्ञात विंडो"
+        window_title_display = target_window.title.strip() if target_window.title else "Unknown window"
         
         action_enum = WindowAction(action)
         success = await _window_manager._perform_window_action(target_window, action_enum)
         
         if success:
             action_messages = {
-                "close": "बंद कर दी गई",
-                "minimize": "छोटी की गई", 
-                "maximize": "बड़ी की गई",
-                "restore": "सामान्य आकार में लाई गई",
-                "focus": "पर फोकस किया गया"
+                "close": "closed",
+                "minimize": "minimized",
+                "maximize": "maximized",
+                "restore": "restored",
+                "focus": "focused",
             }
-            return f"✅ '{window_title_display}' विंडो {action_messages[action]}।"
+            return f"✅ '{window_title_display}' {action_messages[action]}."
         else:
-            return f"❌ '{window_title_display}' विंडो {action} करने में विफल।"
+            return f"❌ Could not {action} '{window_title_display}'."
             
     except Exception as e:
         logger.error(f"Window management error: {e}")
-        return f"❌ विंडो {action} करने में त्रुटि: {str(e)}"
+        return f"❌ Error trying to {action} window: {str(e)}"
 
 @function_tool()
 async def list_windows(search_term: Optional[str] = None, limit: int = 20) -> str:

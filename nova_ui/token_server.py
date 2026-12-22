@@ -757,7 +757,7 @@ def _health_payload() -> dict[str, Any]:
             ),
             "visionProvider": os.environ.get("SCREEN_VISION_PROVIDER", "auto"),
             "openrouterModel": os.environ.get(
-                "OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash"
+                "OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite"
             ),
             "ollamaHost": os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
             "ollamaModel": os.environ.get("OLLAMA_VISION_MODEL", "qwen3.5:2b"),

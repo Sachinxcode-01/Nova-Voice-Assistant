@@ -1295,3 +1295,290 @@
 @media (max-width: 720px) {
   .jv-wrapped { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+   4 Modern UI Editions (Quantum Prism / Singularity / Heart Art / Aether)
+   ========================================================================== */
+
+/* Shared clean Edition Switcher strip */
+.jv-editions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--acc) 26%, rgba(255, 255, 255, 0.12));
+  background: rgba(8, 10, 18, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  max-width: 92vw;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.jv-editions::-webkit-scrollbar {
+  display: none;
+}
+
+.jv-ed-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s, box-shadow 0.2s, transform 0.12s;
+}
+
+.jv-ed-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.jv-ed-btn:active {
+  transform: scale(0.97);
+}
+
+.jv-ed-btn.on {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--acc) 68%, #fff 10%);
+  background: color-mix(in srgb, var(--acc) 20%, rgba(12, 16, 28, 0.72));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--acc) 32%, transparent);
+}
+
+.jv-ed-tier {
+  font-size: 9px;
+  opacity: 0.65;
+}
+
+.jv-ed-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 6px;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* Soft emotional subtitle chip (shown in Heart Edition) */
+.jv-heart-whisper {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--text) 90%, #ffd166 10%);
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(255, 77, 141, 0.09);
+  border: 1px solid rgba(255, 143, 163, 0.26);
+  backdrop-filter: blur(12px);
+  text-align: center;
+  max-width: min(440px, 86vw);
+  animation: jvHeartBreathe 4.2s ease-in-out infinite;
+}
+
+@keyframes jvHeartBreathe {
+  0%, 100% { box-shadow: 0 0 16px rgba(255, 77, 141, 0.14); transform: scale(1); }
+  50%      { box-shadow: 0 0 28px rgba(255, 143, 163, 0.30); transform: scale(1.015); }
+}
+
+/* Edition badge in brand subline */
+.jv-ed-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--acc) 36%, transparent);
+  background: color-mix(in srgb, var(--acc) 12%, transparent);
+  color: var(--acc);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  vertical-align: middle;
+}
+
+/* ---- Edition 01: Quantum Prism (Sapphire Glass & Precision Grid) ---- */
+.jv[data-edition="prism"] {
+  --bg: #04070f;
+  --panel: rgba(8, 16, 34, 0.56);
+  --text: #eaf4ff;
+  --muted: #93b0d4;
+  --line: color-mix(in srgb, var(--acc) 26%, rgba(148, 197, 255, 0.14));
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--acc) 15%, #09152b) 0%, #04070f 58%, #010308 100%);
+}
+
+.jv[data-edition="prism"] .jv-grid {
+  background-image: radial-gradient(color-mix(in srgb, var(--acc) 22%, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+  opacity: 0.55;
+}
+
+.jv[data-edition="prism"] .jv-panel {
+  border-radius: 16px;
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow:
+    0 16px 48px rgba(0, 4, 18, 0.55),
+    inset 0 1px 0 rgba(224, 242, 254, 0.14);
+}
+
+.jv[data-edition="prism"] .jv-panel::before,
+.jv[data-edition="prism"] .jv-panel::after {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+  opacity: 0.85;
+}
+
+/* ---- Edition 02: Singularity Core (Obsidian & Liquid Gold Luxury) ---- */
+.jv[data-edition="singularity"] {
+  --bg: #060409;
+  --panel: rgba(16, 11, 8, 0.58);
+  --text: #fff7e6;
+  --muted: #c8b08a;
+  --line: color-mix(in srgb, var(--acc) 30%, rgba(255, 224, 150, 0.14));
+  background:
+    radial-gradient(ellipse at 50% 44%, color-mix(in srgb, var(--acc) 14%, #1a0d08) 0%, #07050a 56%, #020104 100%);
+}
+
+.jv[data-edition="singularity"] .jv-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--acc) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--acc) 7%, transparent) 1px, transparent 1px);
+  background-size: 72px 72px;
+  opacity: 0.45;
+}
+
+.jv[data-edition="singularity"] .jv-panel {
+  border-radius: 12px;
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  box-shadow:
+    0 18px 52px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 color-mix(in srgb, var(--acc) 28%, transparent);
+}
+
+.jv[data-edition="singularity"] .jv-title {
+  text-shadow: 0 0 26px color-mix(in srgb, var(--acc) 62%, transparent);
+}
+
+.jv[data-edition="singularity"] .jv-rings {
+  opacity: 0.14;
+}
+
+/* ---- Edition 03: Heart Edition · Art Edition (Emotional, Warm, Rounded) ---- */
+.jv[data-edition="heart"] {
+  --bg: #0c0409;
+  --panel: rgba(34, 12, 24, 0.50);
+  --text: #fff1f5;
+  --muted: #e5b3c4;
+  --line: color-mix(in srgb, var(--acc) 28%, rgba(255, 210, 224, 0.18));
+  font-family: "Plus Jakarta Sans", "Segoe UI Variable", system-ui, sans-serif;
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--acc) 22%, #240917) 0%, #10050c 52%, #060205 100%),
+    radial-gradient(circle at 22% 80%, rgba(255, 209, 102, 0.08) 0%, transparent 45%);
+}
+
+.jv[data-edition="heart"] .jv-grid {
+  background-image:
+    radial-gradient(circle at 50% 44%, rgba(255, 143, 163, 0.12) 0%, transparent 42%),
+    radial-gradient(circle at 68% 28%, rgba(255, 209, 102, 0.08) 0%, transparent 34%),
+    radial-gradient(circle at 30% 62%, rgba(255, 77, 141, 0.09) 0%, transparent 38%);
+  background-size: 100% 100%;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.jv[data-edition="heart"] .jv-panel {
+  border-radius: 22px;
+  backdrop-filter: blur(20px) saturate(1.45);
+  -webkit-backdrop-filter: blur(20px) saturate(1.45);
+  box-shadow:
+    0 16px 46px rgba(18, 2, 12, 0.48),
+    inset 0 1px 0 rgba(255, 228, 236, 0.16);
+}
+
+/* Replace harsh sci-fi brackets with soft art-edition border */
+.jv[data-edition="heart"] .jv-panel::before,
+.jv[data-edition="heart"] .jv-panel::after {
+  display: none;
+}
+
+.jv[data-edition="heart"] .jv-rings {
+  opacity: 0.08;
+  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--acc) 50%, #ffd166 25%));
+}
+
+.jv[data-edition="heart"] .jv-fold-title {
+  letter-spacing: 0.12em;
+}
+
+.jv[data-edition="heart"] .jv-icon {
+  border-radius: 14px;
+}
+
+.jv[data-edition="heart"] .jv-mic {
+  box-shadow: 0 0 22px color-mix(in srgb, var(--acc) 22%, transparent);
+}
+
+/* ---- Edition 04: Aether Matrix (Aurora Emerald, Azure & Violet Flagship) ---- */
+.jv[data-edition="aether"] {
+  --bg: #03060a;
+  --panel: rgba(5, 14, 22, 0.54);
+  --text: #edfffc;
+  --muted: #8ec9c6;
+  --line: color-mix(in srgb, var(--acc) 26%, rgba(155, 93, 229, 0.2));
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--acc) 13%, #061822) 0%, #03060a 56%, #010205 100%),
+    radial-gradient(circle at 80% 18%, rgba(155, 93, 229, 0.12) 0%, transparent 40%),
+    radial-gradient(circle at 18% 82%, rgba(0, 187, 249, 0.10) 0%, transparent 42%);
+}
+
+.jv[data-edition="aether"] .jv-grid {
+  background-image:
+    linear-gradient(to right, rgba(0, 245, 212, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(155, 93, 229, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.jv[data-edition="aether"] .jv-panel {
+  border-radius: 16px;
+  backdrop-filter: blur(20px) saturate(1.5);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow:
+    0 18px 54px rgba(0, 5, 14, 0.6),
+    inset 0 1px 0 rgba(0, 245, 212, 0.16),
+    inset 0 -1px 0 rgba(155, 93, 229, 0.14);
+}
+
+.jv[data-edition="aether"] .jv-panel::before {
+  border-color: var(--acc);
+}
+
+.jv[data-edition="aether"] .jv-panel::after {
+  border-color: #9b5de5;
+}
+
+.jv[data-edition="aether"] .jv-meter-fill {
+  background: linear-gradient(90deg, var(--acc), #00bbf9 55%, #9b5de5 100%);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--acc) 55%, transparent);
+}
+
+.jv[data-edition="aether"] .jv-title {
+  text-shadow:
+    0 0 20px color-mix(in srgb, var(--acc) 60%, transparent),
+    0 0 36px rgba(155, 93, 229, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jv-heart-whisper {
+    animation: none;
+  }
+}
