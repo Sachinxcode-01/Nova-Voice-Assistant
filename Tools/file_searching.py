@@ -6,8 +6,6 @@ Files, folders, dono support. Fuzzy matching, smart ranking.
 """
 
 import os
-import re
-import time
 import asyncio
 import aiohttp
 import subprocess

@@ -13,8 +13,10 @@ import asyncio
 import base64
 import binascii
 import ctypes
+import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import logging
 import mimetypes
@@ -23,13 +25,14 @@ import platform
 import re
 import secrets
 import socket
+import ssl
 import subprocess
 import threading
 import time
 import urllib.parse
 import uuid
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -61,6 +64,136 @@ _ALLOWED_MEDIA_KEYS = {
     "voldown": "volumedown",
 }
 _DESTRUCTIVE_POWER = {"sleep", "hibernate", "restart", "shutdown"}
+
+
+class _EventBus:
+    """Thread-safe sequence broadcaster for SSE push updates."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self.seq = 0
+        self.topic = "init"
+        self.closed = False
+
+    def reset(self) -> None:
+        with self._cond:
+            self.closed = False
+
+    def bump(self, topic: str) -> int:
+        with self._cond:
+            self.seq += 1
+            self.topic = topic
+            self._cond.notify_all()
+            return self.seq
+
+    def close(self) -> None:
+        with self._cond:
+            self.closed = True
+            self._cond.notify_all()
+
+    def wait_next(self, last_seq: int, timeout_s: float = 15.0) -> Tuple[int, str, bool]:
+        with self._cond:
+            if self.seq == last_seq and not self.closed:
+                self._cond.wait(timeout=timeout_s)
+            return self.seq, self.topic, self.closed
+
+
+_EVENTS = _EventBus()
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+def _public_device(dev: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": str(dev.get("id", "")),
+        "name": str(dev.get("name", "Phone")),
+        "paired_at": dev.get("paired_at"),
+        "last_seen": dev.get("last_seen"),
+    }
+
+
+def _ensure_tls_cert(lan_ip: str) -> Tuple[Path, Path]:
+    """Create or reuse a local self-signed EC cert covering localhost and lan_ip."""
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+    except ImportError as exc:
+        raise RuntimeError("TLS requires the 'cryptography' package.") from exc
+
+    cert_dir = Path(os.getenv("NOVA_CONTINUITY_TLS_DIR", "").strip() or (get_data_dir() / "continuity_tls"))
+    cert_dir.mkdir(parents=True, exist_ok=True)
+    cert_path = cert_dir / "cert.pem"
+    key_path = cert_dir / "key.pem"
+
+    want_ips = {"127.0.0.1"}
+    if lan_ip:
+        want_ips.add(lan_ip)
+
+    if cert_path.is_file() and key_path.is_file():
+        try:
+            existing = x509.load_pem_x509_certificate(cert_path.read_bytes())
+            exp = getattr(existing, "not_valid_after_utc", None) or existing.not_valid_after.replace(tzinfo=timezone.utc)
+            san = existing.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+            have_ips = {str(ip) for ip in san.get_values_for_type(x509.IPAddress)}
+            if exp > datetime.now(timezone.utc) + timedelta(days=7) and want_ips.issubset(have_ips):
+                return cert_path, key_path
+        except Exception:
+            pass
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.now(timezone.utc)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Nova Continuity LAN")])
+    sans: List[x509.GeneralName] = [x509.DNSName("localhost")]
+    for raw_ip in sorted(want_ips):
+        try:
+            sans.append(x509.IPAddress(ipaddress.ip_address(raw_ip)))
+        except ValueError:
+            pass
+
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=365))
+        .add_extension(x509.SubjectAlternativeName(sans), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    key_path.write_bytes(
+        key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    return cert_path, key_path
+
+
+_PWA_ICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">'
+    '<rect width="192" height="192" rx="40" fill="#0f1117"/>'
+    '<circle cx="96" cy="96" r="56" fill="none" stroke="#7c8cff" stroke-width="14"/>'
+    '<circle cx="96" cy="96" r="18" fill="#34d399"/></svg>'
+)
+
+_PWA_MANIFEST = json.dumps(
+    {
+        "name": "Nova Continuity",
+        "short_name": "Nova",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0f1117",
+        "theme_color": "#0f1117",
+        "icons": [{"src": "/icon.svg", "sizes": "192x192", "type": "image/svg+xml", "purpose": "any"}],
+    }
+)
 
 
 # =============================================================================
@@ -141,35 +274,84 @@ def _get_or_create_token(rotate: bool = False) -> str:
         return token
 
 
-def _load_devices() -> List[Dict[str, Any]]:
+def _load_devices(include_hashes: bool = False) -> List[Dict[str, Any]]:
     raw = kv_get(_DEVICES_KV_KEY, "[]") or "[]"
     try:
         data = json.loads(raw)
-        return data if isinstance(data, list) else []
+        if not isinstance(data, list):
+            return []
+        return data if include_hashes else [_public_device(d) for d in data if isinstance(d, dict)]
     except Exception:
         return []
 
 
-def _record_device(name: str) -> Dict[str, Any]:
+def _issue_device_token(name: str) -> Tuple[str, Dict[str, Any]]:
     clean_name = redact((name or "Phone").strip())[:48] or "Phone"
+    raw_token = secrets.token_urlsafe(24)
+    tok_hash = _hash_token(raw_token)
     with _LOCK:
-        devices = _load_devices()
+        devices = _load_devices(include_hashes=True)
         now = time.time()
-        for dev in devices:
-            if dev.get("name") == clean_name:
-                dev["last_seen"] = now
-                kv_set(_DEVICES_KV_KEY, json.dumps(devices))
-                return dev
-        dev = {
-            "id": uuid.uuid4().hex[:8],
-            "name": clean_name,
-            "paired_at": now,
-            "last_seen": now,
-        }
-        devices.append(dev)
-        devices = devices[-20:]
+        dev: Optional[Dict[str, Any]] = None
+        for existing in devices:
+            if existing.get("name") == clean_name:
+                existing["token_hash"] = tok_hash
+                existing["last_seen"] = now
+                dev = existing
+                break
+        if dev is None:
+            dev = {
+                "id": uuid.uuid4().hex[:8],
+                "name": clean_name,
+                "token_hash": tok_hash,
+                "paired_at": now,
+                "last_seen": now,
+            }
+            devices.append(dev)
+            devices = devices[-20:]
         kv_set(_DEVICES_KV_KEY, json.dumps(devices))
-        return dev
+        pub = _public_device(dev)
+    _EVENTS.bump("devices")
+    return raw_token, pub
+
+
+def _authenticate_token(supplied: str) -> Optional[Dict[str, Any]]:
+    if not supplied:
+        return None
+    master = _get_or_create_token()
+    if hmac.compare_digest(supplied, master):
+        return {"id": "master", "name": "Master"}
+    supplied_hash = _hash_token(supplied)
+    for dev in _load_devices(include_hashes=True):
+        expected_hash = str(dev.get("token_hash") or "")
+        if expected_hash and hmac.compare_digest(supplied_hash, expected_hash):
+            return _public_device(dev)
+    return None
+
+
+def revoke_device(device_id_or_name: str = "", revoke_all: bool = False) -> Dict[str, Any]:
+    """Revoke one paired device token by id/name, or revoke all devices + rotate master token."""
+    target = (device_id_or_name or "").strip().lower()
+    if revoke_all:
+        _get_or_create_token(rotate=True)
+        _EVENTS.bump("devices")
+        return {"ok": True, "revoked_all": True, "remaining": 0}
+    if not target:
+        return {"ok": False, "error": "Device id or name is required."}
+    with _LOCK:
+        devices = _load_devices(include_hashes=True)
+        kept = [
+            d
+            for d in devices
+            if str(d.get("id") or "").lower() != target and str(d.get("name") or "").lower() != target
+        ]
+        removed = len(devices) - len(kept)
+        if removed:
+            kv_set(_DEVICES_KV_KEY, json.dumps(kept))
+    if not removed:
+        return {"ok": False, "error": f"No paired device matching '{device_id_or_name}'."}
+    _EVENTS.bump("devices")
+    return {"ok": True, "removed": removed, "remaining": len(kept)}
 
 
 def _save_handoff_item(
@@ -202,6 +384,7 @@ def _save_handoff_item(
             "(SELECT id FROM continuity_items ORDER BY id DESC LIMIT ?)",
             (max_items,),
         )
+    _EVENTS.bump("handoff")
     return {
         "id": item_id,
         "direction": direction,
@@ -314,7 +497,7 @@ def _capture_screenshot_for_phone(source_device: str = "phone") -> Dict[str, Any
         import mss
         from PIL import Image
 
-        with mss.mss() as sct:
+        with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
             mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
             raw = sct.grab(mon)
             img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
@@ -586,6 +769,9 @@ _COMPANION_HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <meta name="theme-color" content="#0f1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <title>Nova Continuity</title>
 <style>
   :root {
@@ -678,6 +864,10 @@ _COMPANION_HTML = r"""<!DOCTYPE html>
         <h2>PC Notifications</h2>
         <div id="notifList" class="meta">No active notifications.</div>
       </div>
+      <div class="card">
+        <h2>Paired Devices</h2>
+        <div id="deviceList" class="meta">No paired devices.</div>
+      </div>
     </section>
 
     <section data-tab="control" class="hidden">
@@ -767,6 +957,7 @@ _COMPANION_HTML = r"""<!DOCTYPE html>
 const $ = id => document.getElementById(id);
 let activeTab = "status";
 let pollTimer = null;
+let sse = null;
 
 function showToast(msg) {
   const el = $("toast");
@@ -796,10 +987,46 @@ function setPaired(ok) {
   $("connPill").textContent = ok ? "Connected" : "Unpaired";
   $("connPill").classList.toggle("ok", ok);
   clearInterval(pollTimer);
+  if (sse) { try { sse.close(); } catch {} sse = null; }
   if (ok) {
     refreshAll();
-    pollTimer = setInterval(() => { if (!document.hidden) refreshAll(); }, 5000);
+    if (window.EventSource) {
+      try {
+        sse = new EventSource("/api/events", { withCredentials: true });
+        sse.addEventListener("update", ev => {
+          const msg = JSON.parse(ev.data || "{}");
+          if (msg.topic === "clipboard" && activeTab === "clipboard") refreshClipboard().catch(() => {});
+          else if (msg.topic === "handoff" && activeTab === "handoff") refreshHandoff().catch(() => {});
+          else if (msg.topic === "devices") refreshDevices().catch(() => {});
+          else refreshAll();
+        });
+        sse.onerror = () => { if (!pollTimer) pollTimer = setInterval(() => { if (!document.hidden) refreshAll(); }, 5000); };
+      } catch {}
+    }
+    pollTimer = setInterval(() => { if (!document.hidden) refreshAll(); }, sse ? 20000 : 5000);
   }
+}
+
+async function refreshDevices() {
+  const data = await api("/api/devices");
+  const list = $("deviceList");
+  list.innerHTML = "";
+  if (!data.devices || !data.devices.length) { list.textContent = "No paired devices."; return; }
+  data.devices.forEach(d => {
+    const row = el("div", "list-item");
+    const bar = el("div", "row");
+    bar.appendChild(el("div", "", `${d.name} (${d.id})`));
+    const btn = el("button", "danger", "Revoke");
+    btn.style.flex = "0"; btn.style.padding = "4px 8px"; btn.style.fontSize = "11px";
+    btn.onclick = async () => {
+      if (!confirm(`Revoke ${d.name}?`)) return;
+      try { await api("/api/devices/revoke", { method: "POST", body: JSON.stringify({ id: d.id }) }); refreshDevices(); }
+      catch (e) { showToast(e.message); }
+    };
+    bar.appendChild(btn);
+    row.appendChild(bar);
+    list.appendChild(row);
+  });
 }
 
 function el(tag, cls, text) {
@@ -939,6 +1166,7 @@ async function refreshHandoff() {
 async function refreshAll() {
   try {
     await refreshStatus();
+    if (activeTab === "status") await refreshDevices();
     if (activeTab === "clipboard") await refreshClipboard();
     if (activeTab === "handoff") await refreshHandoff();
   } catch (e) { /* handled in api() */ }
@@ -1022,6 +1250,10 @@ $("uploadBtn").onclick = async () => {
   reader.readAsDataURL(file);
 };
 
+// Auto-fill 6-digit PIN from scanned QR URL (?pin=123456)
+const qp = new URLSearchParams(location.search).get("pin");
+if (qp && /^\d{6}$/.test(qp)) { $("pinInput").value = qp; }
+
 // Check existing cookie session on load
 api("/api/status").then(() => setPaired(true)).catch(() => setPaired(false));
 </script>
@@ -1044,6 +1276,7 @@ class ContinuityBridge:
         self._lock = threading.Lock()
         self.host = "0.0.0.0"
         self.port = 8790
+        self.use_tls = False
         self._pin = ""
         self._pin_expires = 0.0
         self._pin_attempts = 0
@@ -1053,7 +1286,38 @@ class ContinuityBridge:
 
     def lan_url(self) -> str:
         ip = "127.0.0.1" if self.host == "127.0.0.1" else _detect_lan_ip()
-        return f"http://{ip}:{self.port}"
+        scheme = "https" if self.use_tls else "http"
+        return f"{scheme}://{ip}:{self.port}"
+
+    def active_pin(self) -> str:
+        with self._lock:
+            return self._pin if (self._pin and time.time() < self._pin_expires) else ""
+
+    def pairing_info(self, ensure_pin: bool = False) -> Dict[str, Any]:
+        running = self.is_running()
+        pin = self.active_pin()
+        if running and ensure_pin and not pin:
+            pin = self.generate_pin()
+        url = self.lan_url() if running else ""
+        pair_url = f"{url}/?pin={pin}" if (url and pin) else url
+        qr = ""
+        if pair_url:
+            try:
+                from Tools.qr_svg import qr_svg
+
+                qr = qr_svg(pair_url)
+            except Exception as exc:
+                logger.debug("QR generation skipped: %s", exc)
+        return {
+            "running": running,
+            "url": url,
+            "tls": self.use_tls,
+            "port": self.port,
+            "pin": pin,
+            "pair_url": pair_url,
+            "qr_svg": qr,
+            "devices": _load_devices(),
+        }
 
     def generate_pin(self, ttl_s: float = _PIN_TTL_S) -> str:
         with self._lock:
@@ -1079,7 +1343,7 @@ class ContinuityBridge:
                     self._pin = ""
             return ok
 
-    def start(self, host: Optional[str] = None, port: Optional[int] = None) -> Dict[str, Any]:
+    def start(self, host: Optional[str] = None, port: Optional[int] = None, use_tls: Optional[bool] = None) -> Dict[str, Any]:
         with self._lock:
             if self.is_running():
                 return {
@@ -1087,12 +1351,19 @@ class ContinuityBridge:
                     "already_running": True,
                     "url": self.lan_url(),
                     "port": self.port,
+                    "tls": self.use_tls,
                     "pin": self._pin if time.time() < self._pin_expires else "",
                 }
             bind_host = (host if host is not None else os.getenv("NOVA_CONTINUITY_HOST", "0.0.0.0")).strip() or "0.0.0.0"
             bind_port = int(port if port is not None else os.getenv("NOVA_CONTINUITY_PORT", "8790"))
+            enable_tls = (
+                bool(use_tls)
+                if use_tls is not None
+                else os.getenv("NOVA_CONTINUITY_TLS", "0").strip().lower() in ("1", "true", "yes")
+            )
             _ensure_tables()
             _get_or_create_token()
+            _EVENTS.reset()
             bridge = self
 
             class Handler(BaseHTTPRequestHandler):
@@ -1165,30 +1436,76 @@ class ContinuityBridge:
                             pass
                     return ""
 
-                def _require_auth(self) -> bool:
+                def _require_auth(self) -> Optional[Dict[str, Any]]:
                     supplied = self._provided_token()
-                    expected = _get_or_create_token()
-                    if supplied and hmac.compare_digest(supplied, expected):
-                        return True
+                    dev = _authenticate_token(supplied)
+                    if dev is not None:
+                        return dev
                     self._send_json(401, {"ok": False, "error": "Unauthorized. Pair this device first."})
-                    return False
+                    return None
 
                 def do_GET(self) -> None:  # noqa: N802
                     path = urllib.parse.urlsplit(self.path).path
                     if path == "/":
                         self._send_html(_COMPANION_HTML)
                         return
+                    if path == "/manifest.webmanifest":
+                        raw = _PWA_MANIFEST.encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    if path == "/icon.svg":
+                        raw = _PWA_ICON_SVG.encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header("Cache-Control", "max-age=86400")
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
                     if path == "/api/health":
-                        self._send_json(200, {"ok": True, "service": "nova_continuity"})
+                        self._send_json(200, {"ok": True, "service": "nova_continuity", "tls": bridge.use_tls})
                         return
                     if not self._require_auth():
                         return
 
+                    if path == "/api/events":
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                        self.send_header("Cache-Control", "no-cache")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Connection", "keep-alive")
+                        self.end_headers()
+                        last_seq = _EVENTS.seq
+                        try:
+                            self.wfile.write(f"event: update\ndata: {json.dumps({'seq': last_seq, 'topic': 'init'})}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                            while bridge.is_running():
+                                nxt_seq, topic, closed = _EVENTS.wait_next(last_seq, timeout_s=15.0)
+                                if closed or not bridge.is_running():
+                                    break
+                                if nxt_seq != last_seq:
+                                    last_seq = nxt_seq
+                                    msg = json.dumps({"seq": last_seq, "topic": topic})
+                                    self.wfile.write(f"event: update\ndata: {msg}\n\n".encode("utf-8"))
+                                else:
+                                    self.wfile.write(b": keepalive\n\n")
+                                self.wfile.flush()
+                        except (BrokenPipeError, ConnectionResetError, OSError):
+                            pass
+                        return
                     if path == "/api/status":
                         self._send_json(200, _collect_status_snapshot())
                         return
                     if path == "/api/devices":
                         self._send_json(200, {"ok": True, "devices": _load_devices()})
+                        return
+                    if path == "/api/qr":
+                        self._send_json(200, {"ok": True, **bridge.pairing_info(ensure_pin=True)})
                         return
                     if path == "/api/clipboard":
                         items = _query_clipboard_history("", 20)
@@ -1244,22 +1561,28 @@ class ContinuityBridge:
                     if path == "/api/pair":
                         pin = str(payload.get("pin") or "").strip()
                         tok = str(payload.get("token") or "").strip()
-                        expected = _get_or_create_token()
                         ok = False
                         if pin and bridge.verify_pin(pin):
                             ok = True
-                        elif tok and hmac.compare_digest(tok, expected):
+                        elif tok and _authenticate_token(tok) is not None:
                             ok = True
                         if not ok:
                             self._send_json(403, {"ok": False, "error": "Invalid or expired pairing PIN/token."})
                             return
-                        dev = _record_device(str(payload.get("device_name") or "Phone"))
+                        dev_token, dev = _issue_device_token(str(payload.get("device_name") or "Phone"))
                         log_action("continuity", "pair_device", {"device": dev["name"]}, "paired")
-                        cookie = f"{_COOKIE_NAME}={expected}; HttpOnly; SameSite=Strict; Path=/"
-                        self._send_json(200, {"ok": True, "token": expected, "device": dev}, [("Set-Cookie", cookie)])
+                        secure = "; Secure" if bridge.use_tls else ""
+                        cookie = f"{_COOKIE_NAME}={dev_token}; HttpOnly; SameSite=Strict; Path=/{secure}"
+                        self._send_json(200, {"ok": True, "token": dev_token, "device": dev}, [("Set-Cookie", cookie)])
                         return
 
                     if not self._require_auth():
+                        return
+
+                    if path == "/api/devices/revoke":
+                        res = revoke_device(str(payload.get("id") or payload.get("name") or ""), revoke_all=bool(payload.get("all")))
+                        code = 200 if res.get("ok") else 404
+                        self._send_json(code, res)
                         return
 
                     if path == "/api/clipboard":
@@ -1279,6 +1602,7 @@ class ContinuityBridge:
                             copied = True
                         except Exception:
                             pass
+                        _EVENTS.bump("clipboard")
                         log_action("continuity", "clipboard_push", {"len": len(text)}, f"copied={copied}")
                         self._send_json(200, {"ok": True, "saved": saved, "copied_to_pc": copied})
                         return
@@ -1355,7 +1679,20 @@ class ContinuityBridge:
 
                     self._send_json(404, {"ok": False, "error": "Not found."})
 
-            self._server = ThreadingHTTPServer((bind_host, bind_port), Handler)
+            srv = ThreadingHTTPServer((bind_host, bind_port), Handler)
+            self.use_tls = False
+            if enable_tls:
+                lan_ip = "127.0.0.1" if bind_host == "127.0.0.1" else _detect_lan_ip()
+                try:
+                    cert_path, key_path = _ensure_tls_cert(lan_ip)
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                    ctx.load_cert_chain(str(cert_path), str(key_path))
+                    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+                    self.use_tls = True
+                except Exception:
+                    srv.server_close()
+                    raise
+            self._server = srv
             self.host = bind_host
             self.port = int(self._server.server_address[1])
             self._thread = threading.Thread(target=self._server.serve_forever, name="nova-continuity-bridge", daemon=True)
@@ -1363,14 +1700,16 @@ class ContinuityBridge:
 
         pin = self.generate_pin()
         url = self.lan_url()
-        log_action("continuity", "bridge_start", {"host": self.host, "port": self.port}, url)
-        return {"ok": True, "already_running": False, "url": url, "port": self.port, "pin": pin}
+        log_action("continuity", "bridge_start", {"host": self.host, "port": self.port, "tls": self.use_tls}, url)
+        return {"ok": True, "already_running": False, "url": url, "port": self.port, "tls": self.use_tls, "pin": pin}
 
     def stop(self) -> str:
+        _EVENTS.close()
         with self._lock:
             srv = self._server
             self._server = None
             self._thread = None
+            self.use_tls = False
             self._pin = ""
             self._pin_expires = 0.0
         if srv is not None:
@@ -1393,13 +1732,14 @@ continuity_bridge = ContinuityBridge()
 
 
 @function_tool()
-async def start_continuity_bridge(port: int = 8790) -> str:
+async def start_continuity_bridge(port: int = 8790, use_tls: bool = False) -> str:
     """Start the local LAN cross-device continuity bridge and return URL + 6-digit pairing PIN."""
     try:
-        info = await asyncio.to_thread(continuity_bridge.start, None, port)
+        info = await asyncio.to_thread(continuity_bridge.start, None, port, use_tls or None)
         pin_part = f" Pairing PIN: {info['pin']} (valid 5 min)." if info.get("pin") else ""
+        tls_note = " (HTTPS self-signed)" if info.get("tls") else ""
         prefix = "Continuity bridge already running at" if info.get("already_running") else "Continuity bridge started at"
-        return f"{prefix} {info['url']}.{pin_part} Open that URL on your phone or tablet on the same Wi-Fi."
+        return f"{prefix} {info['url']}{tls_note}.{pin_part} Open that URL on your phone or tablet on the same Wi-Fi."
     except Exception as exc:
         return f"Could not start continuity bridge: {exc}"
 
@@ -1491,3 +1831,21 @@ async def send_screenshot_to_phone() -> str:
         return str(res.get("error") or "Failed to capture screenshot.")
     item = res["item"]
     return f"Screenshot queued for phone ({item['content']}, item #{item['id']})."
+
+
+@function_tool()
+async def revoke_continuity_device(device_id_or_name: str = "", revoke_all: bool = False) -> str:
+    """Revoke one paired phone/tablet token by ID or name, or revoke all devices."""
+    res = await asyncio.to_thread(revoke_device, device_id_or_name, revoke_all)
+    if not res.get("ok"):
+        return str(res.get("error") or "Could not revoke device.")
+    if res.get("revoked_all"):
+        return "Revoked all paired devices and rotated master token."
+    return f"Revoked {res.get('removed', 1)} device(s). Remaining paired: {res.get('remaining', 0)}."
+
+
+# Public aliases shared with TelegramPhoneBridge for away-from-home control.
+handle_control_action = _handle_control_action
+list_handoff_items = _list_handoff_items
+save_handoff_item = _save_handoff_item
+collect_status_snapshot = _collect_status_snapshot

@@ -5,8 +5,7 @@ try:
 except Exception:
     import pyautogui
 import psutil
-import os
-from typing import Optional, Literal, List, Dict, Tuple
+from typing import Optional, Literal, List, Tuple
 from enum import Enum
 import logging
 from livekit.agents import function_tool
@@ -120,7 +119,7 @@ class AdvancedWindowManager:
                             ctypes.windll.user32.GetWindowThreadProcessId(win._hWnd, ctypes.byref(pid))
                             process = psutil.Process(pid.value)
                             process_name = process.name().lower().replace('.exe', '')
-                    except:
+                    except Exception:
                         pass
                     
                     detailed_windows.append((win, title, process_name))
@@ -189,7 +188,7 @@ class AdvancedWindowManager:
         """Get window handle from pygetwindow object"""
         try:
             return window._hWnd
-        except:
+        except Exception:
             return None
     
     async def _focus_with_direct_api(self, window: gw.Window) -> bool:
@@ -476,7 +475,7 @@ async def list_windows(search_term: Optional[str] = None, limit: int = 20) -> st
                 process_info = f" ({process_name})" if process_name else ""
                 
                 window_list.append(f"{i}. {title}{process_info}{status}")
-            except:
+            except Exception:
                 continue
         
         total = len(detailed_windows)

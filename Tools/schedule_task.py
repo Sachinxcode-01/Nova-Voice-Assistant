@@ -1,8 +1,6 @@
-import asyncio
 import re
 from datetime import datetime, timedelta
 from livekit.agents import function_tool
-from typing import Dict, Any
 
 def parse_schedule_time(time_str: str) -> datetime:
     """Parse schedule time string to datetime"""

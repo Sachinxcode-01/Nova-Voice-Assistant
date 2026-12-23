@@ -205,12 +205,123 @@ class TestContinuityBridge(unittest.TestCase):
             "stop_continuity_bridge",
             "continuity_bridge_status",
             "pair_continuity_device",
+            "revoke_continuity_device",
             "send_to_phone",
             "get_phone_inbox",
             "send_screenshot_to_phone",
         ):
             self.assertIn(name, agent_src, f"Missing {name} in agent.py")
             self.assertIn(name, instr, f"Missing {name} in prompts.py")
+
+    def test_per_device_token_revocation_leaves_other_device_valid(self) -> None:
+        tok_a = self._pair("PhoneA")
+        tok_b = self._pair("PhoneB")
+        self.assertNotEqual(tok_a, tok_b)
+
+        devs = self.client.get("/api/devices", headers={"Authorization": f"Bearer {tok_a}"}).json()["devices"]
+        self.assertEqual(len(devs), 2)
+        for d in devs:
+            self.assertNotIn("token_hash", d)
+        id_a = next(d["id"] for d in devs if d["name"] == "PhoneA")
+
+        self.client.cookies.clear()
+        rev = self.client.post(
+            "/api/devices/revoke",
+            headers={"Authorization": f"Bearer {tok_b}"},
+            json={"id": id_a},
+        )
+        self.assertEqual(rev.status_code, 200)
+        self.assertEqual(self.client.get("/api/status", headers={"Authorization": f"Bearer {tok_a}"}).status_code, 401)
+        self.assertEqual(self.client.get("/api/status", headers={"Authorization": f"Bearer {tok_b}"}).status_code, 200)
+
+    def test_tls_qr_pwa_and_sse_push(self) -> None:
+        # PWA manifest & icon
+        man = self.client.get("/manifest.webmanifest")
+        self.assertEqual(man.status_code, 200)
+        self.assertEqual(man.json()["display"], "standalone")
+        self.assertEqual(self.client.get("/icon.svg").status_code, 200)
+
+        # QR pairing info decodes identically with OpenCV
+        import cv2
+        import numpy as np
+        from Tools.qr_svg import qr_matrix
+
+        info = self.bridge.pairing_info(ensure_pin=True)
+        self.assertIn("<svg", info["qr_svg"])
+        mat = qr_matrix(info["pair_url"])
+        img = np.pad(np.array([[0 if x else 255 for x in r] for r in mat], dtype=np.uint8), 4, constant_values=255)
+        img = img.repeat(6, axis=0).repeat(6, axis=1)
+        decoded, _, _ = cv2.QRCodeDetector().detectAndDecode(img)
+        self.assertEqual(decoded, info["pair_url"])
+
+        # SSE push delivers update event immediately on handoff write
+        tok = self._pair("SSEPhone")
+        seen: list[str] = []
+
+        def _trigger() -> None:
+            import time
+
+            time.sleep(0.15)
+            cb.save_handoff_item("pc_to_phone", "text", "ping-sse", source_device="pc")
+
+        import threading
+
+        t = threading.Thread(target=_trigger, daemon=True)
+        t.start()
+        with self.client.stream("GET", "/api/events", headers={"Authorization": f"Bearer {tok}"}) as resp:
+            self.assertEqual(resp.status_code, 200)
+            for line in resp.iter_lines():
+                if line.startswith("data:"):
+                    seen.append(line)
+                    if '"handoff"' in line:
+                        break
+        t.join(timeout=2.0)
+        self.assertTrue(any('"handoff"' in s for s in seen))
+
+        # Optional self-signed LAN HTTPS
+        tls_dir = self.tmp / "tls"
+        with mock.patch.dict(os.environ, {"NOVA_CONTINUITY_TLS_DIR": str(tls_dir)}):
+            tls_bridge = cb.ContinuityBridge()
+            tls_info = tls_bridge.start(host="127.0.0.1", port=0, use_tls=True)
+            try:
+                self.assertTrue(tls_info["tls"])
+                self.assertTrue(tls_info["url"].startswith("https://"))
+                with httpx.Client(base_url=tls_info["url"], verify=False, timeout=5.0) as sc:
+                    h = sc.get("/api/health")
+                    self.assertEqual(h.status_code, 200)
+                    self.assertTrue(h.json()["tls"])
+                    pr = sc.post("/api/pair", json={"pin": tls_info["pin"], "device_name": "TLSPhone"})
+                    self.assertEqual(pr.status_code, 200)
+                    self.assertIn("Secure", pr.headers.get("set-cookie", ""))
+            finally:
+                tls_bridge.stop()
+
+    def test_telegram_shared_commands_and_routine_volume_kwarg(self) -> None:
+        from Tools import companion_tools, power_tools
+
+        tg = power_tools.TelegramPhoneBridge()
+        self.assertIn("Blocked", tg._handle_command("/clip OTP is 987654"))
+        self.assertIn("Queued URL", tg._handle_command("/url https://example.com/tg"))
+        self.assertIn("example.com/tg", tg._handle_command("/inbox"))
+        with mock.patch("Tools.time_volume_bright.control_system_volume", new=mock.AsyncMock(return_value="ok")) as m_vol:
+            tg._handle_command("/vol 35")
+            m_vol.assert_awaited_once_with(volume_level=35)
+
+        # Verify routine volume step fix (#1)
+        import json
+
+        asyncio.run(companion_tools.save_routine("quiet", json.dumps([{"action": "volume", "value": "25"}])))
+        from safety_gate import get_mode, set_mode
+
+        prev = get_mode()
+        try:
+            set_mode("background")
+            with mock.patch("Tools.time_volume_bright.control_system_volume", new=mock.AsyncMock(return_value="vol 25")) as m_rvol:
+                out = asyncio.run(companion_tools.run_routine("quiet"))
+                self.assertIn("vol 25", out)
+                m_rvol.assert_awaited_once_with(volume_level=25)
+        finally:
+            set_mode(prev)
 
 
 if __name__ == "__main__":

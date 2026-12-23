@@ -38,7 +38,7 @@ def is_english(text: str) -> bool:
     """Check if text is already in English"""
     try:
         return all(ord(char) < 128 or char.isspace() for char in text)
-    except:
+    except Exception:
         return True
 
 async def try_google_translate(text: str) -> str:
@@ -120,7 +120,7 @@ async def try_libretranslate(text: str) -> str:
                         if response.status == 200:
                             data = await response.json()
                             return data.get('translatedText')
-                except:
+                except Exception:
                     continue  # Try next instance
                     
     except Exception as e:
@@ -162,12 +162,10 @@ def fallback_translation(text: str) -> str:
 
 
 
-import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Optional, Callable
 from enum import Enum
-from livekit.agents import function_tool
 import time
 
 

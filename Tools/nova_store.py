@@ -161,6 +161,15 @@ def connect() -> sqlite3.Connection:
             done INTEGER DEFAULT 0,
             created_ts REAL
         );
+        CREATE TABLE IF NOT EXISTS reminder_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            reminder_id TEXT,
+            text TEXT,
+            due REAL,
+            status TEXT,
+            reminder_type TEXT,
+            event_ts REAL
+        );
         CREATE TABLE IF NOT EXISTS kv (
             k TEXT PRIMARY KEY,
             v TEXT

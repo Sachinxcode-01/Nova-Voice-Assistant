@@ -7,10 +7,7 @@ All tools work on manually-opened OR tool-created Excel files.
 
 import os
 import time
-import asyncio
 import aiohttp
-import subprocess
-from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -22,7 +19,7 @@ import pyperclip
 
 try:
     import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.styles import Font, PatternFill, Alignment
     HAS_OPENPYXL = True
 except ImportError:
     HAS_OPENPYXL = False

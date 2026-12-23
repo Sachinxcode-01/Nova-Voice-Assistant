@@ -216,7 +216,7 @@ def _grab(region: Optional[Tuple[int, int, int, int]] = None) -> "Image.Image":
     """
     ensure_dpi_aware()
     if _MSS_OK:
-        with mss.mss() as sct:
+        with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
             if region:
                 x, y, w, h = region
                 mon = {"left": x, "top": y, "width": w, "height": h}
@@ -719,7 +719,7 @@ async def click_on_screen_text(
     oy = region[1] if region else 0
     if region is None and _MSS_OK:
         try:
-            with mss.mss() as sct:
+            with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
                 mon = sct.monitors[1]
                 ox, oy = int(mon["left"]), int(mon["top"])
         except Exception:

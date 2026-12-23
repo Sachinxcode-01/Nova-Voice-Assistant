@@ -3,9 +3,8 @@ import json
 from datetime import datetime
 from livekit.agents import function_tool
 from docx import Document
-from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from typing import Optional, Dict, List, Any
+from typing import Optional, Dict, Any
 
 # User preferences file path
 USER_PREFS_FILE = os.path.join(os.path.expanduser("~"), "user_preferences.json")

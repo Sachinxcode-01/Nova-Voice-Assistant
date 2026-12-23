@@ -23,9 +23,9 @@ import wave
 from typing import Optional
 
 try:
-    from .config import SAMPLE_RATE, TALK_HOTKEY, WHISPER_MODEL
+    from .config import SAMPLE_RATE, WHISPER_MODEL
 except ImportError:  # run as a plain script
-    from config import SAMPLE_RATE, TALK_HOTKEY, WHISPER_MODEL
+    from config import SAMPLE_RATE, WHISPER_MODEL
 
 
 class TTSEngine:

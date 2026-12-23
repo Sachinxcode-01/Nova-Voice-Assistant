@@ -332,7 +332,69 @@ class TelegramPhoneBridge:
             from Tools.memory_bank import remember_fact
 
             return asyncio.run(remember_fact(raw[6:].strip()))
-        return "Commands: /status, /lock, /song <name|spotify_url>, /remind <text>, /note <text>"
+        # Shared continuity control & handoff layer (away-from-home Telegram parity).
+        if low.startswith("/vol "):
+            from Tools.continuity_bridge import handle_control_action
+
+            _, res = handle_control_action({"action": "volume", "value": raw[5:].strip()})
+            return str(res.get("message") or res.get("error") or res)
+        if low.startswith("/bright "):
+            from Tools.continuity_bridge import handle_control_action
+
+            _, res = handle_control_action({"action": "brightness", "value": raw[8:].strip()})
+            return str(res.get("message") or res.get("error") or res)
+        if low.startswith("/media "):
+            from Tools.continuity_bridge import handle_control_action
+
+            _, res = handle_control_action({"action": "media", "value": raw[7:].strip()})
+            return str(res.get("message") or res.get("error") or res)
+        if low == "/abort":
+            from Tools.continuity_bridge import handle_control_action
+
+            _, res = handle_control_action({"action": "abort"})
+            return str(res.get("message") or res.get("error") or res)
+        if low.startswith("/routine "):
+            from Tools.continuity_bridge import handle_control_action
+
+            _, res = handle_control_action({"action": "routine_run", "value": raw[9:].strip()})
+            return str(res.get("message") or res.get("error") or res)
+        if low == "/battery":
+            from Tools.continuity_bridge import collect_status_snapshot
+
+            snap = collect_status_snapshot()
+            batt = snap.get("battery") or {}
+            if not batt.get("available"):
+                return f"Battery: AC / N/A | CPU: {snap.get('cpu_percent')}% | RAM: {snap.get('ram_percent')}%"
+            chg = " (charging)" if batt.get("plugged") else ""
+            return f"Battery: {batt.get('percent')}%{chg} | CPU: {snap.get('cpu_percent')}% | RAM: {snap.get('ram_percent')}%"
+        if low.startswith("/clip "):
+            clip_txt = raw[6:].strip()
+            if looks_secret(clip_txt):
+                return "Blocked: text looks like a secret, OTP, or card number."
+            saved = save_clipboard_entry(clip_txt)
+            return "Saved to redacted clipboard history." if saved else "Skipped clipboard entry."
+        if low.startswith("/url "):
+            from Tools.continuity_bridge import _is_safe_http_url, save_handoff_item
+
+            url = raw[5:].strip()
+            if not _is_safe_http_url(url) or looks_secret(url):
+                return "Blocked: only non-secret http:// or https:// URLs allowed."
+            item = save_handoff_item("phone_to_pc", "url", url, source_device="telegram")
+            return f"Queued URL for PC (item #{item['id']})."
+        if low == "/inbox":
+            from Tools.continuity_bridge import list_handoff_items
+
+            items = list_handoff_items(limit=5)
+            if not items:
+                return "Continuity inbox is empty."
+            return "Recent handoff:\n" + "\n".join(
+                f"#{it['id']} [{it['direction']}/{it['kind']}] {it['content'][:90]}" for it in items
+            )
+        return (
+            "Commands: /status, /battery, /lock, /abort, /vol <0-100>, /bright <0-100>, "
+            "/media <prev|playpause|next|mute>, /routine <name>, /url <http_url>, "
+            "/clip <text>, /inbox, /song <name|spotify_url>, /remind <text>, /note <text>"
+        )
 
     def _loop(self) -> None:
         token, allowed_chat = self._creds()

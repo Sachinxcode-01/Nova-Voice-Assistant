@@ -433,7 +433,7 @@ class ChangeGatedScreenStream:
                 logger.warning(f"Screen stream disabled, missing package: {exc}")
             return
         try:
-            with mss.mss() as sct:
+            with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
                 idx = self.monitor_index
                 if idx < 1 or idx >= len(sct.monitors):
                     idx = 1 if len(sct.monitors) > 1 else 0
@@ -545,7 +545,7 @@ class ScreenCapture:
             img: Optional[Image.Image] = None
 
             if _MSS_OK:
-                with mss.mss() as sct:
+                with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
                     if self.config.region:
                         x, y, w, h = self.config.region
                         mon = {"left": int(x), "top": int(y), "width": int(w), "height": int(h)}

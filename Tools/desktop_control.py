@@ -553,7 +553,7 @@ def capture_diff_thumb(
         import mss
         from PIL import Image
 
-        with mss.mss() as sct:
+        with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
             if x is not None and y is not None:
                 v = sct.monitors[0]
                 left = max(int(v["left"]), int(x) - radius)

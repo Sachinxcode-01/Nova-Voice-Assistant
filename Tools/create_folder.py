@@ -14,18 +14,14 @@ import os
 import re
 import shutil
 import subprocess
-import sys
-import time
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import aiohttp
-import pyautogui
 from livekit.agents import function_tool
 
 # ─── Logging ──────────────────────────────────────────────────────────────────

@@ -92,7 +92,85 @@
         <button class="ns-allow" id="ns-allow" type="button">Allow</button>
         <button class="ns-deny" id="ns-deny" type="button">Deny</button>
       </span>
+      <button type="button" id="nc-open-btn" style="pointer-events:auto;background:rgba(124,140,255,0.22);color:#e0e7ff;border:1px solid rgba(124,140,255,0.45);border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer">Phone</button>
     </div>
+    <div id="nc-modal" style="display:none;position:fixed;inset:0;z-index:2147483647;background:rgba(6,8,14,0.72);backdrop-filter:blur(6px);align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif">
+      <div style="width:min(360px,92vw);background:#141822;color:#f1f5f9;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.5)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <strong style="font-size:14px">Cross-Device Continuity</strong>
+          <button type="button" id="nc-close-btn" style="background:transparent;color:#94a3b8;border:none;font-size:18px;cursor:pointer">&times;</button>
+        </div>
+        <div id="nc-meta" style="font-size:12px;color:#cbd5e1;margin-bottom:10px">Loading…</div>
+        <div id="nc-qr" style="display:flex;justify-content:center;margin:10px 0"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <label style="font-size:11px;color:#cbd5e1;display:flex;gap:5px;align-items:center"><input type="checkbox" id="nc-tls"> HTTPS</label>
+          <button type="button" id="nc-toggle-btn" style="flex:1;padding:6px 10px;border-radius:8px;border:none;background:#7c8cff;color:#0c0e14;font-weight:700;cursor:pointer">Start</button>
+          <button type="button" id="nc-pin-btn" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:#1e2433;color:#f1f5f9;cursor:pointer">New PIN</button>
+        </div>
+        <div id="nc-devices" style="font-size:11px;color:#94a3b8;max-height:130px;overflow:auto"></div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var modal = document.getElementById('nc-modal');
+        var metaEl = document.getElementById('nc-meta');
+        var qrEl = document.getElementById('nc-qr');
+        var devEl = document.getElementById('nc-devices');
+        var toggleBtn = document.getElementById('nc-toggle-btn');
+        var pinBtn = document.getElementById('nc-pin-btn');
+        var tlsChk = document.getElementById('nc-tls');
+        var running = false;
+        function render(d) {
+          if (!d) return;
+          running = !!d.running;
+          toggleBtn.textContent = running ? 'Stop' : 'Start';
+          pinBtn.disabled = !running;
+          metaEl.textContent = running
+            ? (d.url + (d.tls ? ' (HTTPS)' : ' (HTTP)') + (d.pin ? ' · PIN: ' + d.pin : ''))
+            : 'Bridge stopped. Click Start to pair your phone or tablet.';
+          qrEl.innerHTML = '';
+          if (running && d.qr_svg) {
+            try {
+              var doc = new DOMParser().parseFromString(d.qr_svg, 'image/svg+xml');
+              var svg = doc.documentElement;
+              if (svg && svg.nodeName.toLowerCase() === 'svg') {
+                svg.setAttribute('width', '180'); svg.setAttribute('height', '180');
+                svg.style.borderRadius = '8px';
+                qrEl.appendChild(document.importNode(svg, true));
+              }
+            } catch (e) {}
+          }
+          devEl.innerHTML = '';
+          var devs = d.devices || [];
+          if (!devs.length) { devEl.textContent = 'No paired devices.'; return; }
+          devs.forEach(function (dev) {
+            var row = document.createElement('div');
+            row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-top:1px solid rgba(255,255,255,0.08)';
+            var lbl = document.createElement('span');
+            lbl.textContent = dev.name + ' (' + dev.id + ')';
+            var rb = document.createElement('button');
+            rb.textContent = 'Revoke';
+            rb.style.cssText = 'background:rgba(248,113,113,0.18);color:#fecaca;border:none;border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer';
+            rb.onclick = function () {
+              fetch('/continuity/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: dev.id }) })
+                .then(function (r) { return r.json(); }).then(render).catch(function () {});
+            };
+            row.appendChild(lbl); row.appendChild(rb); devEl.appendChild(row);
+          });
+        }
+        function load() { fetch('/continuity/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(render).catch(function () { metaEl.textContent = 'Unavailable'; }); }
+        document.getElementById('nc-open-btn').addEventListener('click', function () { modal.style.display = 'flex'; load(); });
+        document.getElementById('nc-close-btn').addEventListener('click', function () { modal.style.display = 'none'; });
+        toggleBtn.addEventListener('click', function () {
+          var path = running ? '/continuity/stop' : '/continuity/start';
+          fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ use_tls: !!tlsChk.checked }) })
+            .then(function (r) { return r.json(); }).then(function (d) { if (d.error) metaEl.textContent = d.error; else render(d); }).catch(function () {});
+        });
+        pinBtn.addEventListener('click', function () {
+          fetch('/continuity/pin', { method: 'POST' }).then(function (r) { return r.json(); }).then(render).catch(function () {});
+        });
+      })();
+    </script>
     <script>
       (function () {
         var pill = document.getElementById('nova-safety-pill');

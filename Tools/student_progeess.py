@@ -1,12 +1,10 @@
-import pyautogui
 import os
 import json
 from datetime import datetime
 from livekit.agents import function_tool
 from docx import Document
-from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from typing import Optional, Dict, List
+from typing import Optional, Dict
 
 # Student progress file path
 PROGRESS_FILE = os.path.join(os.path.expanduser("~"),"all_students_progress.json")

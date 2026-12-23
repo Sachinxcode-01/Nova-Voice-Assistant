@@ -17,7 +17,7 @@ async def download_file(url: str, output_path: str, timeout: int = 60) -> bool:
                 with open(output_path, "wb") as f:
                     f.write(data)
                 return True
-    except:
+    except Exception:
         return False
 
 
@@ -25,7 +25,7 @@ def open_image(path: str) -> bool:
     try:
         os.startfile(path)
         return True
-    except:
+    except Exception:
         return False
 
 

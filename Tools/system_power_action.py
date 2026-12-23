@@ -99,7 +99,7 @@ async def system_power_action(action: Literal["shutdown", "restart", "lock", "sl
                             result = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, timeout=5)
                             if result.returncode == 0:
                                 return f"✅ {action_messages['lock']}"
-                        except:
+                        except Exception:
                             continue
                     
                     # Final fallback
@@ -185,7 +185,7 @@ async def get_system_info() -> str:
             hostname = socket.gethostname()
             ip_address = socket.gethostbyname(hostname)
             network_status = f"Connected (IP: {ip_address})"
-        except:
+        except Exception:
             network_status = "❌ Not Connected"
 
         # CPU & RAM

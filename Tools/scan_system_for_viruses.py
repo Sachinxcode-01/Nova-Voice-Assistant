@@ -16,8 +16,6 @@ async def scan_system_for_viruses() -> str:
     Notes:
         - Requires admin privileges
     """
-    import asyncio
-    import subprocess
 
     try:
         cmd = [

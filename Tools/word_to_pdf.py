@@ -8,7 +8,6 @@ from pathlib import Path
 from livekit.agents import function_tool
 import tkinter as tk
 from tkinter import filedialog
-from PIL import Image
 
 # ========== WORKING CONVERSION FUNCTIONS ==========
 
@@ -118,7 +117,7 @@ async def simple_converter(file_type: str, input_exts: list, output_ext: str, co
             # Open Downloads folder
             try:
                 os.startfile(str(downloads_path))
-            except:
+            except Exception:
                 pass
             
             return f"""

@@ -63,5 +63,5 @@ async def open_app(app_name: str) -> str:
     finally:
         try:
             await asyncio.to_thread(pyautogui.moveTo, original_pos.x, original_pos.y, duration=0.1)
-        except:
+        except Exception:
             pass

@@ -2,7 +2,6 @@ import tkinter as tk
 from tkinter import scrolledtext, messagebox, ttk
 import asyncio
 import requests
-import json
 import threading
 import time
 import os

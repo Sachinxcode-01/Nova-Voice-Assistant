@@ -29,7 +29,7 @@ async def screen_short() -> str:
         screenshot = pyautogui.screenshot()
         screenshot.save(filepath)
         
-        return f"📸 Screenshot le liya gaya hai! OneDrive Pictures/nova_screenshots me save ho gaya."
+        return "📸 Screenshot le liya gaya hai! OneDrive Pictures/nova_screenshots me save ho gaya."
         
     except Exception as e:
         return f"❌ Screenshot lene mein error: {str(e)}"

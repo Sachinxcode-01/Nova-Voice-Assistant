@@ -21,7 +21,6 @@ import contextlib
 import json
 import os
 import re
-import sys
 import threading
 import time
 import urllib.request

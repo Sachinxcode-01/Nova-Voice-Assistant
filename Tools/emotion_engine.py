@@ -435,19 +435,30 @@ def _text_energy_boost(text: str) -> float:
     return min(0.25, boost)
 
 
-def _is_negated(text: str, match_start: int, match_end: int) -> bool:
-    """Check a short window before/after the matched emotion word for negation."""
+def is_negated_around(
+    text: str,
+    match_start: int,
+    match_end: int,
+    extra_after: str = "",
+) -> bool:
+    """Shared negation window check across English, Hindi/Hinglish, and Kannada."""
     before = text[max(0, match_start - 18) : match_start]
     after = text[match_end : min(len(text), match_end + 14)]
-    # Catch "not sad", "no longer angry", "don't feel happy"
     if _NEGATION_RE.search(before):
-        # Ignore "not only" or "not just" style intensifiers
         if not re.search(r"\b(?:only|just)\s*$", before.strip(), re.I):
             return True
-    # Catch Hindi/Kannada post-verbal negation ("udaas nahi", "khush illa", "sari illa")
-    if re.match(r"^\s*(?:nahi|nahin|mat|illa|नहीं|ಇಲ್ಲ)\b", after, re.I):
+    after_pat = (
+        rf"^\s*(?:nahi|nahin|mat|illa|{extra_after}|नहीं|ಇಲ್ಲ)\b"
+        if extra_after
+        else r"^\s*(?:nahi|nahin|mat|illa|नहीं|ಇಲ್ಲ)\b"
+    )
+    if re.match(after_pat, after, re.I):
         return True
     return False
+
+
+def _is_negated(text: str, match_start: int, match_end: int) -> bool:
+    return is_negated_around(text, match_start, match_end)
 
 
 def detect_honesty_request(text: str) -> bool:

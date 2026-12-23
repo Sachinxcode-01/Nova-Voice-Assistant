@@ -206,7 +206,14 @@ from Tools.generate_ai_image import generate_ai_image
 from Tools.code_generator import generate_and_type_code, run_file_in_vscode
 from Tools.news_provider import get_top_news
 from Tools.youtube_videos import play_media
-from Tools.reminder import set_reminder, view_reminders, cancel_reminder
+from Tools.reminder import (
+    cancel_reminder,
+    pop_due_reminders,
+    record_reminder_history,
+    set_reminder,
+    view_reminder_history,
+    view_reminders,
+)
 from Tools.schedule_task import (
     schedule_task,
     view_scheduled_tasks,
@@ -478,7 +485,6 @@ from Tools.pc_maintenance import (
     system_health_check,
 )
 from Tools.pilot_runner import run_pilot_task
-from Tools.reminder import pop_due_reminders
 from Tools.security_recon import recon_report, recon_scan, recon_scope
 from Tools.roast_friend import (
     manage_roast_friend,
@@ -523,6 +529,7 @@ from Tools.continuity_bridge import (
     continuity_bridge_status,
     get_phone_inbox,
     pair_continuity_device,
+    revoke_continuity_device,
     send_screenshot_to_phone,
     send_to_phone,
     start_continuity_bridge,
@@ -625,6 +632,7 @@ class UltimateAdvancedNova(Agent):
             fix_code_error,
             set_reminder,
             view_reminders,
+            view_reminder_history,
             cancel_reminder,
             schedule_task,
             view_scheduled_tasks,
@@ -712,6 +720,7 @@ class UltimateAdvancedNova(Agent):
             stop_continuity_bridge,
             continuity_bridge_status,
             pair_continuity_device,
+            revoke_continuity_device,
             send_to_phone,
             get_phone_inbox,
             send_screenshot_to_phone,
@@ -1109,9 +1118,27 @@ class UltimateAdvancedNova(Agent):
         if not title and not body:
             return
 
-        if self._night_notifications_muted or self._night_mode.is_active():
+        late_mute = os.getenv(
+            "NOVA_LATE_NIGHT_MUTE_NOTIFS", "1"
+        ).strip().lower() not in (
+            "0",
+            "false",
+            "no",
+        )
+        in_late_night = late_mute and 0 <= datetime.now().hour < 5
+        if (
+            self._night_notifications_muted
+            or self._night_mode.is_active()
+            or in_late_night
+        ):
+            )
+            tag = (
+                "[NIGHT SILENCED]"
+                if (self._night_notifications_muted or self._night_mode.is_active())
+                else "[LATE NIGHT SILENCED]"
+            )
             await self._log_conversation(
-                "System", f"[NIGHT SILENCED] Notification [{app}]: {title} — {body}"
+                f"{tag} Notification [{app}]: {title} — {body}",
             )
             return
         instruction = (
@@ -1150,13 +1177,37 @@ class UltimateAdvancedNova(Agent):
             "created": datetime.now(),
         }
         self.ensure_reminder_loop()
+        try:
+            record_reminder_history(
+                reminder_id,
+                reminder_text,
+                due=reminder_time.timestamp(),
+                status="set",
+                reminder_type=reminder_type,
+            )
+        except Exception:
+            pass
         return reminder_id
 
     def get_reminders(self) -> Dict[str, Dict[str, Any]]:
         return self._reminders.copy()
 
     def cancel_reminder(self, reminder_id: str) -> bool:
-        return self._reminders.pop(reminder_id, None) is not None
+        removed = self._reminders.pop(reminder_id, None)
+        if removed is not None:
+            try:
+                due_dt = removed.get("time")
+                record_reminder_history(
+                    reminder_id,
+                    str(removed.get("text") or ""),
+                    due=due_dt.timestamp() if isinstance(due_dt, datetime) else 0.0,
+                    status="cancelled",
+                    reminder_type=str(removed.get("type") or "message"),
+                )
+            except Exception:
+                pass
+            return True
+        return False
 
     async def _monitor_reminders(self):
         while True:
@@ -1205,6 +1256,18 @@ class UltimateAdvancedNova(Agent):
         await self._log_conversation(
             "System", f"Reminder triggered [{reminder_id}]: {text}"
         )
+        if not str(reminder_id).startswith("db_"):
+            try:
+                due_dt = reminder.get("time")
+                record_reminder_history(
+                    reminder_id,
+                    str(text),
+                    due=due_dt.timestamp() if isinstance(due_dt, datetime) else 0.0,
+                    status="triggered",
+                    reminder_type=str(reminder.get("type") or "message"),
+                )
+            except Exception:
+                pass
 
     # =========================
     # SCHEDULED TASKS SYSTEM
@@ -1286,10 +1349,15 @@ class UltimateAdvancedNova(Agent):
 
     async def _log_conversation(self, sender: str, message: str) -> None:
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        try:
+        line = f"[{timestamp}] {sender}: {message}\n"
+
+        def _append() -> None:
             with open(self._chat_log_path, "a", encoding="utf-8") as f:
-                f.write(f"[{timestamp}] {sender}: {message}\n")
-        except IOError:
+                f.write(line)
+
+        try:
+            await asyncio.to_thread(_append)
+        except OSError:
             pass
 
 
@@ -1569,6 +1637,42 @@ async def entrypoint(ctx: agents.JobContext):
         "last_cmd_at": 0.0,
     }
 
+    # Single queued instruction updater: never resends identical ~4K-token prompts
+    # and never pushes mid-sentence while Nova is actively speaking.
+    instr_queue: Dict[str, Any] = {
+        "pending": None,
+        "last_sent": None,
+        "last_at": 0.0,
+    }
+
+    async def _queue_instruction_update(instr: str, *, force: bool = False) -> bool:
+        if not instr:
+            return False
+        if not force and instr == instr_queue["last_sent"]:
+            instr_queue["pending"] = None
+            return False
+        sess = current_session.get("session")
+        state = str(getattr(sess, "agent_state", "") or "").lower() if sess else ""
+        if not force and state == "speaking":
+            instr_queue["pending"] = instr
+            app_notes_state["instructions"] = instr
+            return False
+        instr_queue["pending"] = None
+        instr_queue["last_sent"] = instr
+        instr_queue["last_at"] = time.monotonic()
+        app_notes_state["instructions"] = instr
+        try:
+            await agent.update_instructions(instr)
+            return True
+        except Exception as upd_err:
+            logger.debug(f"Instruction update skipped: {upd_err}")
+            return False
+
+    async def _flush_pending_instruction() -> None:
+        pending = instr_queue.get("pending")
+        if pending and pending != instr_queue.get("last_sent"):
+            await _queue_instruction_update(pending)
+
     def _capture_normal_settings() -> Dict[str, Any]:
         return {
             "notifications_enabled": True,
@@ -1631,12 +1735,7 @@ async def entrypoint(ctx: agents.JobContext):
                 emotion_context=agent._emotion.format_prompt_block(),
                 night_context=agent._night_mode.format_prompt_block(),
             )
-            if instr != app_notes_state.get("instructions"):
-                app_notes_state["instructions"] = instr
-                try:
-                    await agent.update_instructions(instr)
-                except Exception as nm_err:
-                    logger.debug(f"Night mode instruction update skipped: {nm_err}")
+            await _queue_instruction_update(instr, force=force_instr)
 
     async def _handle_night_mode_voice_cmd(
         cmd: str, txt: str, session: AgentSession
@@ -1705,12 +1804,7 @@ async def entrypoint(ctx: agents.JobContext):
             emotion_context=agent._emotion.format_prompt_block(),
             night_context=agent._night_mode.format_prompt_block(),
         )
-        if instr != app_notes_state.get("instructions"):
-            app_notes_state["instructions"] = instr
-            try:
-                await agent.update_instructions(instr)
-            except Exception as emo_err:
-                logger.debug(f"Emotion instruction update skipped: {emo_err}")
+        await _queue_instruction_update(instr)
 
     def _mark_user_activity(text: str = "", *, remember: bool = False) -> None:
         """User spoke: reset the quiet timer and the follow-up counter."""
@@ -2030,6 +2124,8 @@ async def entrypoint(ctx: agents.JobContext):
                     asyncio.create_task(
                         agent._emit_bridge_event({"type": "agent_state", "state": st})
                     )
+                if st in ("listening", "idle") and instr_queue.get("pending"):
+                    asyncio.create_task(_flush_pending_instruction())
             except Exception:
                 pass
 
@@ -2533,12 +2629,7 @@ async def entrypoint(ctx: agents.JobContext):
                             emotion_context=agent._emotion.format_prompt_block(),
                             night_context=agent._night_mode.format_prompt_block(),
                         )
-                        if instr != app_notes_state["instructions"]:
-                            app_notes_state["instructions"] = instr
-                            try:
-                                await agent.update_instructions(instr)
-                            except Exception as upd_err:
-                                logger.debug(f"Instruction update skipped: {upd_err}")
+                        await _queue_instruction_update(instr)
             except asyncio.CancelledError:
                 break
             except Exception as watcher_err:
@@ -2575,9 +2666,7 @@ async def entrypoint(ctx: agents.JobContext):
                     emotion_context=agent._emotion.format_prompt_block(),
                     night_context=agent._night_mode.format_prompt_block(),
                 )
-                if initial_instr != app_notes_state["instructions"]:
-                    app_notes_state["instructions"] = initial_instr
-                    await agent.update_instructions(initial_instr)
+                await _queue_instruction_update(initial_instr)
             except Exception:
                 pass
 

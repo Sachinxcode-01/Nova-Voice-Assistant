@@ -2,7 +2,6 @@ try:
     from win32_input import safe_pyautogui as pyautogui
 except Exception:
     import pyautogui
-import asyncio
 import aiohttp
 import json
 from livekit.agents import function_tool
@@ -38,7 +37,7 @@ def is_english(text: str) -> bool:
     """Check if text is already in English"""
     try:
         return all(ord(char) < 128 or char.isspace() for char in text)
-    except:
+    except Exception:
         return True
 
 async def try_google_translate(text: str) -> str:
@@ -120,7 +119,7 @@ async def try_libretranslate(text: str) -> str:
                         if response.status == 200:
                             data = await response.json()
                             return data.get('translatedText')
-                except:
+                except Exception:
                     continue  # Try next instance
                     
     except Exception as e:
@@ -162,7 +161,6 @@ def fallback_translation(text: str) -> str:
 
 
 import time
-from livekit.agents import function_tool
 
 @function_tool()
 async def send_media_to_whatsapp(contact_name: str) -> str:

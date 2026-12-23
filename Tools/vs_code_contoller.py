@@ -1,7 +1,6 @@
 import os
 import ssl
 import glob
-import asyncio
 import aiohttp
 import subprocess
 import time

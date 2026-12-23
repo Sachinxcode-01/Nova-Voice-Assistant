@@ -1,13 +1,9 @@
 import asyncio
-import logging
 from datetime import datetime
-from typing import Callable
 try:
     from win32_input import safe_pyautogui as pyautogui
 except Exception:
     import pyautogui
-import requests
-import time
 from livekit.agents import function_tool
 
 @function_tool()
@@ -125,7 +121,7 @@ async def write_in_notepad(title: str, content: str, document_type: str = "lette
         try:
             # Return mouse to original position
             await asyncio.to_thread(pyautogui.moveTo, original_pos.x, original_pos.y, duration=0.1)
-        except:
+        except Exception:
             pass
 
 

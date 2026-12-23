@@ -1206,6 +1206,9 @@ class BridgeHub:
         self.runtime_voice = ""
         self.runtime_model = ""
         self.last_context_suggestion: dict[str, Any] | None = None
+        self.last_emotion_state: dict[str, Any] | None = None
+        self.last_care_checkin: dict[str, Any] | None = None
+        self.last_night_mode_state: dict[str, Any] | None = None
         self.safety_state: dict[str, Any] = {
             "mode": "background",
             "mode_label": "Background",
@@ -1779,7 +1782,7 @@ class BridgeHub:
             try:
                 import mss
 
-                with mss.mss() as sct:
+                with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
                     return len(sct.monitors) >= 1
             except Exception:
                 return False
@@ -2598,6 +2601,64 @@ async def handle_diagnostics_export(_request: web.Request) -> web.Response:
     )
 
 
+async def handle_continuity_state(_request: web.Request) -> web.Response:
+    from Tools.continuity_bridge import continuity_bridge
+
+    return web.json_response({"ok": True, **continuity_bridge.pairing_info(ensure_pin=False)})
+
+
+async def handle_continuity_start(request: web.Request) -> web.Response:
+    from Tools.continuity_bridge import continuity_bridge
+
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    use_tls = data.get("use_tls")
+    try:
+        await asyncio.to_thread(
+            continuity_bridge.start,
+            None,
+            int(data["port"]) if data.get("port") else None,
+            bool(use_tls) if use_tls is not None else None,
+        )
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=500)
+    return web.json_response({"ok": True, **continuity_bridge.pairing_info(ensure_pin=True)})
+
+
+async def handle_continuity_stop(_request: web.Request) -> web.Response:
+    from Tools.continuity_bridge import continuity_bridge
+
+    msg = await asyncio.to_thread(continuity_bridge.stop)
+    return web.json_response({"ok": True, "message": msg, **continuity_bridge.pairing_info(ensure_pin=False)})
+
+
+async def handle_continuity_pin(_request: web.Request) -> web.Response:
+    from Tools.continuity_bridge import continuity_bridge
+
+    if not continuity_bridge.is_running():
+        return web.json_response({"ok": False, "error": "Continuity bridge is not running."}, status=409)
+    continuity_bridge.generate_pin()
+    return web.json_response({"ok": True, **continuity_bridge.pairing_info(ensure_pin=True)})
+
+
+async def handle_continuity_revoke(request: web.Request) -> web.Response:
+    from Tools.continuity_bridge import continuity_bridge, revoke_device
+
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    res = await asyncio.to_thread(
+        revoke_device,
+        str(data.get("id") or data.get("name") or ""),
+        bool(data.get("all")),
+    )
+    code = 200 if res.get("ok") else 404
+    return web.json_response({**res, **continuity_bridge.pairing_info(ensure_pin=False)}, status=code)
+
+
 async def handle_safety_state(_request: web.Request) -> web.Response:
     return web.json_response({"ok": True, **HUB.safety_state})
 
@@ -2713,6 +2774,27 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                 nxt = str(item.get("predicted_next") or "").strip()
                 if nxt:
                     _tlog("CONTEXT", f"{app_name or 'desktop'} -> next: {nxt}")
+        elif etype == "emotion_state":
+            st = ev.get("state")
+            if isinstance(st, dict):
+                HUB.last_emotion_state = st
+                _tlog(
+                    "EMOTION",
+                    f"mood={st.get('mood', 'neutral')} "
+                    f"({st.get('intensity', 'mild')}, pillar={st.get('pillar') or 'none'})",
+                )
+        elif etype == "care_checkin":
+            HUB.last_care_checkin = ev
+            _tlog("CARE", f"check-in: {ev.get('kind', 'general')}")
+        elif etype == "night_mode_state":
+            st = ev.get("state")
+            if isinstance(st, dict):
+                HUB.last_night_mode_state = st
+                _tlog(
+                    "NIGHT",
+                    f"active={bool(st.get('active'))} "
+                    f"({st.get('reason', 'normal')}, {st.get('schedule', '')})",
+                )
         elif etype == "latency":
             resp_s = ev.get("response_s")
             if isinstance(resp_s, (int, float)):
@@ -2926,6 +3008,7 @@ async def _cors_middleware(request: web.Request, handler):
             "/agent",
             "/diagnostics",
             "/update",
+            "/continuity",
         )
     ):
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -2956,6 +3039,11 @@ def build_app() -> web.Application:
     app.router.add_get("/update/check", handle_update_check)
     app.router.add_post("/agent/event", handle_agent_event)
     app.router.add_get("/safety/state", handle_safety_state)
+    app.router.add_get("/continuity/state", handle_continuity_state)
+    app.router.add_post("/continuity/start", handle_continuity_start)
+    app.router.add_post("/continuity/stop", handle_continuity_stop)
+    app.router.add_post("/continuity/pin", handle_continuity_pin)
+    app.router.add_post("/continuity/revoke", handle_continuity_revoke)
     app.router.add_get("/safety/decision", handle_safety_decision_get)
     app.router.add_post("/safety/decision", handle_safety_decision)
     app.router.add_post("/ui/closing", handle_ui_closing)

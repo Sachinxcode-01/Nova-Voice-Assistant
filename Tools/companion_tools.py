@@ -112,9 +112,15 @@ _CARE_NEG_RE = re.compile(
 # =============================================================================
 
 
-def _evaluate_checkin(session_minutes: int = 0, hour: int | None = None) -> Dict[str, Any]:
+def _evaluate_checkin(
+    session_minutes: int = 0, hour: int | None = None
+) -> Dict[str, Any]:
     now_hour = datetime.now().hour if hour is None else int(hour)
-    elapsed_min = session_minutes if session_minutes > 0 else int((time.monotonic() - _STREAK_STATE["started_at"]) // 60)
+    elapsed_min = (
+        session_minutes
+        if session_minutes > 0
+        else int((time.monotonic() - _STREAK_STATE["started_at"]) // 60)
+    )
     is_late = 0 <= now_hour < 5
     long_streak = elapsed_min >= 90
 
@@ -179,16 +185,22 @@ def _save_care_notes(notes: List[Dict[str, Any]]) -> None:
 
 
 def _is_care_negated(text: str, start: int, end: int) -> bool:
-    before = text[max(0, start - 16) : start]
-    after = text[end : min(len(text), end + 14)]
-    if _CARE_NEG_RE.search(before):
-        return True
-    if re.match(r"^\s*(?:nahi|nahin|theek\s+ho|illa|नहीं|ಇಲ್ಲ)\b", after, re.I):
-        return True
-    return False
+    from Tools.emotion_engine import is_negated_around
+
+    return is_negated_around(
+        text, start, end, extra_after=r"theek\s+ho|ठीक\s*हो"
+    ) or bool(
+        re.search(
+            r"(?:\b(?:no|gone|better\s+now|cured|recovered|no\s+more)\b)",
+            text[max(0, start - 16) : start],
+            re.I,
+        )
+    )
 
 
-def capture_care_note(text: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+def capture_care_note(
+    text: str, now: Optional[float] = None
+) -> Optional[Dict[str, Any]]:
     """Save a lightweight caring follow-up note when the user shares pain, fatigue, skipped meals, or big events."""
     clean = " ".join((text or "").split()).strip()
     if not clean or len(clean) < 4 or looks_secret(clean):
@@ -200,7 +212,9 @@ def capture_care_note(text: str, now: Optional[float] = None) -> Optional[Dict[s
         if not m:
             continue
         # Only apply negation check to health/personal notes so "didn't sleep" / "haven't eaten" still match.
-        if category in ("health", "personal") and _is_care_negated(clean, m.start(), m.end()):
+        if category in ("health", "personal") and _is_care_negated(
+            clean, m.start(), m.end()
+        ):
             continue
         matched = (category, hint, redact(clean)[:140])
         break
@@ -210,7 +224,10 @@ def capture_care_note(text: str, now: Optional[float] = None) -> Optional[Dict[s
     notes = _load_care_notes(now=ts)
     # Deduplicate same category within 2 hours so repeated complaints update instead of flooding.
     for existing in notes:
-        if existing.get("category") == category and (ts - float(existing.get("ts") or 0.0)) < 7200.0:
+        if (
+            existing.get("category") == category
+            and (ts - float(existing.get("ts") or 0.0)) < 7200.0
+        ):
             existing["text"] = snippet
             existing["ts"] = ts
             existing["followed_up"] = False
@@ -250,18 +267,22 @@ def get_due_care_note(
     return target
 
 
-def peek_care_greeting_hint(min_age_s: float = 600.0, now: Optional[float] = None) -> str:
+def peek_care_greeting_hint(
+    min_age_s: float = 600.0, now: Optional[float] = None
+) -> str:
     """Short caring context line for session greeting when the user previously shared a concern."""
     note = get_due_care_note(min_age_s=min_age_s, mark_surfaced=False, now=now)
     if not note:
         return ""
     return (
-        f"Earlier the user mentioned ({note['category']}): \"{note['text']}\". "
+        f'Earlier the user mentioned ({note["category"]}): "{note["text"]}". '
         f"{note['hint']} Keep it gentle, brief, and natural in your greeting."
     )
 
 
-def _check_meal_window(dt: Optional[datetime] = None, record: bool = False) -> Optional[str]:
+def _check_meal_window(
+    dt: Optional[datetime] = None, record: bool = False
+) -> Optional[str]:
     """Return a gentle meal reminder prompt once per lunch/dinner window per day."""
     now_dt = datetime.now() if dt is None else dt
     minutes = now_dt.hour * 60 + now_dt.minute
@@ -292,17 +313,20 @@ def get_proactive_care_prompt(
 ) -> Optional[Dict[str, str]]:
     """Return one cooldown-guarded proactive caring check-in instruction, or None."""
     mono_now = time.monotonic()
-    if mono_now - float(_STREAK_STATE["last_checkin_at"]) < _CHECKIN_COOLDOWN_S:
+    last_at = float(_STREAK_STATE["last_checkin_at"])
+    if last_at > 0.0 and mono_now - last_at < _CHECKIN_COOLDOWN_S:
         return None
 
     # 1. Highest priority: remember what they personally shared earlier.
-    due_note = get_due_care_note(min_age_s=_CARE_NOTE_MIN_AGE_S, mark_surfaced=True, now=now)
+    due_note = get_due_care_note(
+        min_age_s=_CARE_NOTE_MIN_AGE_S, mark_surfaced=True, now=now
+    )
     if due_note is not None:
         _STREAK_STATE["last_checkin_at"] = mono_now
         return {
             "kind": f"care_note:{due_note['category']}",
             "prompt": (
-                f"Earlier the user mentioned ({due_note['category']}): \"{due_note['text']}\". "
+                f'Earlier the user mentioned ({due_note["category"]}): "{due_note["text"]}". '
                 f"{due_note['hint']} Speak one short, genuinely caring sentence like a close human who remembered."
             ),
         }
@@ -319,13 +343,7 @@ def get_proactive_care_prompt(
             ),
         }
 
-    # 3. Gentle meal-time check (once per lunch/dinner window per day).
-    meal_msg = _check_meal_window(dt=dt, record=True)
-    if meal_msg:
-        _STREAK_STATE["last_checkin_at"] = mono_now
-        return {"kind": "meal_time", "prompt": meal_msg}
-
-    # 4. Emotional care check when the user sounds low/stressed and went quiet.
+    # 3. Emotional care takes priority over routine meal nudges when user is hurting/stressed.
     if mood in ("heartbreak", "sad", "lonely", "anxious", "stressed"):
         _STREAK_STATE["last_checkin_at"] = mono_now
         return {
@@ -335,6 +353,12 @@ def get_proactive_care_prompt(
                 "Check in very softly and warmly — remind them you're right here and there's no rush."
             ),
         }
+
+    # 4. Gentle meal-time check (once per lunch/dinner window per day).
+    meal_msg = _check_meal_window(dt=dt, record=True)
+    if meal_msg:
+        _STREAK_STATE["last_checkin_at"] = mono_now
+        return {"kind": "meal_time", "prompt": meal_msg}
     return None
 
 
@@ -348,11 +372,15 @@ async def check_in_status(session_minutes: int = 0, reset_timer: bool = False) -
     now = time.monotonic()
     note = get_due_care_note(min_age_s=0.0, mark_surfaced=False)
     note_line = (
-        f"\nRemembered care note ({note['category']}): \"{note['text']}\" — {note['hint']}"
+        f'\nRemembered care note ({note["category"]}): "{note["text"]}" — {note["hint"]}'
         if note
         else ""
     )
-    if info["should_check_in"] and now - float(_STREAK_STATE["last_checkin_at"]) < _CHECKIN_COOLDOWN_S:
+    if (
+        info["should_check_in"]
+        and float(_STREAK_STATE["last_checkin_at"]) > 0.0
+        and now - float(_STREAK_STATE["last_checkin_at"]) < _CHECKIN_COOLDOWN_S
+    ):
         return f"Already checked in recently ({info['minutes']} min active).{note_line}"
     if info["should_check_in"]:
         _STREAK_STATE["last_checkin_at"] = now
@@ -409,7 +437,9 @@ async def save_routine(name: str, steps_json: str) -> str:
     routines = _load_routines()
     routines[key] = clean_steps
     _save_routines(routines)
-    log_action("voice", "save_routine", {"name": key, "steps": len(clean_steps)}, "saved")
+    log_action(
+        "voice", "save_routine", {"name": key, "steps": len(clean_steps)}, "saved"
+    )
     return f"Saved routine '{key}' with {len(clean_steps)} step(s)."
 
 
@@ -419,7 +449,9 @@ async def list_routines() -> str:
     routines = _load_routines()
     if not routines:
         return "You don't have any saved routines yet."
-    lines = [f"- {name}: {len(steps)} step(s)" for name, steps in sorted(routines.items())]
+    lines = [
+        f"- {name}: {len(steps)} step(s)" for name, steps in sorted(routines.items())
+    ]
     return "Saved routines:\n" + "\n".join(lines)
 
 
@@ -472,7 +504,7 @@ async def run_routine(name: str) -> str:
             elif act == "volume":
                 from Tools.time_volume_bright import control_system_volume
 
-                results.append(str(await control_system_volume(int(val))))
+                results.append(str(await control_system_volume(volume_level=int(val))))
             elif act == "soundscape":
                 from Tools.audio_studio import toggle_soundscape
 
@@ -511,7 +543,9 @@ _COACH_PROMPTS: Dict[str, str] = {
 
 
 @function_tool()
-async def start_coach_session(mode: str = "interview", topic: str = "Python", learner_name: str = "User") -> str:
+async def start_coach_session(
+    mode: str = "interview", topic: str = "Python", learner_name: str = "User"
+) -> str:
     """Start an interactive mock interview, pronunciation, or language coaching session."""
     m = (mode or "interview").strip().lower()
     if m not in _COACH_PROMPTS:
@@ -520,7 +554,9 @@ async def start_coach_session(mode: str = "interview", topic: str = "Python", le
     try:
         from Tools.student_progeess import track_topic
 
-        await track_topic(learner_name, f"{m.title()}: {clean_topic}", subject=m.title())
+        await track_topic(
+            learner_name, f"{m.title()}: {clean_topic}", subject=m.title()
+        )
     except Exception:
         pass
     guidance = _COACH_PROMPTS[m].format(topic=clean_topic)
@@ -528,7 +564,9 @@ async def start_coach_session(mode: str = "interview", topic: str = "Python", le
 
 
 @function_tool()
-async def record_coach_score(learner_name: str, topic: str, score: int, note: str = "") -> str:
+async def record_coach_score(
+    learner_name: str, topic: str, score: int, note: str = ""
+) -> str:
     """Record a coaching score (1-10) and feedback note into student progress tracking."""
     clamped = max(1, min(10, int(score)))
     entry = f"Score: {clamped}/10" + (f" — {note.strip()}" if note.strip() else "")
