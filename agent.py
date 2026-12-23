@@ -166,9 +166,7 @@ from Tools.human_presence import (
 from Tools.thinking_filler import stop_thinking_filler
 from Tools.night_mode import night_mode, parse_night_mode_command
 from Tools.proactive_observer import (
-    ProactiveObserver,
     proactive_nudge_status,
-    set_active_observer,
     set_proactive_nudges,
 )
 from Tools.episodic_memory import (
@@ -649,6 +647,7 @@ from Tools.voice_id import forget_my_voice, register_guest_name, voice_id_status
 from Tools.banter_calibrator import banter_calibrator, set_banter_mode
 from Tools.rituals import get_ritual_summary, log_daily_win, set_daily_intention
 from Tools.habit_engine import forget_habit, habit_engine, list_learned_habits
+from Tools.human_core import human_core
 from Tools.ecommerce_tool import (
     add_to_cart,
     check_order_status,
@@ -2466,7 +2465,7 @@ async def entrypoint(ctx: agents.JobContext):
             try:
                 st = str(getattr(ev, "new_state", "") or "").lower()
                 if st == "speaking":
-                    stop_thinking_filler()
+                    human_core.on_agent_speaking()
                 elif st == "listening":
                     play_cue("listen_start", respect_night_mode=True)
                 if st in ("listening", "thinking", "speaking", "idle"):
@@ -2595,21 +2594,7 @@ async def entrypoint(ctx: agents.JobContext):
                         _parsed_args = json.loads(args) if args else {}
                         if not isinstance(_parsed_args, dict):
                             _parsed_args = {}
-                        if name == "turn_on_developer_mode":
-                            habit_engine.record_habit_event("dev_mode", "developer_mode")
-                        elif name == "open_app":
-                            _app = str(_parsed_args.get("app_name") or "").strip()
-                            if _app:
-                                habit_engine.record_habit_event("app_launch", _app)
-                        elif name in ("toggle_soundscape", "play_focus_soundscape"):
-                            _kind = str(_parsed_args.get("kind") or "focus").strip()
-                            habit_engine.record_habit_event("music_mode", f"soundscape_{_kind}")
-                        elif name in ("get_morning_brief", "morning_brief"):
-                            habit_engine.record_habit_event("morning_brief", "morning_brief")
-                        elif name == "get_weather":
-                            habit_engine.record_habit_event("weather_brief", "weather")
-                        elif name == "search_products":
-                            habit_engine.record_habit_event("shopping_search", "shopping_search")
+                        human_core.on_tool_start(name, _parsed_args)
                     except Exception:
                         pass
                     print(
@@ -3409,7 +3394,7 @@ async def entrypoint(ctx: agents.JobContext):
                 app_notes_watchdog(session, notes_stop),
                 name="nova-app-notes",
             )
-            observer = ProactiveObserver(
+            human_core.on_session_start(
                 session=session,
                 loop=event_loop,
                 get_active_window_fn=lambda: str(
@@ -3433,8 +3418,6 @@ async def entrypoint(ctx: agents.JobContext):
                     )
                 ),
             )
-            set_active_observer(observer)
-            observer.start()
             try:
                 await _speak_instruction(session, build_session_instruction())
                 agent._presence.mark_greeted()
@@ -3463,8 +3446,7 @@ async def entrypoint(ctx: agents.JobContext):
                 waiter.cancel()
             await asyncio.gather(*waiters, return_exceptions=True)
 
-            observer.stop()
-            set_active_observer(None)
+            human_core.on_session_closing(list(session_turns))
             idle_stop.set()
             idle_task.cancel()
             notes_stop.set()

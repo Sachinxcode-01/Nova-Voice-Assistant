@@ -59,7 +59,12 @@ class TestProactiveObserver(unittest.TestCase):
     def test_startup_grace_and_dwell_trigger_cross_thread(self) -> None:
         clock = {"t": 1000.0}
         sess = _FakeSession()
-        state = {"title": "agent.py - Visual Studio Code", "night": False, "busy": False, "idle": 5.0}
+        state = {
+            "title": "agent.py - Visual Studio Code",
+            "night": False,
+            "busy": False,
+            "idle": 5.0,
+        }
         obs = ProactiveObserver(
             session=sess,
             loop=self._loop,
@@ -187,7 +192,9 @@ class TestEpisodicMemory(unittest.TestCase):
         self.assertEqual(id1, id2)
 
         # Secret rejected
-        self.assertEqual(mem.log_episode("API key", "My key is sk-abcdefghijklmnopqrst", now=now), 0)
+        self.assertEqual(
+            mem.log_episode("API key", "My key is sk-abcdefghijklmnopqrst", now=now), 0
+        )
 
         ctx = mem.get_recent_context(days=3, limit=5, now=now)
         self.assertIn("[RECENT EPISODIC MEMORY", ctx)
@@ -217,7 +224,10 @@ class TestEpisodicMemory(unittest.TestCase):
             )
 
         mem = EpisodicMemory(llm_fn=fake_llm)
-        short_turns = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hey"}]
+        short_turns = [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hey"},
+        ]
         self.assertIsNone(mem.summarize_and_save_session(short_turns))
         self.assertEqual(called["count"], 0)
 
@@ -235,7 +245,9 @@ class TestEpisodicMemory(unittest.TestCase):
         self.assertIn("Nova PyInstaller build", mem.get_recent_context(days=3))
 
     def test_voice_tools_and_wiring(self) -> None:
-        out_add = asyncio.run(remember_story_thread("RAG watcher", "Tuning LanceDB file watcher", "open"))
+        out_add = asyncio.run(
+            remember_story_thread("RAG watcher", "Tuning LanceDB file watcher", "open")
+        )
         self.assertIn("Saved story thread", out_add)
         out_res = asyncio.run(mark_story_resolved("RAG watcher"))
         self.assertIn("resolved", out_res.lower())
@@ -249,7 +261,7 @@ class TestEpisodicMemory(unittest.TestCase):
 
         agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
         for needle in (
-            "ProactiveObserver(",
+            "human_core.on_session_start(",
             "set_proactive_nudges",
             "proactive_nudge_status",
             "remember_story_thread",

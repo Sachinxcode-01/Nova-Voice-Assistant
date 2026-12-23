@@ -794,6 +794,17 @@ class EmotionEngine:
             snap = self._current
         return DYNAMIC_PACING_RULES.get(snap.mood, "")
 
+    def get_delivery_directive(self, is_night_mode: bool = False) -> str:
+        """Compact (~100 char) vocal delivery directive for HumanCore prompt budget."""
+        with self._lock:
+            snap = self._current
+        pacing = DYNAMIC_PACING_RULES.get(snap.mood, "natural relaxed pace")
+        if is_night_mode:
+            return f"[DELIVERY: night quiet, soft hushed voice, {pacing}.]"
+        if snap.mood == "neutral":
+            return f"[DELIVERY: warm natural tone, {pacing}.]"
+        return f"[DELIVERY: mood={snap.mood} ({snap.intensity}), {pacing}.]"
+
     def format_prompt_block(self) -> str:
         """Render a compact live steering block (kept short to avoid WS stalls)."""
         with self._lock:

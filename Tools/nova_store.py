@@ -144,7 +144,7 @@ def connect() -> sqlite3.Connection:
     """Open nova.db with WAL/busy_timeout and ensure core tables exist."""
     db_path = str(get_db_path())
     con = sqlite3.connect(db_path, timeout=10)
-    con.execute("PRAGMA busy_timeout=5000")
+    con.execute("PRAGMA busy_timeout=3000")
     if db_path not in _INITIALIZED_DBS or not os.path.exists(db_path):
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(

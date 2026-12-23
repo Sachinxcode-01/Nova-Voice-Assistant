@@ -117,7 +117,7 @@ class TestHabitEngine(unittest.TestCase):
         self.assertIsInstance(instr, str)
         agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
         for needle in (
-            "habit_engine.record_habit_event",
+            "human_core.on_tool_start(",
             "habit_engine.record_suggestion_dismissed()",
             "list_learned_habits",
             "forget_habit",

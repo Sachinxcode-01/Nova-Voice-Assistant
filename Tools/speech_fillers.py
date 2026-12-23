@@ -105,3 +105,57 @@ def stop_filler() -> None:
             winsound.PlaySound(None, winsound.SND_PURGE)
         except Exception:
             pass
+
+
+class ZeroLatencyFiller:
+    """Stateful wrapper providing cooldown-guarded async filler playback and interrupt."""
+
+    def __init__(self, *, cooldown_s: float = 2.0, base_dir: Optional[Path] = None) -> None:
+        self._cooldown_s = max(0.0, float(cooldown_s))
+        self._base_dir = base_dir
+        self._lock = threading.Lock()
+        self._last_at: float = -1e9
+        self._interrupted = False
+
+    def play_async(
+        self,
+        category: str = "general",
+        *,
+        now: Optional[float] = None,
+        player: Optional[Callable[[Path], None]] = None,
+    ) -> Optional[Path]:
+        if os.getenv("NOVA_SPEECH_FILLERS", "1").strip().lower() in ("0", "false", "no", "off"):
+            return None
+        ts = time.monotonic() if now is None else float(now)
+        with self._lock:
+            if self._cooldown_s > 0.0 and (ts - self._last_at) < self._cooldown_s:
+                return None
+            self._last_at = ts
+            self._interrupted = False
+
+        clip = pick_filler_clip(category, base_dir=self._base_dir)
+        if clip is None:
+            return None
+        if player is not None:
+            player(clip)
+            return clip
+        threading.Thread(
+            target=_play_wav_async,
+            args=(clip,),
+            name=f"nova-filler-{category}",
+            daemon=True,
+        ).start()
+        return clip
+
+    def interrupt(self) -> None:
+        with self._lock:
+            self._interrupted = True
+        stop_filler()
+
+    @property
+    def interrupted(self) -> bool:
+        with self._lock:
+            return self._interrupted
+
+
+zero_latency_filler = ZeroLatencyFiller()
