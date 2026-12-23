@@ -1,4 +1,6 @@
 import logging
+import re
+import time as _time
 from datetime import datetime
 from typing import Optional
 from livekit.agents import function_tool
@@ -29,17 +31,55 @@ except ImportError:
     logger.warning("pycaw not available. Install with: pip install pycaw")
 
 
+_LAST_USER_UTTERANCE: dict[str, object] = {"text": "", "at": 0.0}
+_TIME_ASK_RE = re.compile(
+    r"(?:\b(?:what(?:'s|\s+is)?\s+(?:the\s+)?time|current\s+time|tell\s+(?:me\s+)?(?:the\s+)?time|"
+    r"time\s+(?:now|please|kya|kitna|yeshtu|yestu|estu|check)|kitne\s+baje|kya\s+baj|baj\s+rahe|"
+    r"samay\s+kya|kya\s+samay|time\s+kya\s+hai|samaya\s+yeshtu|gante\s+yeshtu|yestu\s+gante|yeshtu\s+gante)\b|"
+    r"^\s*time\s*\??\s*$|"
+    r"(?:कितने\s*बजे|टाइम\s*क्या|क्या\s*बजे|समय\s*क्या|अभी\s*कितना\s*बजा)|"
+    r"(?:ಟೈಮ್\s*ಎಷ್ಟು|ಎಷ್ಟು\s*ಗಂಟೆ|ಸಮಯ\s*ಎಷ್ಟು|ಈಗ\s*ಟೈಮ್|ಗಂಟೆ\s*ಆಯ್ತು))",
+    re.IGNORECASE,
+)
+
+
+def record_user_utterance_for_time_guard(text: str) -> None:
+    clean = (text or "").strip()
+    if clean:
+        _LAST_USER_UTTERANCE["text"] = clean
+        _LAST_USER_UTTERANCE["at"] = _time.monotonic()
+
+
+def user_explicitly_asked_time(text: str) -> bool:
+    return bool(_TIME_ASK_RE.search((text or "").strip()))
+
+
 @function_tool()
 async def get_time_info(context: RunContext) -> str:
     """
-    Returns system current time in HH:MM AM/PM format.
+    Returns the PC's local current time and date.
+    ONLY call when the user explicitly asks for the current time (e.g. 'what time is it',
+    'time kya hai', 'ಟೈಮ್ ಎಷ್ಟು'). NEVER call on greetings, background noise, or unrelated chat.
     """
     from datetime import datetime
 
+    last_txt = str(_LAST_USER_UTTERANCE.get("text") or "")
+    last_at = float(_LAST_USER_UTTERANCE.get("at") or 0.0)
+    if (
+        last_txt
+        and (_time.monotonic() - last_at) <= 25.0
+        and not user_explicitly_asked_time(last_txt)
+    ):
+        return (
+            "Time was NOT requested by the user. Do NOT mention, guess, or repeat the time — "
+            "just respond naturally to what they actually said."
+        )
+
     try:
-        now = datetime.now()
-        current_time = now.strftime("%I:%M %p")
-        return f"⏰ Current Time: {current_time}"
+        now = datetime.now().astimezone()
+        current_time = now.strftime("%I:%M %p").lstrip("0")
+        tz_name = now.tzname() or "local"
+        return f"Current local time: {current_time} ({tz_name}), {now.strftime('%A, %d %B %Y')}"
 
     except Exception as e:
         return f"❌ Error: {e}"
@@ -433,7 +473,11 @@ async def get_system_info_deep() -> str:
 
         # External IP
         try:
-            external_ip = (await asyncio.to_thread(requests.get, "https://api.ipify.org", timeout=5)).text
+            external_ip = (
+                await asyncio.to_thread(
+                    requests.get, "https://api.ipify.org", timeout=5
+                )
+            ).text
         except Exception:
             external_ip = "N/A"
 

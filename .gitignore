@@ -24,6 +24,8 @@ all_students_progress.json
 device_id
 setup_complete
 voiceprint/
+friends_voices/
+ai_song_cache/
 logs/
 *.log
 

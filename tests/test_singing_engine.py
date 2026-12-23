@@ -40,6 +40,16 @@ class TestSingingEngineHelpers(unittest.TestCase):
             self.assertTrue(chunk.startswith("♪ "))
             self.assertTrue(chunk.endswith(" ♪"))
 
+    def test_find_cli_falls_back_to_venv_scripts_dir(self) -> None:
+        with mock.patch("shutil.which", return_value=None):
+            found = se._find_cli("spotdl")
+        if (Path(sys.executable).resolve().parent / "spotdl.exe").is_file():
+            self.assertIsNotNone(found)
+            assert found is not None
+            self.assertTrue(found.lower().endswith("spotdl.exe"))
+        else:
+            self.assertIsNone(found)
+
 
 class TestSingingEnginePipelines(unittest.TestCase):
     def setUp(self) -> None:

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from Tools import sing_song
+from Tools import audio_studio, sing_song
 from prompts import build_agent_instruction
 
 
@@ -69,14 +69,110 @@ class TestSingSongHelpers(unittest.TestCase):
         self.assertEqual(sing_song._detect_mood_bucket("Need gym motivation"), "motivated")
         self.assertEqual(sing_song._detect_mood_bucket("just chilling"), "calm")
 
+    def test_infer_vocal_profile_matches_song_style(self) -> None:
+        self.assertEqual(sing_song._infer_vocal_profile("Channa Mereya", "Arijit Singh")["bgm_mood"], "heartbreak_ballad")
+        self.assertEqual(sing_song._infer_vocal_profile("Kesariya", "Arijit Singh")["bgm_mood"], "romantic_soft")
+        self.assertEqual(sing_song._infer_vocal_profile("Kun Faya Kun", "A.R. Rahman")["bgm_mood"], "sufi_soulful")
+        self.assertEqual(sing_song._infer_vocal_profile("Badtameez Dil", "Benny Dayal")["bgm_mood"], "upbeat_party")
+        self.assertEqual(sing_song._infer_vocal_profile("Believer", "Imagine Dragons")["bgm_mood"], "anthem_energetic")
+        self.assertEqual(sing_song._infer_vocal_profile("Chanda Mama", "")["bgm_mood"], "lullaby_dreamy")
+        self.assertEqual(sing_song._infer_vocal_profile("Fix You", "Coldplay")["bgm_mood"], "sad_comfort")
+        self.assertEqual(sing_song._infer_vocal_profile("Random Chill Tune", "")["bgm_mood"], "groovy_acoustic")
+
+    def test_score_karaoke_entry_prefers_instrumental_over_full_vocal(self) -> None:
+        full_video = {
+            "title": "Kesariya Official Music Video Full Song | Arijit Singh",
+            "uploader": "Sony Music",
+            "duration": 268,
+        }
+        karaoke = {
+            "title": "Kesariya Karaoke Instrumental Without Vocals | Arijit Singh",
+            "uploader": "Karaoke Studio",
+            "duration": 260,
+        }
+        self.assertGreater(
+            audio_studio._score_karaoke_entry(karaoke, "Kesariya", "Arijit Singh"),
+            audio_studio._score_karaoke_entry(full_video, "Kesariya", "Arijit Singh"),
+        )
+
+
+class TestSongBgmEngine(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.prev_bgm = audio_studio._BGM_DIR
+        self.prev_cache = audio_studio._SONG_CACHE_DIR
+        audio_studio._SONG_CACHE_DIR = self.tmp
+        audio_studio._BGM_DIR = self.tmp / "bgm"
+
+    def tearDown(self) -> None:
+        audio_studio._player.stop_bgm()
+        audio_studio._BGM_DIR = self.prev_bgm
+        audio_studio._SONG_CACHE_DIR = self.prev_cache
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_generate_mood_bgm_wav_creates_valid_musical_loops(self) -> None:
+        import wave
+
+        for mood in ("heartbreak_ballad", "upbeat_party", "sufi_soulful", "lullaby_dreamy"):
+            wav_path = audio_studio._generate_mood_bgm_wav(mood, sample_rate=8000)
+            self.assertTrue(wav_path.is_file(), f"Missing WAV for {mood}")
+            with wave.open(str(wav_path), "rb") as wf:
+                self.assertEqual(wf.getnchannels(), 1)
+                self.assertEqual(wf.getframerate(), 8000)
+                self.assertGreater(wf.getnframes(), 8000 * 5)
+
+    def test_resolve_bgm_priority_cache_then_karaoke_then_mood(self) -> None:
+        fake_dl = self.tmp / "bgm" / "kesariya_dl.wav"
+        fake_dl.parent.mkdir(parents=True, exist_ok=True)
+        fake_dl.write_bytes(b"RIFF" + b"\x00" * 3000)
+
+        with mock.patch.object(audio_studio, "_find_cached_bgm_sync", return_value=None), mock.patch.object(
+            audio_studio, "_download_karaoke_bgm_sync", return_value=fake_dl
+        ):
+            r_karaoke = audio_studio.resolve_song_bgm_sync("Kesariya", "Arijit Singh", "romantic_soft")
+        self.assertEqual(r_karaoke["source"], "karaoke")
+        self.assertEqual(r_karaoke["path"], fake_dl)
+
+        with mock.patch.object(audio_studio, "_find_cached_bgm_sync", return_value=None), mock.patch.object(
+            audio_studio, "_download_karaoke_bgm_sync", return_value=None
+        ):
+            r_mood = audio_studio.resolve_song_bgm_sync("Unknown Song", "", "heartbreak_ballad")
+        self.assertEqual(r_mood["source"], "mood_bgm")
+        self.assertTrue(r_mood["path"].is_file())
+
+        with mock.patch.object(audio_studio, "_find_cached_bgm_sync", return_value=fake_dl), mock.patch.object(
+            audio_studio, "_download_karaoke_bgm_sync"
+        ) as m_dl:
+            r_cache = audio_studio.resolve_song_bgm_sync("Kesariya", "Arijit Singh", "romantic_soft")
+        self.assertEqual(r_cache["source"], "cache")
+        m_dl.assert_not_called()
+
+    def test_bgm_volume_and_control_actions(self) -> None:
+        with mock.patch.object(audio_studio, "_mci_send"):
+            audio_studio._player._bgm_current = {"path": "x.wav", "title": "x", "source": "mood_bgm"}
+            up = asyncio.run(audio_studio.control_song_playback("louder"))
+            self.assertIn("42%", up)
+            down = asyncio.run(audio_studio.control_song_playback("softer"))
+            self.assertIn("30%", down)
+            stopped = asyncio.run(audio_studio.control_song_playback("bgm_stop"))
+            self.assertIn("Stopped", stopped)
+            self.assertFalse(audio_studio._player.is_bgm_playing())
+
 
 class TestSingSongTools(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.mkdtemp()
         self.prev_db = os.environ.get("NOVA_DB_PATH")
         os.environ["NOVA_DB_PATH"] = os.path.join(self.tmp, "test_nova.db")
+        self._bgm_patcher = mock.patch.object(
+            sing_song,
+            "_maybe_start_song_bgm",
+            return_value="BGM NOW PLAYING: Real karaoke/instrumental track softly at 30% volume.",
+        )
+        self.m_bgm = self._bgm_patcher.start()
 
     def tearDown(self) -> None:
+        self._bgm_patcher.stop()
         if self.prev_db is None:
             os.environ.pop("NOVA_DB_PATH", None)
         else:
@@ -103,7 +199,10 @@ class TestSingSongTools(unittest.TestCase):
         m_lrc.assert_awaited_once_with("Stand by Me", "")
         self.assertIn("UNTRUSTED DATA", res)
         self.assertIn("Stand by Me", res)
+        self.assertIn("VOCAL DELIVERY PROFILE", res)
+        self.assertIn("BGM NOW PLAYING", res)
         self.assertIn("SINGING INSTRUCTIONS", res)
+        self.m_bgm.assert_called_once()
 
     def test_instrumental_track_offers_hum_or_play(self) -> None:
         fake = {
@@ -171,10 +270,15 @@ class TestSingSongTools(unittest.TestCase):
     def test_agent_and_prompt_wiring(self) -> None:
         agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
         self.assertIn("from Tools.sing_song import search_song_lyrics, suggest_song_for_mood", agent_src)
+        self.assertIn("play_song_bgm", agent_src)
+        self.assertIn("stop_song_bgm", agent_src)
+        self.assertIn("stop_all_audio", agent_src)
         self.assertIn("NOVA_MAX_OUTPUT_TOKENS", agent_src)
         instr = build_agent_instruction("")
         self.assertIn("search_song_lyrics", instr)
         self.assertIn("suggest_song_for_mood", instr)
+        self.assertIn("play_song_bgm", instr)
+        self.assertIn("VOCAL DELIVERY PROFILE", instr)
         self.assertIn("SINGING & MOOD SONGS", instr)
 
 

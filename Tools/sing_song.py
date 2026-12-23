@@ -14,6 +14,7 @@ instructions into the live voice session.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
@@ -322,6 +323,140 @@ def _detect_mood_bucket(situation: str) -> str:
     return "calm"
 
 
+_VOCAL_PROFILES: Dict[str, Dict[str, str]] = {
+    "heartbreak_ballad": {
+        "style": "Soulful Heartbreak Ballad",
+        "tempo_feel": "slow & aching (~68 BPM), unhurried pauses between phrases",
+        "vocal_tone": "intimate, warm, slightly breathy, emotionally tender",
+        "phrasing": "soft legato lines, gently stretch held vowel endings, subtle natural ache on emotional words",
+        "energy_arc": "whisper-soft verse -> fuller heartfelt swell on the chorus -> tender fade",
+        "bgm_mood": "heartbreak_ballad",
+    },
+    "romantic_soft": {
+        "style": "Warm Romantic Melody",
+        "tempo_feel": "gentle swaying (~80 BPM), flowing smoothly",
+        "vocal_tone": "silky, warm, affectionate, soft smiling warmth",
+        "phrasing": "connected dreamy phrasing, light airy tops, gentle rise-and-fall pitch contour",
+        "energy_arc": "soft intimate opening -> glowing warm chorus -> lingering sweet ending",
+        "bgm_mood": "romantic_soft",
+    },
+    "sufi_soulful": {
+        "style": "Soulful Sufi / Devotional",
+        "tempo_feel": "spacious & flowing (~72 BPM), deep calm breath pauses",
+        "vocal_tone": "deep, resonant, open-throated, reverent warmth",
+        "phrasing": "long sustained melodic notes, graceful rises, unhurried emotional weight",
+        "energy_arc": "grounded meditative start -> soaring soulful peak -> peaceful release",
+        "bgm_mood": "sufi_soulful",
+    },
+    "sad_comfort": {
+        "style": "Gentle Comforting Ballad",
+        "tempo_feel": "calm & steady (~70 BPM), comforting breathing space",
+        "vocal_tone": "hushed, soothing, reassuring, close and warm",
+        "phrasing": "soft rounded endings, steady calming cadence, gentle lift on hopeful lines",
+        "energy_arc": "quiet empathy -> gentle warm lift on chorus -> reassuring soft finish",
+        "bgm_mood": "sad_comfort",
+    },
+    "upbeat_party": {
+        "style": "Upbeat Pop / Dance Groove",
+        "tempo_feel": "bouncy & rhythmic (~112 BPM), crisp pocket",
+        "vocal_tone": "bright, smiling, energetic, playful sparkle",
+        "phrasing": "punchy rhythmic bounce on beat words, joyful upward inflections on hooks",
+        "energy_arc": "playful lively verse -> bright high-energy hook -> fun punchy finish",
+        "bgm_mood": "upbeat_party",
+    },
+    "anthem_energetic": {
+        "style": "Bold Anthem / Power Vocal",
+        "tempo_feel": "driving & steady (~108 BPM), strong pulse",
+        "vocal_tone": "bold, confident, resonant chest tone, clear projection",
+        "phrasing": "strong accented downbeats, crisp consonant attacks, proud sustained notes",
+        "energy_arc": "focused build -> powerful soaring chorus -> triumphant hold",
+        "bgm_mood": "anthem_energetic",
+    },
+    "lullaby_dreamy": {
+        "style": "Soft Dreamy Lullaby",
+        "tempo_feel": "very slow & rocking (~64 BPM), wide calm pauses",
+        "vocal_tone": "hushed, airy, velvet-soft, deeply peaceful",
+        "phrasing": "smooth rocking melody, whispered gentle endings, no sharp accents",
+        "energy_arc": "consistently soft and floating from first note to last",
+        "bgm_mood": "lullaby_dreamy",
+    },
+    "groovy_acoustic": {
+        "style": "Relaxed Acoustic / Indie Groove",
+        "tempo_feel": "easygoing mid-tempo (~90 BPM), warm natural sway",
+        "vocal_tone": "natural, warm, relaxed melodic voice",
+        "phrasing": "smooth conversational-melodic flow with gentle pitch glides and light rhythm",
+        "energy_arc": "laid-back verse -> warmly lifted chorus -> easy natural resolution",
+        "bgm_mood": "groovy_acoustic",
+    },
+}
+
+_VOCAL_PROFILE_RULES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("sufi_soulful", ("kun faya kun", "nadaan parinde", "bulleya", "allah ke bande", "a.r. rahman", "qawwali", "sufi", "bhajan", "chal chaiyya", "kailash kher")),
+    ("heartbreak_ballad", ("channa mereya", "tum hi ho", "agar tum saath ho", "someone like you", "let her go", "the scientist", "bekhayali", "kabira", "tujhe kitna", "alvida", "heartbreak", "dil toot", "judai", "tanha", "tears", "goodbye", "broken")),
+    ("upbeat_party", ("badtameez", "gallan goodiyaan", "kar gayi chull", "happy", "can't stop the feeling", "good as hell", "kala chashma", "london thumakda", "nachde", "party", "dance", "groove", "jhoom", "naach")),
+    ("anthem_energetic", ("zinda", "believer", "kar har maidaan", "unstoppable", "hall of fame", "lakshya", "chak de", "sultan", "eye of the tiger", "warrior", "fight", "rise up", "victory", "josh", "himmat")),
+    ("lullaby_dreamy", ("lullaby", "chanda mama", "fly me to the moon", "dream a little dream", "river flows", "sleep", "neend", "lori", "raabta")),
+    ("sad_comfort", ("fix you", "aashayein", "zindagi kuch toh bata", "iktara", "breathe me", "rainbow", "tera yaar hoon main", "yaaron", "jane nahin denge", "count on me", "lean on me", "hope", "hold on", "guide you home")),
+    ("romantic_soft", ("kesariya", "tum se hi", "perfect", "until i found you", "raataan lambiyan", "apna bana le", "pehla nasha", "tere bina", "ishq", "pyaar", "love", "darling", "jaan", "sanam", "dil")),
+)
+
+
+def _infer_vocal_profile(title: str, artist: str = "", lyrics: str = "") -> Dict[str, str]:
+    """Infer tailored singing tone, phrasing, tempo, and BGM mood for a specific song."""
+    meta_blob = f" {(title or '').lower()} {(artist or '').lower()} "
+    for key, keywords in _VOCAL_PROFILE_RULES:
+        if any(kw in meta_blob for kw in keywords):
+            return dict(_VOCAL_PROFILES[key])
+
+    lyric_blob = f" {(lyrics or '').lower()} "
+    best_key = "groovy_acoustic"
+    best_hits = 0
+    for key, keywords in _VOCAL_PROFILE_RULES:
+        hits = sum(1 for kw in keywords if kw in lyric_blob)
+        if hits > best_hits:
+            best_hits = hits
+            best_key = key
+    return dict(_VOCAL_PROFILES[best_key])
+
+
+def _format_vocal_profile(profile: Dict[str, str]) -> str:
+    return (
+        f"VOCAL DELIVERY PROFILE — {profile['style']}:\n"
+        f"- Tempo & Feel: {profile['tempo_feel']}\n"
+        f"- Vocal Tone: {profile['vocal_tone']}\n"
+        f"- Melody & Phrasing: {profile['phrasing']}\n"
+        f"- Dynamic Arc: {profile['energy_arc']}"
+    )
+
+
+def _maybe_start_song_bgm(title: str, artist: str = "", bgm_mood: str = "groovy_acoustic") -> str:
+    """Auto-start soft song BGM (cache -> YouTube karaoke -> mood chord loop) if enabled."""
+    if os.getenv("NOVA_AUTO_SING_BGM", "1").strip().lower() in ("0", "false", "no"):
+        return "BGM is disabled by NOVA_AUTO_SING_BGM=0."
+    try:
+        from Tools.audio_studio import start_song_bgm_sync
+
+        vol_raw = os.getenv("NOVA_SING_BGM_VOLUME", "0.30").strip() or "0.30"
+        try:
+            vol = max(0.05, min(0.85, float(vol_raw)))
+        except ValueError:
+            vol = 0.30
+        info = start_song_bgm_sync(
+            title,
+            artist,
+            bgm_mood=bgm_mood,
+            volume=vol,
+            allow_download=True,
+        )
+        src = info.get("source", "bgm")
+        label = info.get("label", "backing music")
+        if src in ("cache", "karaoke"):
+            return f"BGM NOW PLAYING: Real {label} softly at {int(round(vol * 100))}% volume."
+        return f"BGM NOW PLAYING: Soft {label} at {int(round(vol * 100))}% volume (no karaoke track found online)."
+    except Exception as exc:
+        return f"BGM unavailable right now ({exc})."
+
+
 def _format_duration(seconds: Any) -> str:
     try:
         sec = int(round(float(seconds)))
@@ -333,8 +468,8 @@ def _format_duration(seconds: Any) -> str:
 
 
 @function_tool()
-async def search_song_lyrics(song_name: str, artist: str = "") -> str:
-    """Search lyrics for ANY song before singing it (LRCLIB -> lyrics.ovh -> web fallback)."""
+async def search_song_lyrics(song_name: str, artist: str = "", play_bgm: bool = True) -> str:
+    """Search lyrics, vocal tone profile, and start soft song BGM/karaoke before Nova sings."""
     raw_song = " ".join((song_name or "").split()).strip()
     raw_artist = " ".join((artist or "").split()).strip()
     if not raw_song:
@@ -363,16 +498,28 @@ async def search_song_lyrics(song_name: str, artist: str = "") -> str:
         song_artist = record["artist"]
         dur = _format_duration(record.get("duration"))
         dur_tag = f" ({dur})" if dur else ""
+        profile = _infer_vocal_profile(song_title, song_artist, record.get("lyrics", ""))
 
         if record.get("instrumental") and not record.get("lyrics"):
+            bgm_note = (
+                await asyncio.to_thread(_maybe_start_song_bgm, song_title, song_artist, profile["bgm_mood"])
+                if play_bgm
+                else ""
+            )
             log_action("voice", "search_song_lyrics", {"song": raw_song, "artist": raw_artist}, f"instrumental:{record['source']}")
             return (
                 f"'{song_title}' by {song_artist}{dur_tag} is an instrumental track with no lyrics ({record['source']}). "
-                "Tell the user warmly, hum a gentle melody or offer to play it using bytune_play_song, spotify_play_song, or play_media."
+                f"{bgm_note}\n"
+                "Tell the user warmly, hum a gentle melody along with the music, or offer to play it using bytune_play_song, spotify_play_song, or play_media."
             )
 
         excerpt, total_lines, truncated = _trim_lyrics(record.get("lyrics", ""))
         if excerpt:
+            bgm_note = (
+                await asyncio.to_thread(_maybe_start_song_bgm, song_title, song_artist, profile["bgm_mood"])
+                if play_bgm
+                else "BGM skipped (play_bgm=False)."
+            )
             log_action(
                 "voice",
                 "search_song_lyrics",
@@ -390,10 +537,13 @@ async def search_song_lyrics(song_name: str, artist: str = "") -> str:
             }
             return (
                 f"{wrap_untrusted(record['source'] + ' lyrics', payload)}\n\n"
+                f"{_format_vocal_profile(profile)}\n"
+                f"{bgm_note}\n\n"
                 "SINGING INSTRUCTIONS:\n"
-                f"- Briefly tell the user you found '{song_title}' by {song_artist} and are about to sing it.\n"
-                "- Sing warmly, rhythmically, and melodically without any stage directions or meta-labels.\n"
-                "- If copyright restrictions stop you from singing verbatim lines of this song, smoothly sing a short original verse matching its mood/theme and offer to play the real track with bytune_play_song, spotify_play_song, or play_media."
+                f"- Briefly tell the user you're about to sing '{song_title}' by {song_artist}.\n"
+                "- Actually SING with real musical pitch contour, elongated vowels, soft breath pauses, and rhythmic cadence matching the vocal profile above — do NOT read or recite it flatly like normal speech.\n"
+                "- Let your voice sit warmly with the BGM, building gently into the chorus, without speaking any stage directions or meta-labels aloud.\n"
+                "- If copyright restrictions stop you from singing verbatim lines of this song, smoothly sing a short original melodic verse matching its exact mood/style alongside the BGM, and offer to play the full track with play_generated_song(karaoke=True), bytune_play_song, spotify_play_song, or play_media."
             )
 
     # Final online fallback: Tavily / DuckDuckGo web search snippets.
@@ -402,21 +552,29 @@ async def search_song_lyrics(song_name: str, artist: str = "") -> str:
     except Exception:
         hits = []
 
+    fallback_profile = _infer_vocal_profile(lrclib_title, raw_artist)
     if hits:
+        bgm_note = (
+            await asyncio.to_thread(_maybe_start_song_bgm, lrclib_title, raw_artist, fallback_profile["bgm_mood"])
+            if play_bgm
+            else ""
+        )
         log_action("voice", "search_song_lyrics", {"song": raw_song, "artist": raw_artist}, f"web_fallback:{len(hits)}")
         return (
             f"{wrap_untrusted('web lyrics search', hits)}\n\n"
+            f"{_format_vocal_profile(fallback_profile)}\n"
+            f"{bgm_note}\n\n"
             "Full lyrics text was unavailable from the lyrics APIs, so only web metadata/snippets were returned. "
             f"Tell the user you looked up '{raw_song}'"
-            f"{f' by {raw_artist}' if raw_artist else ''}, sing a short warm original verse matching its vibe/mood "
-            "(or a few brief safe lines from the snippets), and offer to play the full track using bytune_play_song, spotify_play_song, or play_media."
+            f"{f' by {raw_artist}' if raw_artist else ''}, sing a short warm melodic original verse matching its vibe/vocal profile alongside the BGM "
+            "(or a few brief safe lines from the snippets), and offer to play the full track using play_generated_song(karaoke=True), bytune_play_song, spotify_play_song, or play_media."
         )
 
     log_action("voice", "search_song_lyrics", {"song": raw_song, "artist": raw_artist}, "not_found")
     return (
         f"Could not fetch lyrics for '{raw_song}'"
         f"{f' by {raw_artist}' if raw_artist else ''} right now (offline or not found). "
-        "Be honest with the user in one gentle sentence, offer to sing a short original song matching the same vibe/mood, "
+        "Be honest with the user in one gentle sentence, offer to sing a short original melodic song with soft mood BGM matching the same vibe, "
         "or offer to play the track via bytune_play_song, spotify_play_song, or play_media."
     )
 

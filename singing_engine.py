@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -227,8 +228,21 @@ def _cleanup_gpu_memory() -> None:
         pass
 
 
+def _find_cli(name: str) -> Optional[str]:
+    """Find a CLI on PATH or next to the active Python executable (e.g. .venv/Scripts)."""
+    found = shutil.which(name)
+    if found:
+        return found
+    scripts_dir = Path(sys.executable).resolve().parent
+    for suffix in (".exe", ".cmd", ".bat", ""):
+        cand = scripts_dir / f"{name}{suffix}"
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
 def _find_ffmpeg() -> Optional[str]:
-    return shutil.which("ffmpeg")
+    return _find_cli("ffmpeg")
 
 
 def _run_subprocess(
@@ -543,7 +557,7 @@ class SingingEngine:
         url = spotify_url.strip()
         if not _is_spotify_url(url):
             raise ValueError(f"Unsupported Spotify URL: {url}")
-        spotdl_bin = shutil.which("spotdl")
+        spotdl_bin = _find_cli("spotdl")
         if not spotdl_bin:
             raise RuntimeError("spotDL is not installed. Run: pip install spotdl")
         if not _find_ffmpeg():
@@ -927,7 +941,7 @@ class SingingEngine:
             errors.append(f"rvc-python API: {exc}")
 
         # Attempt 3: `urvc` CLI fallback
-        urvc_bin = shutil.which("urvc")
+        urvc_bin = _find_cli("urvc")
         if urvc_bin:
             cmd = [
                 urvc_bin,

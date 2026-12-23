@@ -210,6 +210,16 @@ from Tools.time_volume_bright import (
     get_time_info,
     get_weather,
     get_system_info_deep,
+    record_user_utterance_for_time_guard,
+)
+from Tools.group_speaker import (
+    change_boss_name,
+    get_friends_voices_dir,
+    get_recent_mic_audio,
+    identify_group_speaker,
+    manage_friend_voice,
+    push_live_mic_pcm,
+    update_active_speaker,
 )
 from Tools.multi_task import execute_multi_task
 from Tools.generate_ai_image import generate_ai_image
@@ -568,8 +578,11 @@ from Tools.audio_studio import (
     control_song_playback,
     narrate_story_or_pdf,
     play_generated_song,
+    play_song_bgm,
     queue_song,
     sing_custom_song,
+    stop_all_audio,
+    stop_song_bgm,
     summarize_meeting,
     toggle_soundscape,
     translate_text_or_audio,
@@ -826,6 +839,8 @@ class UltimateAdvancedNova(Agent):
             search_song_lyrics,
             suggest_song_for_mood,
             play_generated_song,
+            play_song_bgm,
+            stop_song_bgm,
             sing_custom_song,
             queue_song,
             control_song_playback,
@@ -1069,6 +1084,9 @@ class UltimateAdvancedNova(Agent):
             nova_browser_type,
             voice_id_status,
             forget_my_voice,
+            identify_group_speaker,
+            manage_friend_voice,
+            change_boss_name,
             # E-Commerce Shopping Co-Pilot (Flipkart, Amazon.in, AJIO)
             search_products,
             add_to_cart,
@@ -1107,12 +1125,12 @@ class UltimateAdvancedNova(Agent):
         self._model_name = model_name
 
         try:
-            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "300").strip() or "300")
+            pause_ms = int(os.getenv("NOVA_PAUSE_MS", "600").strip() or "600")
         except ValueError:
-            pause_ms = 300
-        # Balance snappy turn-taking against background noise false triggers.
+            pause_ms = 600
+        # Leave natural breathing room so speakers are not cut off mid-sentence.
         silence_ms = max(
-            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 300)
+            150, min(1500, pause_ms if os.getenv("NOVA_PAUSE_MS") else 600)
         )
         self._silence_ms = silence_ms
         # Disabled by default: affective dialog on Gemini Live preview models leaks
@@ -1164,8 +1182,8 @@ class UltimateAdvancedNova(Agent):
                 automatic_activity_detection=genai_types.AutomaticActivityDetection(
                     disabled=False,
                     start_of_speech_sensitivity=genai_types.StartSensitivity.START_SENSITIVITY_LOW,
-                    end_of_speech_sensitivity=genai_types.EndSensitivity.END_SENSITIVITY_HIGH,
-                    prefix_padding_ms=120,
+                    end_of_speech_sensitivity=genai_types.EndSensitivity.END_SENSITIVITY_LOW,
+                    prefix_padding_ms=160,
                     silence_duration_ms=silence_ms,
                 )
             ),
@@ -1691,6 +1709,10 @@ async def entrypoint(ctx: agents.JobContext):
     # Global safety gate: double-Esc abort, drive-mode takeover, mode state.
     safety_gate.start_listener()
     start_app_tracker()
+    try:
+        get_friends_voices_dir()
+    except Exception:
+        pass
     if os.getenv("NOVA_CLIPBOARD_HISTORY", "1").strip().lower() not in (
         "0",
         "false",
@@ -1714,6 +1736,7 @@ async def entrypoint(ctx: agents.JobContext):
     current_session: Dict[str, Any] = {"session": None}
 
     async def _stop_playback() -> None:
+        stop_all_audio()
         s = current_session.get("session")
         if s is None:
             return
@@ -2655,6 +2678,7 @@ async def entrypoint(ctx: agents.JobContext):
                     _INSTANT_STOP_RE.match(txt.lower())
                 )
                 if is_stop_cmd:
+                    stop_all_audio()
                     state = str(getattr(session, "agent_state", "") or "").lower()
                     if state in ("thinking", "speaking"):
                         print(
@@ -2703,6 +2727,18 @@ async def entrypoint(ctx: agents.JobContext):
                     who = "user" if role == "user" else "ultron"
                     ts_lbl = datetime.now().strftime("%H:%M:%S")
                     if role == "user":
+                        record_user_utterance_for_time_guard(clean_text)
+                        try:
+                            _spk = update_active_speaker(
+                                text=clean_text, audio=get_recent_mic_audio()
+                            )
+                            if _spk.get("source") in ("voice", "intro"):
+                                print(
+                                    f"🗣️ [SPEAKER] {_spk['name']} ({'Boss' if _spk.get('is_boss') else 'friend'}, via {_spk['source']})",
+                                    flush=True,
+                                )
+                        except Exception:
+                            pass
                         _mark_user_activity(clean_text, remember=True)
                         chat_summary["last_user"] = clean_text
                         if clean_text != chat_summary["last_logged_user"]:
@@ -2843,6 +2879,15 @@ async def entrypoint(ctx: agents.JobContext):
                     def _metered_push(frame, _orig=orig_push, _session=session):
                         try:
                             _track_mic_voice(frame, _session)
+                        except Exception:
+                            pass
+                        try:
+                            import numpy as _np
+
+                            _pcm = _np.frombuffer(
+                                frame.data.tobytes(), dtype=_np.int16
+                            ).astype(_np.float32) / 32768.0
+                            push_live_mic_pcm(_pcm, int(getattr(frame, "sample_rate", 16000) or 16000))
                         except Exception:
                             pass
                         try:

@@ -1,4 +1,5 @@
 import asyncio
+import time
 import unicodedata
 import pyautogui
 import logging
@@ -410,8 +411,14 @@ def _walk_uia(
     max_depth: int,
     out: list,
     max_elements: int,
+    deadline: Optional[float] = None,
 ) -> None:
-    if wrapper is None or depth > max_depth or len(out) >= max_elements:
+    if (
+        wrapper is None
+        or depth > max_depth
+        or len(out) >= max_elements
+        or (deadline is not None and time.monotonic() >= deadline)
+    ):
         return
     try:
         if _uia_is_password(wrapper):
@@ -443,13 +450,17 @@ def _walk_uia(
                         "password": False,
                     }
                 )
+        if deadline is not None and time.monotonic() >= deadline:
+            return
         children = wrapper.children()
     except Exception:
         children = []
     for child in children:
-        if len(out) >= max_elements:
+        if len(out) >= max_elements or (
+            deadline is not None and time.monotonic() >= deadline
+        ):
             break
-        _walk_uia(child, depth + 1, max_depth, out, max_elements)
+        _walk_uia(child, depth + 1, max_depth, out, max_elements, deadline=deadline)
 
 
 def _get_foreground_uia_window() -> Optional[Any]:
@@ -497,7 +508,14 @@ def scan_active_window_elements(
             return {}, ""
         _last_uia_title = _uia_name(win)
         found: list = []
-        _walk_uia(win, 0, max_depth, found, max_elements)
+        _walk_uia(
+            win,
+            0,
+            max_depth,
+            found,
+            max_elements,
+            deadline=time.monotonic() + 3.0,
+        )
         rows = []
         for idx, item in enumerate(found[:max_elements], start=1):
             elements[idx] = item
@@ -930,7 +948,13 @@ async def inspect_active_window(max_elements: int = MAX_UIA_ELEMENTS) -> str:
     (#1, #2, ...) with roles, labels, values, enabled state, and @x,y centers.
     Password fields are always skipped.
     """
-    _, text = await asyncio.to_thread(scan_active_window_elements, MAX_UIA_DEPTH, max_elements)
+    try:
+        _, text = await asyncio.wait_for(
+            asyncio.to_thread(scan_active_window_elements, MAX_UIA_DEPTH, max_elements),
+            timeout=4.0,
+        )
+    except asyncio.TimeoutError:
+        return "Window inspection timed out (UI tree unresponsive, e.g. fullscreen video). Use press_key or analyze_screen instead."
     return text or "No accessible elements found in the active window."
 
 

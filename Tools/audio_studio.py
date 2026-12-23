@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import hashlib
+import json
 import logging
 import math
 import os
@@ -34,9 +35,14 @@ from Tools.nova_store import kv_get, kv_set, log_action, wrap_untrusted
 logger = logging.getLogger("nova.audio_studio")
 
 _NO_WINDOW_FLAG = 0x08000000 if os.name == "nt" else 0
-_STORY_CACHE_DIR = Path(os.getenv("NOVA_SONG_CACHE_DIR", "./ai_song_cache")) / "stories"
-_SOUNDSCAPE_DIR = Path(os.getenv("NOVA_SONG_CACHE_DIR", "./ai_song_cache")) / "soundscapes"
+_SONG_CACHE_DIR = Path(os.getenv("NOVA_SONG_CACHE_DIR", "./ai_song_cache"))
+_STORY_CACHE_DIR = _SONG_CACHE_DIR / "stories"
+_SOUNDSCAPE_DIR = _SONG_CACHE_DIR / "soundscapes"
+_BGM_DIR = _SONG_CACHE_DIR / "bgm"
 _MCI_ALIAS = "nova_studio_player"
+_BGM_ALIAS = "nova_bgm_player"
+_BGM_DEFAULT_VOLUME = 0.30
+_SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 _overlay_getter: Optional[Callable[[], Any]] = None
 
@@ -85,6 +91,9 @@ class _StudioPlayer:
         self._queue: deque[Dict[str, Any]] = deque()
         self._current: Optional[Dict[str, Any]] = None
         self._paused = False
+        self._bgm_current: Optional[Dict[str, Any]] = None
+        self._bgm_volume: float = _BGM_DEFAULT_VOLUME
+        self._bgm_paused = False
         self._ducked_prev_vol: Optional[float] = None
         self._karaoke_stop = threading.Event()
         self._karaoke_thread: Optional[threading.Thread] = None
@@ -158,12 +167,21 @@ class _StudioPlayer:
 
     def pause_toggle(self) -> str:
         with self._lock:
-            if not self._current:
+            has_song = self._current is not None
+            has_bgm = self._bgm_current is not None
+            if not has_song and not has_bgm:
                 return "No song is currently playing."
-            self._paused = not self._paused
-            paused = self._paused
+            if has_song:
+                self._paused = not self._paused
+                paused = self._paused
+            else:
+                self._bgm_paused = not self._bgm_paused
+                paused = self._bgm_paused
         if os.name == "nt":
-            _mci_send(f"{'pause' if paused else 'resume'} {_MCI_ALIAS}")
+            if has_song:
+                _mci_send(f"{'pause' if paused else 'resume'} {_MCI_ALIAS}")
+            if has_bgm:
+                _mci_send(f"{'pause' if paused else 'resume'} {_BGM_ALIAS}")
         return "Paused song playback." if paused else "Resumed song playback."
 
     def stop(self) -> None:
@@ -181,6 +199,83 @@ class _StudioPlayer:
         with self._lock:
             self._current = None
             self._paused = False
+        self.stop_bgm()
+
+    def _apply_bgm_volume_unlocked(self, vol: float) -> None:
+        clamped = max(0.05, min(1.0, float(vol)))
+        self._bgm_volume = clamped
+        if os.name == "nt":
+            _mci_send(f"setaudio {_BGM_ALIAS} volume to {int(round(clamped * 1000))}")
+
+    def play_bgm(
+        self,
+        audio_path: Path,
+        *,
+        title: str = "",
+        source: str = "bgm",
+        volume: Optional[float] = None,
+        loop: bool = True,
+    ) -> None:
+        """Play soft backing music / karaoke instrumental on a dedicated MCI channel."""
+        path = Path(audio_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"BGM file not found: {path}")
+        self.stop_bgm()
+        target_vol = _BGM_DEFAULT_VOLUME if volume is None else float(volume)
+        with self._lock:
+            self._bgm_current = {
+                "path": str(path),
+                "title": title or path.stem,
+                "source": source,
+                "started_at": time.monotonic(),
+            }
+            self._bgm_paused = False
+            self._bgm_volume = max(0.05, min(1.0, target_vol))
+            mci_vol = int(round(self._bgm_volume * 1000))
+        if os.name == "nt":
+            safe = str(path.resolve()).replace('"', "")
+            _mci_send(f"close {_BGM_ALIAS}")
+            _mci_send(f'open "{safe}" type mpegvideo alias {_BGM_ALIAS}')
+            _mci_send(f"setaudio {_BGM_ALIAS} volume to {mci_vol}")
+            _mci_send(f"play {_BGM_ALIAS}{' repeat' if loop else ''}")
+
+    def set_bgm_volume(self, volume: float) -> float:
+        with self._lock:
+            self._apply_bgm_volume_unlocked(volume)
+            return self._bgm_volume
+
+    def adjust_bgm_volume(self, delta: float) -> float:
+        with self._lock:
+            self._apply_bgm_volume_unlocked(self._bgm_volume + delta)
+            return self._bgm_volume
+
+    def pause_bgm_toggle(self) -> Optional[bool]:
+        with self._lock:
+            if not self._bgm_current:
+                return None
+            self._bgm_paused = not self._bgm_paused
+            paused = self._bgm_paused
+        if os.name == "nt":
+            _mci_send(f"{'pause' if paused else 'resume'} {_BGM_ALIAS}")
+        return paused
+
+    def stop_bgm(self) -> bool:
+        if os.name == "nt":
+            _mci_send(f"stop {_BGM_ALIAS}")
+            _mci_send(f"close {_BGM_ALIAS}")
+        with self._lock:
+            had = self._bgm_current is not None
+            self._bgm_current = None
+            self._bgm_paused = False
+        return had
+
+    def is_bgm_playing(self) -> bool:
+        with self._lock:
+            return self._bgm_current is not None and not self._bgm_paused
+
+    def get_bgm_info(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            return dict(self._bgm_current) if self._bgm_current else None
 
     def enqueue(self, item: Dict[str, Any]) -> int:
         with self._lock:
@@ -207,6 +302,356 @@ class _StudioPlayer:
 _player = _StudioPlayer()
 
 
+def stop_all_audio() -> None:
+    """Stop active singing, BGM, karaoke overlay, and ambient soundscapes immediately."""
+    try:
+        _player.stop()
+    except Exception:
+        pass
+    if os.name == "nt":
+        try:
+            import winsound
+
+            winsound.PlaySound(None, winsound.SND_PURGE)
+        except Exception:
+            pass
+
+
+# =============================================================================
+# REAL SONG BGM / KARAOKE INSTRUMENTAL ENGINE (NO GPU DEPS REQUIRED)
+# =============================================================================
+
+_BGM_MOOD_PRESETS: Dict[str, Dict[str, Any]] = {
+    "heartbreak_ballad": {
+        "bpm": 68,
+        "chords": [(220.0, 261.63, 329.63), (174.61, 220.0, 261.63), (130.81, 196.0, 261.63), (196.0, 246.94, 293.66)],
+        "style": "piano_pad",
+    },
+    "romantic_soft": {
+        "bpm": 80,
+        "chords": [(261.63, 329.63, 392.0, 493.88), (220.0, 261.63, 329.63, 392.0), (174.61, 220.0, 261.63, 329.63), (196.0, 246.94, 293.66, 392.0)],
+        "style": "warm_keys",
+    },
+    "sufi_soulful": {
+        "bpm": 72,
+        "chords": [(146.83, 220.0, 293.66), (146.83, 220.0, 329.63), (130.81, 196.0, 261.63), (146.83, 220.0, 293.66)],
+        "style": "drone_pad",
+    },
+    "sad_comfort": {
+        "bpm": 70,
+        "chords": [(164.81, 196.0, 246.94), (130.81, 196.0, 261.63), (196.0, 246.94, 293.66), (146.83, 220.0, 293.66)],
+        "style": "piano_pad",
+    },
+    "upbeat_party": {
+        "bpm": 112,
+        "chords": [(196.0, 246.94, 293.66), (146.83, 220.0, 293.66), (164.81, 196.0, 246.94), (130.81, 196.0, 261.63)],
+        "style": "pop_pulse",
+    },
+    "anthem_energetic": {
+        "bpm": 108,
+        "chords": [(220.0, 261.63, 329.63), (196.0, 246.94, 293.66), (174.61, 220.0, 261.63), (164.81, 207.65, 246.94)],
+        "style": "driving_pulse",
+    },
+    "lullaby_dreamy": {
+        "bpm": 64,
+        "chords": [(174.61, 220.0, 261.63), (146.83, 174.61, 220.0), (233.08, 293.66, 349.23), (130.81, 196.0, 261.63)],
+        "style": "music_box",
+    },
+    "groovy_acoustic": {
+        "bpm": 90,
+        "chords": [(146.83, 220.0, 293.66), (220.0, 277.18, 329.63), (246.94, 293.66, 369.99), (196.0, 246.94, 293.66)],
+        "style": "warm_keys",
+    },
+}
+
+
+def _bgm_slug(text: str, max_len: int = 40) -> str:
+    slug = _SAFE_SLUG_RE.sub("_", (text or "song").strip()).strip("_.-")
+    return (slug or "song")[:max_len]
+
+
+def _bgm_cache_key(title: str, artist: str = "") -> str:
+    blob = f"{(title or '').strip().lower()}|{(artist or '').strip().lower()}"
+    return hashlib.sha256(blob.encode("utf-8", errors="ignore")).hexdigest()[:14]
+
+
+def _score_karaoke_entry(entry: Dict[str, Any], title: str, artist: str = "") -> int:
+    """Rank YouTube results to pick genuine karaoke/instrumental BGM over full vocals."""
+    cand_title = str(entry.get("title") or "").lower()
+    channel = str(entry.get("uploader") or entry.get("channel") or "").lower()
+    dur = entry.get("duration")
+    score = 0
+
+    strong_pos = ("karaoke", "instrumental", "no vocal", "without vocal", "minus one", "backing track", "off vocal")
+    soft_pos = ("bgm", "background music", "acoustic karaoke", "piano cover", "guitar karaoke", "unplugged instrumental")
+    has_inst = any(tok in cand_title for tok in strong_pos)
+    if has_inst:
+        score += 6
+    if any(tok in cand_title for tok in soft_pos):
+        score += 3
+    if not has_inst and any(tok in cand_title for tok in ("official video", "official music video", "full song", "jukebox", "audio song")):
+        score -= 6
+    if not has_inst and "lyrical" in cand_title:
+        score -= 4
+
+    title_words = [w for w in re.split(r"\W+", (title or "").lower()) if len(w) >= 2]
+    if title_words:
+        matches = sum(1 for w in title_words if w in cand_title)
+        score += min(5, matches * 2)
+    artist_words = [w for w in re.split(r"\W+", (artist or "").lower()) if len(w) >= 3]
+    if artist_words and any(w in cand_title or w in channel for w in artist_words):
+        score += 2
+
+    if isinstance(dur, (int, float)):
+        if 45 <= dur <= 600:
+            score += 2
+        elif dur < 30 or dur > 900:
+            score -= 5
+    return score
+
+
+def _find_cached_bgm_sync(title: str, artist: str = "") -> Optional[Path]:
+    """Check cached karaoke BGM files and SingingEngine separated instrumental stems."""
+    key = _bgm_cache_key(title, artist)
+    slug = _bgm_slug(title).lower()
+    if _BGM_DIR.is_dir():
+        for ext in (".wav", ".m4a", ".mp3"):
+            for p in sorted(_BGM_DIR.glob(f"*_{key}{ext}")):
+                if p.is_file() and p.stat().st_size > 2000:
+                    return p
+
+    # Reuse high-quality separated instrumental stem from SingingEngine cache if present.
+    index_path = _SONG_CACHE_DIR / "index.json"
+    if index_path.is_file():
+        try:
+            idx = json.loads(index_path.read_text(encoding="utf-8"))
+            if isinstance(idx, dict):
+                for cache_key, meta in idx.items():
+                    if not isinstance(meta, dict):
+                        continue
+                    m_title = str(meta.get("title") or "").lower()
+                    if slug and slug.replace("_", " ") in m_title:
+                        inst = _SONG_CACHE_DIR / "stems" / str(cache_key) / "instrumental.wav"
+                        if inst.is_file() and inst.stat().st_size > 2000:
+                            return inst
+        except Exception:
+            pass
+    return None
+
+
+def _download_karaoke_bgm_sync(title: str, artist: str = "") -> Optional[Path]:
+    """Fetch a real karaoke/instrumental BGM track via yt-dlp + FFmpeg (no GPU needed)."""
+    try:
+        import yt_dlp  # type: ignore[import-not-found]
+    except Exception:
+        return None
+    import shutil
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+
+    _BGM_DIR.mkdir(parents=True, exist_ok=True)
+    key = _bgm_cache_key(title, artist)
+    out_base = _BGM_DIR / f"{_bgm_slug(title)}_{key}"
+    out_wav = out_base.with_suffix(".wav")
+    if out_wav.is_file() and out_wav.stat().st_size > 2000:
+        return out_wav
+
+    search_q = f"ytsearch5:{title} {artist} karaoke instrumental".strip()
+    try:
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}) as ydl:
+            info = ydl.extract_info(search_q, download=False)
+        entries = [e for e in ((info or {}).get("entries") or []) if isinstance(e, dict) and e.get("url") or e.get("id")]
+        if not entries:
+            return None
+        best = max(entries, key=lambda e: _score_karaoke_entry(e, title, artist))
+        best_score = _score_karaoke_entry(best, title, artist)
+        if best_score < 4:
+            logger.info("No confident karaoke match for '%s' (best score=%d)", title, best_score)
+            return None
+        url = best.get("url") or f"https://www.youtube.com/watch?v={best['id']}"
+        if not str(url).startswith("http"):
+            url = f"https://www.youtube.com/watch?v={url}"
+
+        ydl_opts: Dict[str, Any] = {
+            "format": "bestaudio/best",
+            "outtmpl": str(out_base) + ".%(ext)s",
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "socket_timeout": 12,
+            "postprocessors": [
+                {"key": "FFmpegExtractAudio", "preferredcodec": "wav", "preferredquality": "0"}
+            ],
+            "postprocessor_args": ["-ar", "44100", "-ac", "2", "-t", "300"],
+        }
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+        if out_wav.is_file() and out_wav.stat().st_size > 2000:
+            return out_wav
+        matches = sorted(_BGM_DIR.glob(f"{_bgm_slug(title)}_{key}.*"))
+        return matches[0] if matches else None
+    except Exception as exc:
+        logger.debug("Karaoke BGM download skipped for '%s': %s", title, exc)
+        return None
+
+
+def _generate_mood_bgm_wav(bgm_mood: str = "groovy_acoustic", sample_rate: int = 22050) -> Path:
+    """Synthesize a warm, seamless musical chord progression loop matching the song's mood/tempo."""
+    import numpy as np
+
+    preset = _BGM_MOOD_PRESETS.get(bgm_mood, _BGM_MOOD_PRESETS["groovy_acoustic"])
+    _BGM_DIR.mkdir(parents=True, exist_ok=True)
+    wav_path = _BGM_DIR / f"mood_{bgm_mood if bgm_mood in _BGM_MOOD_PRESETS else 'groovy_acoustic'}.wav"
+    if wav_path.is_file() and wav_path.stat().st_size > 2000:
+        return wav_path
+
+    bpm = float(preset["bpm"])
+    chords = preset["chords"]
+    style = preset["style"]
+    bar_s = (60.0 / bpm) * 4.0  # 1 bar = 4 beats
+    total_s = bar_s * len(chords)
+    n_total = int(round(total_s * sample_rate))
+    mix = np.zeros(n_total, dtype=np.float32)
+
+    for idx, freqs in enumerate(chords):
+        start = int(round(idx * bar_s * sample_rate))
+        end = n_total if idx == len(chords) - 1 else int(round((idx + 1) * bar_s * sample_rate))
+        n = max(1, end - start)
+        t = np.arange(n, dtype=np.float32) / float(sample_rate)
+
+        # Warm harmonic pad / Rhodes-like voicing
+        if style == "drone_pad":
+            attack = np.minimum(1.0, t / 0.35)
+            release = np.minimum(1.0, (t[-1] - t) / 0.45) if n > 1 else 1.0
+            env = attack * release
+            sway = 0.80 + 0.20 * np.sin(2.0 * np.pi * 0.4 * t)
+            chord_sig = sum(
+                (0.32 if i == 0 else 0.16) * (np.sin(2 * np.pi * f * t) + 0.22 * np.sin(4 * np.pi * f * t))
+                for i, f in enumerate(freqs)
+            ) * env * sway
+        elif style == "music_box":
+            chord_sig = np.zeros(n, dtype=np.float32)
+            step = max(1, n // 4)
+            for j, f in enumerate(freqs):
+                s0 = j * step
+                sub_t = np.arange(n - s0, dtype=np.float32) / float(sample_rate)
+                bell = np.exp(-2.2 * sub_t) * (np.sin(2 * np.pi * f * 2 * sub_t) + 0.3 * np.sin(2 * np.pi * f * sub_t))
+                chord_sig[s0:] += 0.24 * bell
+            pad = np.sin(2 * np.pi * (freqs[0] * 0.5) * t) * 0.18
+            chord_sig += pad
+        else:
+            attack = np.minimum(1.0, t / 0.06)
+            decay = np.exp(-0.55 * t) if style in ("piano_pad", "warm_keys") else 0.82
+            tail = np.minimum(1.0, (t[-1] - t) / 0.12) if n > 1 else 1.0
+            env = attack * decay * tail
+            chord_sig = sum(
+                (0.30 if i == 0 else 0.17)
+                * (np.sin(2 * np.pi * f * t) + 0.25 * np.sin(4 * np.pi * f * t) + 0.08 * np.sin(6 * np.pi * f * t))
+                for i, f in enumerate(freqs)
+            ) * env
+            # Subtle bass root for fullness
+            chord_sig += 0.20 * np.sin(2 * np.pi * (freqs[0] * 0.5) * t) * np.minimum(1.0, t / 0.05) * tail
+
+        # Soft rhythmic pulse for upbeat/anthem tracks
+        if style in ("pop_pulse", "driving_pulse"):
+            beat_freq = bpm / 60.0
+            phase = (t * beat_freq) % 1.0
+            kick = np.sin(2 * np.pi * (55.0 + 65.0 * np.exp(-28.0 * phase)) * phase / beat_freq) * np.exp(-16.0 * phase)
+            chord_sig = chord_sig * (0.78 + 0.22 * np.sin(2 * np.pi * beat_freq * 0.5 * t) ** 2) + 0.22 * kick
+
+        mix[start:end] += chord_sig
+
+    peak = float(np.max(np.abs(mix))) or 1.0
+    norm = (mix / peak) * 0.65
+    # Smooth loop boundary fade (30ms) to avoid clicks.
+    fade = min(int(sample_rate * 0.03), len(norm) // 8)
+    if fade > 1:
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        norm[:fade] *= ramp
+        norm[-fade:] *= ramp[::-1]
+
+    pcm = np.int16(np.clip(norm, -1.0, 1.0) * 32767)
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return wav_path
+
+
+def resolve_song_bgm_sync(
+    title: str,
+    artist: str = "",
+    bgm_mood: str = "groovy_acoustic",
+    allow_download: bool = True,
+) -> Dict[str, Any]:
+    """Find best BGM: cached real karaoke/stem -> YouTube karaoke (yt-dlp) -> musical mood loop."""
+    cached = _find_cached_bgm_sync(title, artist)
+    if cached is not None:
+        return {"path": cached, "source": "cache", "label": f"cached instrumental for '{title}'"}
+
+    if allow_download:
+        downloaded = _download_karaoke_bgm_sync(title, artist)
+        if downloaded is not None:
+            return {"path": downloaded, "source": "karaoke", "label": f"karaoke/instrumental track for '{title}'"}
+
+    mood_wav = _generate_mood_bgm_wav(bgm_mood)
+    return {
+        "path": mood_wav,
+        "source": "mood_bgm",
+        "label": f"{bgm_mood.replace('_', ' ')} musical backing loop",
+    }
+
+
+def start_song_bgm_sync(
+    title: str,
+    artist: str = "",
+    bgm_mood: str = "groovy_acoustic",
+    volume: float = _BGM_DEFAULT_VOLUME,
+    allow_download: bool = True,
+) -> Dict[str, Any]:
+    """Resolve and immediately start BGM playback underneath Nova's voice."""
+    info = resolve_song_bgm_sync(title, artist, bgm_mood=bgm_mood, allow_download=allow_download)
+    _player.play_bgm(
+        info["path"],
+        title=title or bgm_mood,
+        source=info["source"],
+        volume=volume,
+        loop=True,
+    )
+    return info
+
+
+@function_tool()
+async def play_song_bgm(song_name: str, artist: str = "", mood: str = "groovy_acoustic", volume: float = 0.30) -> str:
+    """Play a song's real karaoke/instrumental BGM softly underneath Nova's voice (falls back to mood chords)."""
+    clean = (song_name or "").strip()
+    if not clean:
+        return "Tell me which song's background music to play."
+    try:
+        info = await asyncio.to_thread(
+            start_song_bgm_sync,
+            clean,
+            artist.strip(),
+            bgm_mood=(mood or "groovy_acoustic").strip(),
+            volume=max(0.05, min(0.85, float(volume))),
+            allow_download=True,
+        )
+        log_action("voice", "play_song_bgm", {"song": clean, "artist": artist, "mood": mood}, info["source"])
+        return f"Playing soft {info['label']} at {int(round(max(0.05, min(0.85, float(volume))) * 100))}% volume."
+    except Exception as exc:
+        return f"Could not start background music: {exc}"
+
+
+@function_tool()
+async def stop_song_bgm() -> str:
+    """Stop the background music / karaoke instrumental track."""
+    stopped = await asyncio.to_thread(_player.stop_bgm)
+    return "Stopped the background music." if stopped else "No background music is currently playing."
+
+
 @function_tool()
 async def play_generated_song(query: str, karaoke: bool = False, pitch_shift: int = 0) -> str:
     """Generate/load a song via SingingEngine (cache-first) and play it with optional live karaoke overlay."""
@@ -222,6 +667,27 @@ async def play_generated_song(query: str, karaoke: bool = False, pitch_shift: in
         engine = _player.get_engine()
         res = await engine.sing_song(clean, pitch_shift=pitch_shift)
         if not res.ok or res.output_path is None:
+            # When optional GPU stem separation isn't installed, fall back cleanly to
+            # real YouTube karaoke/instrumental BGM + synced LRC desktop overlay.
+            if "audio-separator" in str(res.error).lower() or karaoke:
+                bgm_info = await asyncio.to_thread(resolve_song_bgm_sync, clean, "", "groovy_acoustic", True)
+                lrc_lines = []
+                if karaoke:
+                    try:
+                        lrc_res = await engine.fetch_synced_lyrics(clean, "")
+                        lrc_lines = lrc_res.lines if lrc_res else []
+                    except Exception:
+                        lrc_lines = []
+                await asyncio.to_thread(
+                    _player.play_file,
+                    bgm_info["path"],
+                    title=clean,
+                    lrc_lines=lrc_lines,
+                    karaoke=karaoke,
+                )
+                log_action("voice", "play_generated_song", {"query": clean, "karaoke": karaoke}, f"fallback:{bgm_info['source']}")
+                extra = " with live karaoke lyrics" if karaoke and lrc_lines else ""
+                return f"Playing {bgm_info['label']}{extra}. (Install requirements_singing.txt for RVC voice-cover rendering.)"
             return f"Couldn't prepare '{clean}': {res.error}"
 
         play_path = res.output_path
@@ -272,13 +738,22 @@ async def queue_song(query: str, karaoke: bool = False) -> str:
 
 @function_tool()
 async def control_song_playback(action: str = "pause") -> str:
-    """Control Nova's singing/karaoke playback: pause, resume, stop, next, duck, or restore."""
+    """Control Nova's singing, BGM, and karaoke playback: pause, resume, stop, bgm_stop, louder, softer, next, duck, or restore."""
     act = (action or "").strip().lower()
     if act in ("pause", "resume", "toggle"):
         return await asyncio.to_thread(_player.pause_toggle)
     if act == "stop":
-        await asyncio.to_thread(_player.stop)
-        return "Stopped song playback and cleared karaoke overlay."
+        await asyncio.to_thread(stop_all_audio)
+        return "Stopped song playback, background music, and cleared karaoke overlay."
+    if act in ("bgm_stop", "stop_bgm", "music_off"):
+        stopped = await asyncio.to_thread(_player.stop_bgm)
+        return "Stopped background music." if stopped else "No background music was playing."
+    if act in ("louder", "volume_up", "bgm_up"):
+        new_vol = await asyncio.to_thread(_player.adjust_bgm_volume, 0.12)
+        return f"Background music volume set to {int(round(new_vol * 100))}%."
+    if act in ("softer", "quieter", "volume_down", "bgm_down"):
+        new_vol = await asyncio.to_thread(_player.adjust_bgm_volume, -0.12)
+        return f"Background music volume set to {int(round(new_vol * 100))}%."
     if act == "next":
         nxt = _player.pop_next()
         if not nxt:
@@ -288,7 +763,7 @@ async def control_song_playback(action: str = "pause") -> str:
         return await asyncio.to_thread(_player.duck, 0.25)
     if act in ("restore", "unduck"):
         return await asyncio.to_thread(_player.unduck)
-    return "Supported actions: pause, resume, stop, next, duck, restore."
+    return "Supported actions: pause, resume, stop, bgm_stop, louder, softer, next, duck, restore."
 
 
 # =============================================================================
