@@ -1603,6 +1603,28 @@ class BridgeHub:
             night_context = _nm.format_prompt_block()
         except Exception:
             night_context = ""
+        presence_context = ""
+        try:
+            from Tools.human_presence import (
+                detect_repair_needed,
+                human_presence as _hp,
+                is_day_recap_request,
+            )
+
+            _hp.record_seen()
+            _hp.capture_vibe_note(text)
+            if eng is not None:
+                _hp.record_daily_mood(eng.snapshot().mood)
+            repair_flag = detect_repair_needed(text)
+            presence_context = _hp.format_presence_block(repair_needed=repair_flag)
+            if is_day_recap_request(text):
+                _hp.mark_recap_done()
+                presence_context = (
+                    (presence_context + "\n" if presence_context else "")
+                    + _hp.build_day_recap_context()
+                )
+        except Exception:
+            presence_context = ""
         try:
             from prompts import build_text_chat_instruction
 
@@ -1615,6 +1637,7 @@ class BridgeHub:
                 lang_note=lang_note,
                 emotion_context=emotion_context,
                 night_context=night_context,
+                presence_context=presence_context,
             )
         except Exception:
             sys_prompt = (

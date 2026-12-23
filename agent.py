@@ -154,6 +154,12 @@ from Tools.context_aware import (
     record_command,
 )
 from Tools.emotion_engine import EmotionEngine
+from Tools.human_presence import (
+    detect_repair_needed,
+    human_presence,
+    is_day_recap_request,
+    is_resume_command,
+)
 from Tools.night_mode import night_mode, parse_night_mode_command
 from Tools.voice_enhancer import enhance
 
@@ -583,6 +589,7 @@ class UltimateAdvancedNova(Agent):
         self._night_mode = night_mode
         self._night_mode.evaluate()
         self._night_notifications_muted = self._night_mode.is_active()
+        self._presence = human_presence
 
         self._seen_notifications: set = set()
         self._notifications_primed = False
@@ -930,6 +937,7 @@ class UltimateAdvancedNova(Agent):
             instructions=build_agent_instruction(
                 emotion_context=self._emotion.format_prompt_block(),
                 night_context=self._night_mode.format_prompt_block(),
+                presence_context=self._presence.format_presence_block(),
             ),
             tools=tool_list,
             llm=self._init_llm(),
@@ -1131,14 +1139,13 @@ class UltimateAdvancedNova(Agent):
             or self._night_mode.is_active()
             or in_late_night
         ):
-            )
             tag = (
                 "[NIGHT SILENCED]"
                 if (self._night_notifications_muted or self._night_mode.is_active())
                 else "[LATE NIGHT SILENCED]"
             )
             await self._log_conversation(
-                f"{tag} Notification [{app}]: {title} — {body}",
+                "System", f"{tag} Notification [{app}]: {title} — {body}"
             )
             return
         instruction = (
@@ -1734,6 +1741,7 @@ async def entrypoint(ctx: agents.JobContext):
                 app_notes_state.get("title") or "",
                 emotion_context=agent._emotion.format_prompt_block(),
                 night_context=agent._night_mode.format_prompt_block(),
+                presence_context=agent._presence.format_presence_block(),
             )
             await _queue_instruction_update(instr, force=force_instr)
 
@@ -1781,6 +1789,10 @@ async def entrypoint(ctx: agents.JobContext):
             + (" | CRISIS" if snap.crisis else ""),
             flush=True,
         )
+        try:
+            agent._presence.record_daily_mood(snap.mood)
+        except Exception:
+            pass
         asyncio.create_task(
             agent._emit_bridge_event({"type": "emotion_state", "state": snap.to_dict()})
         )
@@ -1803,6 +1815,7 @@ async def entrypoint(ctx: agents.JobContext):
             app_notes_state.get("title") or "",
             emotion_context=agent._emotion.format_prompt_block(),
             night_context=agent._night_mode.format_prompt_block(),
+            presence_context=agent._presence.format_presence_block(),
         )
         await _queue_instruction_update(instr)
 
@@ -1863,7 +1876,17 @@ async def entrypoint(ctx: agents.JobContext):
                 last_reply = (idle["assistant_text"] or "(no reply captured)")[:240]
                 emo_snap = agent._emotion.snapshot()
                 care_info = get_proactive_care_prompt(mood=emo_snap.mood)
-                if agent._night_mode.is_active():
+                if agent._presence.should_offer_auto_recap():
+                    agent._presence.mark_recap_done()
+                    recap_ctx = agent._presence.build_day_recap_context()
+                    instruction = (
+                        f"Evening wind-down recap. {recap_ctx} "
+                        "Speak softly and warmly in the active conversation language "
+                        "(default Hindi; Kannada or another language only if explicitly requested). "
+                        "Do not call any tools or use bullet points."
+                    )
+                    print("🌆 [RECAP] Offering gentle end-of-day recap.", flush=True)
+                elif agent._night_mode.is_active():
                     care_cue = (
                         care_info["prompt"]
                         if care_info is not None
@@ -2312,6 +2335,11 @@ async def entrypoint(ctx: agents.JobContext):
                 # Record final commands with the active foreground app for pattern learning.
                 if final:
                     try:
+                        agent._presence.record_seen()
+                        agent._presence.capture_vibe_note(txt)
+                    except Exception:
+                        pass
+                    try:
                         record_command(
                             enhanced or txt, app_notes_state.get("title") or ""
                         )
@@ -2321,6 +2349,46 @@ async def entrypoint(ctx: agents.JobContext):
                         txt.lower() != "<noise>"
                         and sum(1 for ch in txt if ch.isalnum()) >= 2
                     ):
+                        # #3 Resume interrupted thought if user says "go on" / "continue"
+                        if is_resume_command(txt):
+                            interrupted = agent._presence.consume_interrupted_reply()
+                            if interrupted:
+                                print("↩️ [RESUME] Picking up interrupted thought.", flush=True)
+                                asyncio.create_task(
+                                    _speak_instruction(
+                                        session,
+                                        f'The user wants you to continue where you got cut off. Your interrupted line was: "{interrupted}". '
+                                        "Smoothly pick back up from where you left off in one natural short sentence in the active conversation language (no robotic restart).",
+                                    )
+                                )
+                                return
+                        # #6 On-demand end-of-day recap
+                        if is_day_recap_request(txt):
+                            agent._presence.mark_recap_done()
+                            recap_ctx = agent._presence.build_day_recap_context()
+                            print("🌆 [RECAP] User requested day recap.", flush=True)
+                            asyncio.create_task(
+                                _speak_instruction(
+                                    session,
+                                    f"{recap_ctx} Speak in the active conversation language "
+                                    "(default Hindi; Kannada or another language only if explicitly requested).",
+                                )
+                            )
+                            return
+                        # #4 Repair & trust cue when user is frustrated with Nova
+                        if detect_repair_needed(txt):
+                            print("🤝 [REPAIR] Detected user frustration with Nova — switching to repair stance.", flush=True)
+                            rep_instr = build_agent_instruction(
+                                app_notes_state.get("title") or "",
+                                emotion_context=agent._emotion.format_prompt_block(),
+                                night_context=agent._night_mode.format_prompt_block(),
+                                presence_context=agent._presence.format_presence_block(
+                                    repair_needed=True
+                                ),
+                            )
+                            asyncio.create_task(
+                                _queue_instruction_update(rep_instr, force=True)
+                            )
                         try:
                             capture_care_note(txt)
                         except Exception:
@@ -2354,6 +2422,10 @@ async def entrypoint(ctx: agents.JobContext):
                         print(
                             "⚡ [INSTANT] Stop command heard. Interrupting.", flush=True
                         )
+                        if state == "speaking" and idle.get("assistant_text"):
+                            agent._presence.record_interrupted_reply(
+                                idle["assistant_text"]
+                            )
                         asyncio.create_task(session.interrupt())
                 elif (
                     final
@@ -2362,6 +2434,8 @@ async def entrypoint(ctx: agents.JobContext):
                     and str(getattr(session, "agent_state", "") or "").lower()
                     == "speaking"
                 ):
+                    if idle.get("assistant_text"):
+                        agent._presence.record_interrupted_reply(idle["assistant_text"])
                     record_interruption()
             except Exception:
                 pass
@@ -2403,6 +2477,11 @@ async def entrypoint(ctx: agents.JobContext):
                                     nm_cmd, clean_text, session
                                 )
                             )
+                        try:
+                            agent._presence.record_seen()
+                            agent._presence.capture_vibe_note(clean_text)
+                        except Exception:
+                            pass
                         try:
                             capture_care_note(clean_text)
                         except Exception:
@@ -2460,6 +2539,10 @@ async def entrypoint(ctx: agents.JobContext):
                     ptype = payload.get("type")
                     if ptype == "interrupt":
                         print("[CONTROL] Interrupt signal received from UI", flush=True)
+                        if idle.get("assistant_text"):
+                            agent._presence.record_interrupted_reply(
+                                idle["assistant_text"]
+                            )
                         asyncio.create_task(session.interrupt())
                     elif ptype == "voice_tone":
                         emo_snap, emo_changed = agent._emotion.observe_voice_tone(
@@ -2704,6 +2787,7 @@ async def entrypoint(ctx: agents.JobContext):
             )
             try:
                 await _speak_instruction(session, build_session_instruction())
+                agent._presence.mark_greeted()
             except Exception as greet_err:
                 print(f"⚠️ [AGENT] Greeting failed after start: {greet_err}", flush=True)
 
