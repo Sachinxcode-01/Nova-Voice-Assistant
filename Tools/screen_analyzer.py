@@ -30,12 +30,14 @@ from PIL import Image
 
 try:
     import mss
+
     _MSS_OK = True
 except ImportError:
     _MSS_OK = False
 
 try:
     import pygetwindow as gw
+
     _GW_OK = True
 except ImportError:
     _GW_OK = False
@@ -43,6 +45,7 @@ except ImportError:
 try:
     from google import genai
     from google.genai import types as genai_types
+
     _GENAI_OK = True
 except ImportError:
     _GENAI_OK = False
@@ -56,19 +59,28 @@ logger = logging.getLogger(__name__)
 # CONFIG
 # ─────────────────────────────────────────────
 
+
 @dataclass
 class VisionConfig:
     provider: str = field(
-        default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower()
+        default_factory=lambda: (
+            os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower()
+        )
     )
     gemini_model: str = field(
-        default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+        default_factory=lambda: os.getenv(
+            "GEMINI_VISION_MODEL", "gemini-3.5-flash-lite"
+        )
     )
     openrouter_model: str = field(
-        default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite")
+        default_factory=lambda: os.getenv(
+            "OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite"
+        )
     )
     openrouter_base_url: str = field(
-        default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+        default_factory=lambda: os.getenv(
+            "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+        )
     )
     ollama_host: str = field(
         default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434")
@@ -79,8 +91,10 @@ class VisionConfig:
     temperature: float = 0.2
     max_tokens: int = 1024
     show_ui: bool = field(
-        default_factory=lambda: os.getenv("NOVA_SCREEN_UI", "0").strip().lower()
-        in ("1", "true", "yes", "on")
+        default_factory=lambda: (
+            os.getenv("NOVA_SCREEN_UI", "0").strip().lower()
+            in ("1", "true", "yes", "on")
+        )
     )
 
 
@@ -213,8 +227,14 @@ class ScreenAnalysisUI:
                 if i < idx:
                     lbl.config(text=f"✓  {STEPS[i]}", fg=C["green"])
                 elif i == idx:
-                    sym = "●" if state == "active" else ("✓" if state == "done" else "✕")
-                    col = C["accent"] if state == "active" else (C["green"] if state == "done" else C["red"])
+                    sym = (
+                        "●" if state == "active" else ("✓" if state == "done" else "✕")
+                    )
+                    col = (
+                        C["accent"]
+                        if state == "active"
+                        else (C["green"] if state == "done" else C["red"])
+                    )
                     suffix = f"  ({detail})" if detail else ""
                     lbl.config(text=f"{sym}  {STEPS[i]}{suffix}", fg=col)
                 else:
@@ -265,6 +285,7 @@ class ScreenAnalysisUI:
 # TRANSLATION HELPER (for local Ollama models)
 # ─────────────────────────────────────────────
 
+
 def is_english(text: str) -> bool:
     try:
         return all(ord(c) < 128 or c.isspace() or c in ".,!?;:'\"()" for c in text)
@@ -293,6 +314,7 @@ async def translate_to_english(text: str) -> str:
 # ─────────────────────────────────────────────
 # DPI-ACCURATE SCREEN CAPTURE
 # ─────────────────────────────────────────────
+
 
 def _get_active_window_title() -> str:
     if not _GW_OK:
@@ -341,7 +363,12 @@ _PRIVACY_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 
 def is_sensitive_screen(window_title: str) -> Optional[str]:
     """Return a short reason when cloud screenshot upload should be blocked, else None."""
-    if os.getenv("NOVA_PRIVACY_SHIELD", "1").strip().lower() in ("0", "false", "no", "off"):
+    if os.getenv("NOVA_PRIVACY_SHIELD", "1").strip().lower() in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
         return None
     title = (window_title or "").strip()
     if not title:
@@ -361,6 +388,7 @@ def is_sensitive_screen(window_title: str) -> Optional[str]:
 # ─────────────────────────────────────────────
 # CHANGE-GATED FRAME STREAM (64x36 diff, 1280px JPEG)
 # ─────────────────────────────────────────────
+
 
 class ChangeGatedScreenStream:
     """Daemon mss capture loop that re-encodes only when the screen changes.
@@ -415,7 +443,9 @@ class ChangeGatedScreenStream:
             if self._frame is None:
                 return None
             meta = dict(self._meta)
-            meta["stream_age_s"] = round(time.monotonic() - self._frame_at, 2) if self._frame_at else 0.0
+            meta["stream_age_s"] = (
+                round(time.monotonic() - self._frame_at, 2) if self._frame_at else 0.0
+            )
             return self._frame, meta
 
     def stats(self) -> Dict[str, Any]:
@@ -456,7 +486,9 @@ class ChangeGatedScreenStream:
                             orig_w, orig_h = img.size
                             if self.width and orig_w != self.width:
                                 new_h = max(1, int(round(orig_h * self.width / orig_w)))
-                                out_img = img.resize((self.width, new_h), Image.BILINEAR)
+                                out_img = img.resize(
+                                    (self.width, new_h), Image.BILINEAR
+                                )
                             else:
                                 out_img = img
                             buf = io.BytesIO()
@@ -490,13 +522,23 @@ _stream_lock = threading.Lock()
 _shared_stream: Optional[ChangeGatedScreenStream] = None
 
 
+def _stop_shared_stream() -> None:
+    global _shared_stream
+    with _stream_lock:
+        if _shared_stream is not None:
+            _shared_stream.stop()
+
+
 def get_screen_stream() -> ChangeGatedScreenStream:
     """Start (once) and return the shared change-gated capture stream."""
     global _shared_stream
     with _stream_lock:
         if _shared_stream is None:
+            import atexit
+
             _shared_stream = ChangeGatedScreenStream()
             _shared_stream.start()
+            atexit.register(_stop_shared_stream)
         return _shared_stream
 
 
@@ -508,10 +550,6 @@ def latest_screen_frame() -> Optional[Tuple[bytes, Dict[str, Any]]]:
 class ScreenCapture:
     def __init__(self, config: Optional[ScreenConfig] = None):
         self.config = config or ScreenConfig()
-        try:
-            get_screen_stream()
-        except Exception:
-            pass
 
     async def capture(self) -> Tuple[Optional[bytes], Dict[str, Any]]:
         return await asyncio.to_thread(self._sync_capture)
@@ -534,8 +572,12 @@ class ScreenCapture:
                             "active_window": _get_active_window_title(),
                             "width": cmeta.get("width", 0),
                             "height": cmeta.get("height", 0),
-                            "orig_width": cmeta.get("orig_width", cmeta.get("width", 0)),
-                            "orig_height": cmeta.get("orig_height", cmeta.get("height", 0)),
+                            "orig_width": cmeta.get(
+                                "orig_width", cmeta.get("width", 0)
+                            ),
+                            "orig_height": cmeta.get(
+                                "orig_height", cmeta.get("height", 0)
+                            ),
                             "kb": max(1, len(data) // 1024),
                             "stream_age_s": cmeta.get("stream_age_s", 0.0),
                         }
@@ -548,7 +590,12 @@ class ScreenCapture:
                 with (mss.MSS if hasattr(mss, "MSS") else mss.mss)() as sct:
                     if self.config.region:
                         x, y, w, h = self.config.region
-                        mon = {"left": int(x), "top": int(y), "width": int(w), "height": int(h)}
+                        mon = {
+                            "left": int(x),
+                            "top": int(y),
+                            "width": int(w),
+                            "height": int(h),
+                        }
                     else:
                         idx = self.config.monitor_index
                         if idx < 0 or idx >= len(sct.monitors):
@@ -575,7 +622,9 @@ class ScreenCapture:
                 img = img.resize((nw, nh), Image.Resampling.LANCZOS)
 
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=self.config.jpeg_quality, optimize=True)
+            img.save(
+                buf, format="JPEG", quality=self.config.jpeg_quality, optimize=True
+            )
             data = buf.getvalue()
 
             meta["width"], meta["height"] = img.size
@@ -639,7 +688,9 @@ class HybridScreenAnalyzer:
     def _get_gemini_client(self):
         api_key = os.getenv("GOOGLE_API_KEY", "").strip()
         if not _GENAI_OK or not api_key:
-            raise RuntimeError("Gemini Vision unavailable (missing google-genai or GOOGLE_API_KEY)")
+            raise RuntimeError(
+                "Gemini Vision unavailable (missing google-genai or GOOGLE_API_KEY)"
+            )
         if self._gemini_client is None or api_key != self._gemini_key:
             self._gemini_key = api_key
             self._gemini_client = genai.Client(api_key=api_key)
@@ -692,10 +743,14 @@ class HybridScreenAnalyzer:
         )
 
     def _openrouter_key(self) -> str:
-        return (os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")).strip()
+        return (
+            os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")
+        ).strip()
 
     def _openrouter_candidates(self) -> List[str]:
-        configured = (os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model) or "").strip()
+        configured = (
+            os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model) or ""
+        ).strip()
         raw = [self._working_openrouter_model, configured, *_OPENROUTER_FALLBACK_MODELS]
         out: List[str] = []
         for model in raw:
@@ -716,7 +771,11 @@ class HybridScreenAnalyzer:
     def _resolve_max_tokens(self, prompt: str) -> int:
         configured = max(1, int(self.cfg.max_tokens))
         low = prompt.lower()
-        req_text = low.split("user request:", 1)[1].split("\n\nrules:", 1)[0] if "user request:" in low else low
+        req_text = (
+            low.split("user request:", 1)[1].split("\n\nrules:", 1)[0]
+            if "user request:" in low
+            else low
+        )
         full_markers = (
             "all text",
             "read all",
@@ -738,7 +797,10 @@ class HybridScreenAnalyzer:
         api_key = self._openrouter_key()
         if not api_key:
             raise RuntimeError("OpenRouter unavailable (missing OPENROUTER_API_KEY)")
-        base_url = os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip() or "https://openrouter.ai/api/v1"
+        base_url = (
+            os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip()
+            or "https://openrouter.ai/api/v1"
+        )
         url = base_url.rstrip("/") + "/chat/completions"
         b64 = base64.b64encode(image_bytes).decode("ascii")
         headers = {
@@ -758,7 +820,10 @@ class HybridScreenAnalyzer:
                         "role": "user",
                         "content": [
                             {"type": "text", "text": prompt},
-                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+                            },
                         ],
                     }
                 ],
@@ -767,31 +832,52 @@ class HybridScreenAnalyzer:
                 resp = client.post(url, json=payload, headers=headers)
                 if resp.status_code in (404, 429, 502, 503, 504):
                     detail = resp.text[:200]
-                    last_err = RuntimeError(f"HTTP {resp.status_code} ({model_name}): {detail}")
-                    logger.warning(f"OpenRouter model {model_name} failed ({resp.status_code}), trying next")
+                    last_err = RuntimeError(
+                        f"HTTP {resp.status_code} ({model_name}): {detail}"
+                    )
+                    logger.warning(
+                        f"OpenRouter model {model_name} failed ({resp.status_code}), trying next"
+                    )
                     continue
                 resp.raise_for_status()
                 data = resp.json()
-                content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                content = (
+                    (data.get("choices") or [{}])[0]
+                    .get("message", {})
+                    .get("content", "")
+                )
                 if isinstance(content, list):
-                    content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+                    content = "".join(
+                        p.get("text", "") for p in content if isinstance(p, dict)
+                    )
                 text = str(content or "").strip()
                 if text:
                     self._working_openrouter_model = model_name
                     self.cfg.openrouter_model = model_name
                     return text, model_name
-                last_err = RuntimeError(f"OpenRouter Vision returned empty response ({model_name})")
+                last_err = RuntimeError(
+                    f"OpenRouter Vision returned empty response ({model_name})"
+                )
             except Exception as exc:
                 last_err = exc
                 logger.warning(f"OpenRouter model {model_name} error: {exc}")
                 continue
-        raise RuntimeError(f"OpenRouter Vision failed: {last_err or 'no working model'}")
+        raise RuntimeError(
+            f"OpenRouter Vision failed: {last_err or 'no working model'}"
+        )
 
     def _infer_gemini(self, prompt: str, image_bytes: bytes) -> Tuple[str, str]:
         client = self._get_gemini_client()
-        primary = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip() or "gemini-3.5-flash-lite"
+        primary = (
+            os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip()
+            or "gemini-3.5-flash-lite"
+        )
         candidates = [primary]
-        for fallback in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"):
+        for fallback in (
+            "gemini-3.5-flash-lite",
+            "gemini-flash-latest",
+            "gemini-3.5-flash",
+        ):
             if fallback not in candidates:
                 candidates.append(fallback)
 
@@ -804,19 +890,25 @@ class HybridScreenAnalyzer:
             }
             if hasattr(genai_types, "AutomaticFunctionCallingConfig"):
                 try:
-                    cfg_kwargs["automatic_function_calling"] = genai_types.AutomaticFunctionCallingConfig(disable=True)
+                    cfg_kwargs["automatic_function_calling"] = (
+                        genai_types.AutomaticFunctionCallingConfig(disable=True)
+                    )
                 except Exception:
                     pass
             if "2.5" in model_name:
                 try:
-                    cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
+                    cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(
+                        thinking_budget=0
+                    )
                 except Exception:
                     pass
             try:
                 response = client.models.generate_content(
                     model=model_name,
                     contents=[
-                        genai_types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+                        genai_types.Part.from_bytes(
+                            data=image_bytes, mime_type="image/jpeg"
+                        ),
                         prompt,
                     ],
                     config=genai_types.GenerateContentConfig(**cfg_kwargs),
@@ -828,7 +920,10 @@ class HybridScreenAnalyzer:
             except Exception as exc:
                 last_err = exc
                 err_low = str(exc).lower()
-                if any(tok in err_low for tok in ("404", "not_found", "no longer available")):
+                if any(
+                    tok in err_low
+                    for tok in ("404", "not_found", "no longer available")
+                ):
                     continue
                 raise
         raise RuntimeError(f"Gemini Vision failed: {last_err or 'empty response'}")
@@ -881,20 +976,36 @@ class HybridScreenAnalyzer:
 
         info_str = self.capture.format_info(meta)
         use_ui = self.cfg.show_ui if show_ui is None else show_ui
-        provider_pref = (provider_override or os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider)).strip().lower()
+        provider_pref = (
+            (
+                provider_override
+                or os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider)
+            )
+            .strip()
+            .lower()
+        )
         privacy_reason = is_sensitive_screen(meta.get("active_window", ""))
         has_openrouter = bool(self._openrouter_key()) and privacy_reason is None
-        has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip()) and privacy_reason is None
+        has_gemini = (
+            bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
+            and privacy_reason is None
+        )
 
         ui = None
         if use_ui:
             if provider_pref in ("auto", "openrouter") and has_openrouter:
-                model_badge = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model)
+                model_badge = os.getenv(
+                    "OPENROUTER_VISION_MODEL", self.cfg.openrouter_model
+                )
             elif provider_pref in ("auto", "gemini") and has_gemini:
                 model_badge = self.cfg.gemini_model
             else:
-                model_badge = "privacy-local" if privacy_reason else self.cfg.ollama_model
-            ui = ScreenAnalysisUI(query=query, model=model_badge, screenshot_info=info_str)
+                model_badge = (
+                    "privacy-local" if privacy_reason else self.cfg.ollama_model
+                )
+            ui = ScreenAnalysisUI(
+                query=query, model=model_badge, screenshot_info=info_str
+            )
             ui.set_step(0, "done", f"{meta['kb']} KB")
 
         try:
@@ -905,17 +1016,25 @@ class HybridScreenAnalyzer:
             errors: List[str] = []
 
             if privacy_reason:
-                logger.info("Privacy Shield skipped cloud upload (%s): %s", privacy_reason, meta.get("active_window", ""))
+                logger.info(
+                    "Privacy Shield skipped cloud upload (%s): %s",
+                    privacy_reason,
+                    meta.get("active_window", ""),
+                )
                 errors.append(f"Privacy Shield blocked cloud upload ({privacy_reason})")
 
             # Path A: OpenRouter Vision (primary cloud vision when OPENROUTER_API_KEY is set)
             if provider_pref in ("auto", "openrouter") and has_openrouter:
-                or_model = os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model)
+                or_model = os.getenv(
+                    "OPENROUTER_VISION_MODEL", self.cfg.openrouter_model
+                )
                 if ui:
                     ui.set_step(1, "done", "OpenRouter")
                     ui.set_step(2, "active", or_model)
                 try:
-                    result_text, used_model = await asyncio.to_thread(self._infer_openrouter, prompt, image_bytes)
+                    result_text, used_model = await asyncio.to_thread(
+                        self._infer_openrouter, prompt, image_bytes
+                    )
                     used_provider = "openrouter"
                 except Exception as ore:
                     logger.warning(f"OpenRouter Vision failed, trying fallback: {ore}")
@@ -928,7 +1047,9 @@ class HybridScreenAnalyzer:
                     ui.set_step(1, "done", "Gemini Vision")
                     ui.set_step(2, "active", gem_model)
                 try:
-                    result_text, used_model = await asyncio.to_thread(self._infer_gemini, prompt, image_bytes)
+                    result_text, used_model = await asyncio.to_thread(
+                        self._infer_gemini, prompt, image_bytes
+                    )
                     used_provider = "gemini"
                 except Exception as ge:
                     logger.warning(f"Gemini Vision failed, trying local fallback: {ge}")
@@ -943,7 +1064,11 @@ class HybridScreenAnalyzer:
                     if ui:
                         ui.set_step(1, "done", ollama_model)
                         ui.set_step(2, "active", ollama_model)
-                    en_query = query if is_english(query) else (await translate_to_english(query) or query)
+                    en_query = (
+                        query
+                        if is_english(query)
+                        else (await translate_to_english(query) or query)
+                    )
                     en_prompt = self._build_prompt(en_query, meta)
                     try:
                         result_text = await asyncio.to_thread(
@@ -960,7 +1085,9 @@ class HybridScreenAnalyzer:
             # Path C: OCR Fallback
             if not result_text:
                 try:
-                    result_text = await asyncio.to_thread(self._infer_ocr_fallback, image_bytes)
+                    result_text = await asyncio.to_thread(
+                        self._infer_ocr_fallback, image_bytes
+                    )
                     used_provider = "ocr"
                     used_model = "tesseract"
                 except Exception as te:
@@ -1098,9 +1225,13 @@ async def list_available_models() -> str:
     lines = []
     has_or = bool(_analyzer._openrouter_key())
     or_model = os.getenv("OPENROUTER_VISION_MODEL", _analyzer.cfg.openrouter_model)
-    lines.append(f"OpenRouter Vision ({or_model}): {'ready' if has_or else 'needs OPENROUTER_API_KEY'}")
+    lines.append(
+        f"OpenRouter Vision ({or_model}): {'ready' if has_or else 'needs OPENROUTER_API_KEY'}"
+    )
     has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
-    lines.append(f"Gemini Vision ({_analyzer.cfg.gemini_model}): {'ready' if has_gemini else 'needs GOOGLE_API_KEY'}")
+    lines.append(
+        f"Gemini Vision ({_analyzer.cfg.gemini_model}): {'ready' if has_gemini else 'needs GOOGLE_API_KEY'}"
+    )
     models = _analyzer.list_ollama_models()
     if models:
         lines.append("Local Ollama models: " + ", ".join(models))

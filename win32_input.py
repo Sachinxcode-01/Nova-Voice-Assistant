@@ -489,6 +489,18 @@ class Win32InputBackend:
                 ctypes.POINTER(wintypes.DWORD),
             ]
             u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+            u32.GetForegroundWindow.argtypes = []
+            u32.GetForegroundWindow.restype = wintypes.HWND
+            u32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+            u32.GetWindowTextLengthW.restype = ctypes.c_int
+            u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+            u32.GetWindowTextW.restype = ctypes.c_int
+            u32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+            u32.MapVirtualKeyW.restype = wintypes.UINT
+            u32.GetSystemMetrics.argtypes = [ctypes.c_int]
+            u32.GetSystemMetrics.restype = ctypes.c_int
+            u32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+            u32.GetCursorPos.restype = wintypes.BOOL
             self._user32 = u32
 
     def _require_win(self):

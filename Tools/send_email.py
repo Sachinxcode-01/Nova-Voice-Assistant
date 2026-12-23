@@ -28,14 +28,14 @@ from Tools.nova_store import log_action, wrap_untrusted
 
 logger = logging.getLogger(__name__)
 
-_EMAIL_RE = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
+_EMAIL_RE = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+\Z")
 _DRAFT_TTL_S = 180.0
 _PENDING_DRAFT: dict[str, Any] = {}
 
 
 def validate_email(addr: str) -> bool:
     """Validate basic email address format."""
-    return _EMAIL_RE.match((addr or "").strip()) is not None
+    return _EMAIL_RE.fullmatch((addr or "").strip()) is not None
 
 
 def _gmail_creds() -> tuple[str, str]:
@@ -191,7 +191,7 @@ async def send_email(
             if cc_email:
                 msg["Cc"] = cc_email
             msg.attach(MIMEText(message, "plain"))
-            with smtplib.SMTP("smtp.gmail.com", 587) as server:
+            with smtplib.SMTP("smtp.gmail.com", 587, timeout=25) as server:
                 server.starttls()
                 server.login(gmail_id, app_pass)
                 recipients = [to_email] + ([cc_email] if cc_email else [])

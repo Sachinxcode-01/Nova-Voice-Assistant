@@ -193,7 +193,7 @@ def load_env_files() -> None:
         if IS_FROZEN:
             migrate_plaintext_env_secrets(os.path.join(DATA_DIR, ".env"), data_dir=DATA_DIR)
         for k, v in load_vault_secrets(data_dir=DATA_DIR).items():
-            if k and k not in os.environ and not _is_placeholder(v):
+            if k and not _is_placeholder(v) and _is_placeholder(os.environ.get(k, "")):
                 os.environ[k] = v
         if not os.environ.get("NOVA_ROOM"):
             dev_id = get_or_create_device_id(DATA_DIR)
@@ -224,7 +224,7 @@ def load_env_files() -> None:
                     key, _, val = line.partition("=")
                     key = key.strip()
                     val = val.strip().strip('"').strip("'")
-                    if key and key not in os.environ and not _is_placeholder(val):
+                    if key and not _is_placeholder(val) and _is_placeholder(os.environ.get(key, "")):
                         os.environ[key] = val
         except OSError:
             pass
@@ -389,25 +389,37 @@ class AgentSupervisor:
         threading.Thread(target=self._pump_agent_output, args=(self._proc, logf), daemon=True).start()
 
     def _watch_loop(self) -> None:
+        healthy_since: float | None = None
         while not self._stopping:
             time.sleep(2.0)
+            wait_s = 0.0
             with self._lock:
                 if self._stopping:
                     break
                 if self._proc is None:
+                    healthy_since = None
                     continue
                 code = self._proc.poll()
-                if code is not None:
-                    self._last_error = f"Agent exited with code {code}"
-                    if _has_agent_credentials() and self._restarts < 5:
-                        self._restarts += 1
-                        log(f"Agent exited ({code}); restarting attempt {self._restarts}/5...")
-                        self._status = "restarting"
-                        time.sleep(min(2 * self._restarts, 6))
-                        if not self._stopping:
-                            self._spawn_locked()
-                    else:
-                        self._status = "error"
+                if code is None:
+                    if healthy_since is None:
+                        healthy_since = time.monotonic()
+                    elif self._restarts > 0 and time.monotonic() - healthy_since >= 60.0:
+                        self._restarts = 0
+                    continue
+                healthy_since = None
+                self._last_error = f"Agent exited with code {code}"
+                if _has_agent_credentials() and self._restarts < 5:
+                    self._restarts += 1
+                    log(f"Agent exited ({code}); restarting attempt {self._restarts}/5...")
+                    self._status = "restarting"
+                    wait_s = min(2 * self._restarts, 6)
+                else:
+                    self._status = "error"
+            if wait_s > 0:
+                time.sleep(wait_s)
+                with self._lock:
+                    if not self._stopping and (self._proc is None or self._proc.poll() is not None):
+                        self._spawn_locked()
 
     def status(self) -> dict:
         with self._lock:
@@ -602,8 +614,16 @@ def orchestrate(cli_first_run: bool = False) -> None:
                 from Tools.local_rag_tool import stop_rag_watcher
                 from Tools.remote_bridge import remote_bridge
 
-                fut = asyncio.run_coroutine_threadsafe(remote_bridge.stop(), ts_mod.HUB.loop)
-                fut.result(timeout=2.0)
+                loop = ts_mod.HUB.loop
+                try:
+                    same_loop = asyncio.get_running_loop() is loop
+                except RuntimeError:
+                    same_loop = False
+                if same_loop:
+                    loop.create_task(remote_bridge.stop())
+                else:
+                    fut = asyncio.run_coroutine_threadsafe(remote_bridge.stop(), loop)
+                    fut.result(timeout=2.0)
                 stop_rag_watcher()
             except Exception:
                 pass

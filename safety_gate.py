@@ -71,7 +71,8 @@ MODIFIER_KEYS = (
 
 _YES_RE = re.compile(
     r"^\s*(?:yes|yeah|yep|yup|allow(?:\s+it)?|confirm(?:ed)?|approved?|go\s+ahead|"
-    r"do\s+it|ok(?:ay)?|sure|haan?|han|ha|kar\s+do|karo|theek\s+hai)\b",
+    r"do\s+it|ok(?:ay)?|sure|haan?|han|ha|kar\s+do|karo|theek\s+hai)\b"
+    r"(?!.*\b(?:don'?t|do\s+not|wait|stop|cancel|nahi+n?|mat|no)\b)",
     re.I,
 )
 _NO_RE = re.compile(
@@ -164,6 +165,7 @@ class SafetyGate:
         self._callback_lock = threading.Lock()
         self._started = False
         self._poll_thread: Optional[threading.Thread] = None
+        self._poller: Any = None
         self._publish_lock = threading.Lock()
 
     # ------------------------------------------------------------------
@@ -195,7 +197,8 @@ class SafetyGate:
                 flush=True,
             )
         except Exception as exc:
-            print(f"[safety] listener failed: {exc}", flush=True)
+            print(f"[safety] listener failed ({exc}); using Win32 polling fallback", flush=True)
+            self._start_polling_fallback()
 
     def _start_polling_fallback(self) -> None:
         """Use the shared Win32InputPoller instead of duplicating Win32 logic."""
@@ -216,6 +219,7 @@ class SafetyGate:
             and not self.abort_event.is_set(),
             is_internal=self._is_internal,
         )
+        self._poller = poller
         self._poll_thread = threading.Thread(
             target=poller.start, name="nova-win32-poll", daemon=True
         )
@@ -227,13 +231,18 @@ class SafetyGate:
 
     def stop_listener(self) -> None:
         self._started = False
+        if self._poller is not None:
+            try:
+                self._poller.stop()
+            except Exception:
+                pass
+            self._poller = None
         for listener in self._listeners:
             try:
                 listener.stop()
             except Exception:
                 pass
         self._listeners = []
-        self._started = False
 
     def _on_key_press(self, key) -> None:
         from pynput.keyboard import Key  # type: ignore[reportMissingModuleSource]
@@ -338,10 +347,12 @@ class SafetyGate:
         }
 
     def publish_state(self) -> None:
-        """Write state to disk and post it to the bridge (best effort)."""
+        """Write state atomically to disk and post it to the bridge (best effort)."""
         state = self.state_dict()
         try:
-            STATE_PATH.write_text(json.dumps(state), encoding="utf-8")
+            tmp_path = STATE_PATH.with_suffix(".tmp")
+            tmp_path.write_text(json.dumps(state), encoding="utf-8")
+            os.replace(tmp_path, STATE_PATH)
         except OSError:
             pass
         threading.Thread(
@@ -487,7 +498,7 @@ class SafetyGate:
         approved = False
         deadline = time.monotonic() + max(1.0, wait_s)
         while time.monotonic() < deadline:
-            if self._confirm_event.wait(0.2):
+            if await asyncio.to_thread(self._confirm_event.wait, 0.2):
                 with self._confirm_lock:
                     approved = bool(self._confirm_approved)
                 break
@@ -600,15 +611,26 @@ class SafetyGate:
                     target = cand
             elif code:
                 clean_code = code.strip()
-                for cand in reversed(list(self._remote_pending.values())):
-                    if channel and cand["channel"] != channel.lower():
-                        continue
-                    if owner_key and cand["owner_key"] != owner_key:
-                        continue
+                matching_candidates = [
+                    cand
+                    for cand in reversed(list(self._remote_pending.values()))
+                    if (not channel or cand["channel"] == channel.lower())
+                    and (not owner_key or cand["owner_key"] == owner_key)
+                ]
+                for cand in matching_candidates:
                     if hmac.compare_digest(cand["otp"], clean_code):
                         target = cand
                         approved = True
                         break
+                if target is None:
+                    # Rate-limit wrong 4-digit OTP guesses (lock out after 5 failures).
+                    for cand in matching_candidates:
+                        attempts = int(cand.get("otp_attempts", 0)) + 1
+                        cand["otp_attempts"] = attempts
+                        if attempts >= 5:
+                            self._remote_pending.pop(cand["id"], None)
+                            cand["approved"] = False
+                            cand["event"].set()
             elif approved is False and channel:
                 # Allow "deny"/"cancel" text reply on WhatsApp for latest pending request
                 for cand in reversed(list(self._remote_pending.values())):

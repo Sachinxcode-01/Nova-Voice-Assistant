@@ -243,7 +243,8 @@ class Win32InputPoller:
                 prev_esc = esc
 
                 point = _Point()
-                user32.GetCursorPos(ctypes.byref(point))
+                if not user32.GetCursorPos(ctypes.byref(point)):
+                    continue
                 pos = (point.x, point.y)
 
                 if (
@@ -258,6 +259,8 @@ class Win32InputPoller:
                     any_key = any(
                         bool(user32.GetAsyncKeyState(vk) & 0x8000) for vk in DRIVE_KEYS
                     )
+                    if any_key and not esc:
+                        self._last_esc = 0.0
                     if moved:
                         try:
                             self.on_takeover("mouse moved in drive mode")

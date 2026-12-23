@@ -638,6 +638,7 @@ def _collect_status_snapshot() -> Dict[str, Any]:
             from comtypes import CLSCTX_ALL, CoInitialize, CoUninitialize
 
             CoInitialize()
+            vol = iface = speaker = audio = None
             try:
                 audio = pycaw.AudioUtilities()
                 speaker = audio.GetSpeakers()
@@ -645,6 +646,8 @@ def _collect_status_snapshot() -> Dict[str, Any]:
                 vol = cast(iface, POINTER(pycaw.IAudioEndpointVolume))
                 vol_pct = int(round(float(vol.GetMasterVolumeLevelScalar()) * 100))
             finally:
+                # Release COM pointers before CoUninitialize to prevent GC access violations.
+                del vol, iface, speaker, audio
                 CoUninitialize()
     except Exception:
         pass

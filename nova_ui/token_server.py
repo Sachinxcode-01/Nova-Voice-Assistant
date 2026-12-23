@@ -3351,8 +3351,10 @@ async def handle_ui_closing(_request: web.Request) -> web.Response:
 
 
 async def handle_clientlog(request: web.Request) -> web.Response:
-    lvl = (request.query.get("level") or "info")[:8]
-    msg = (request.query.get("msg") or "")[:2000]
+    import re as _re
+
+    lvl = _re.sub(r"[\x00-\x1f\x7f]", "", (request.query.get("level") or "info")[:8])
+    msg = _re.sub(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", (request.query.get("msg") or "")[:2000])
     _tlog(f"UI:{lvl.upper()}", msg, err=lvl.lower() in ("error", "warn"))
     return web.json_response({"ok": True})
 
@@ -3360,8 +3362,13 @@ async def handle_clientlog(request: web.Request) -> web.Response:
 async def handle_static(request: web.Request) -> web.Response:
     rel = request.match_info.get("tail", "").lstrip("/")
     if rel:
-        cand = os.path.normpath(os.path.join(DIST_DIR, rel))
-        if cand.startswith(os.path.normpath(DIST_DIR)) and os.path.isfile(cand):
+        base = os.path.realpath(DIST_DIR)
+        cand = os.path.realpath(os.path.join(DIST_DIR, rel))
+        try:
+            in_dist = os.path.commonpath([base, cand]) == base
+        except ValueError:
+            in_dist = False
+        if in_dist and os.path.isfile(cand):
             ctype, _ = mimetypes.guess_type(cand)
             return web.FileResponse(
                 cand, headers={"Content-Type": ctype or "application/octet-stream"}
@@ -3503,7 +3510,7 @@ def _is_allowed_host(host_hdr: str) -> bool:
     if not host_hdr:
         return True
     h = host_hdr.strip().lower()
-    if h.startswith("[::1]"):
+    if h == "[::1]" or h.startswith("[::1]:"):
         return True
     hostname = h.split(":", 1)[0]
     return hostname in ("127.0.0.1", "localhost")

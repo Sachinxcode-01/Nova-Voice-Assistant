@@ -667,7 +667,7 @@ class UltimateAdvancedNova(Agent):
         self._night_notifications_muted = self._night_mode.is_active()
         self._presence = human_presence
 
-        self._seen_notifications: set = set()
+        self._seen_notifications: dict[str, None] = {}
         self._notifications_primed = False
         self._notification_task: Optional[asyncio.Task] = None
         self._commute_task: Optional[asyncio.Task] = None
@@ -1289,17 +1289,19 @@ class UltimateAdvancedNova(Agent):
                 if not self._notifications_primed:
                     for notif in notifications:
                         nid = f"{notif.get('app', '')}|{notif.get('title', '')}|{notif.get('body', '')}"
-                        self._seen_notifications.add(nid)
+                        self._seen_notifications[nid] = None
                     self._notifications_primed = True
                 else:
                     for notif in notifications:
                         nid = f"{notif.get('app', '')}|{notif.get('title', '')}|{notif.get('body', '')}"
                         if nid not in self._seen_notifications:
-                            self._seen_notifications.add(nid)
+                            self._seen_notifications[nid] = None
                             await self._trigger_notification(notif)
 
                 if len(self._seen_notifications) > 150:
-                    self._seen_notifications = set(list(self._seen_notifications)[-75:])
+                    # Keep the 75 most recently inserted entries (FIFO eviction).
+                    keep = list(self._seen_notifications.keys())[-75:]
+                    self._seen_notifications = {k: None for k in keep}
 
                 await asyncio.sleep(4)
             except asyncio.CancelledError:
@@ -1650,9 +1652,9 @@ async def entrypoint(ctx: agents.JobContext):
         "no",
     )
     try:
-        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "450").strip() or "450")
+        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "300").strip() or "300")
     except ValueError:
-        pause_raw = 450
+        pause_raw = 300
     endpoint_delay = max(0.15, min(1.5, pause_raw / 1000.0))
     mic_silence_hold = max(0.25, min(0.5, endpoint_delay))
 
@@ -2469,7 +2471,7 @@ async def entrypoint(ctx: agents.JobContext):
                                 "item": {
                                     "id": f"tool-{int(time.time() * 1000)}-{idx}",
                                     "name": name,
-                                    "args": args,
+                                    "args": redact(args),
                                     "result": res_txt,
                                     "ts": int(time.time() * 1000),
                                     "channel": "voice",
@@ -2509,17 +2511,26 @@ async def entrypoint(ctx: agents.JobContext):
                         r"^(?:yes|yeah|yep|send|confirm|haan?|ha|bhej\s*do|kar\s*do)\b",
                         low,
                     ):
-                        draft_msg = confirm_pending_draft(True)
-                        print(f"📧 [DRAFT] {draft_msg}", flush=True)
+                        async def _confirm_draft_bg() -> None:
+                            draft_msg = await asyncio.to_thread(confirm_pending_draft, True)
+                            print(f"📧 [DRAFT] {draft_msg}", flush=True)
+
+                        asyncio.create_task(_confirm_draft_bg())
                     elif re.match(
                         r"^(?:no|nope|cancel|don'?t|nahi+n?|mat\s*bhejo|rehne\s*do)\b",
                         low,
                     ):
                         draft_msg = confirm_pending_draft(False)
                         print(f"📧 [DRAFT] {draft_msg}", flush=True)
-                safety_voice_reply(txt)
                 if final:
-                    safety_gate.reset_abort()
+                    safety_voice_reply(txt)
+                    is_stop_like = bool(_INSTANT_STOP_RE.match(txt.lower()))
+                    if (
+                        txt.lower() != "<noise>"
+                        and not is_stop_like
+                        and sum(1 for ch in txt if ch.isalnum()) >= 2
+                    ):
+                        safety_gate.reset_abort()
                 # Enhance voice command: fuzzy correct, translate Hindi, NLU parse.
                 try:
                     enhanced = enhance(txt)
@@ -2609,8 +2620,8 @@ async def entrypoint(ctx: agents.JobContext):
                             _handle_night_mode_voice_cmd(nm_cmd, txt, session)
                         )
                         return
-                # Zero-LLM instant commands (~20 ms) before the model reply.
-                if instant_router.looks_instant(enhanced):
+                # Zero-LLM instant commands (~20 ms) before the model reply (final only).
+                if final and instant_router.looks_instant(enhanced):
                     asyncio.create_task(_run_instant(enhanced, session))
                 # Freefall-style instant stop: no model needed while Nova talks.
                 is_stop_cmd = instant_stop_enabled and bool(
@@ -2912,6 +2923,7 @@ async def entrypoint(ctx: agents.JobContext):
                             title,
                             emotion_context=agent._emotion.format_prompt_block(),
                             night_context=agent._night_mode.format_prompt_block(),
+                            presence_context=agent._presence.format_presence_block(),
                         )
                         await _queue_instruction_update(instr)
             except asyncio.CancelledError:
@@ -2949,6 +2961,7 @@ async def entrypoint(ctx: agents.JobContext):
                     app_notes_state["title"] or "",
                     emotion_context=agent._emotion.format_prompt_block(),
                     night_context=agent._night_mode.format_prompt_block(),
+                    presence_context=agent._presence.format_presence_block(),
                 )
                 await _queue_instruction_update(initial_instr)
             except Exception:
@@ -3065,6 +3078,7 @@ async def entrypoint(ctx: agents.JobContext):
             agent._notification_task,
             agent._reminder_task,
             agent._scheduler_task,
+            agent._commute_task,
         ):
             if task and not task.done():
                 task.cancel()

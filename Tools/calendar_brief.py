@@ -6,6 +6,7 @@ Uses `GOOGLE_CALENDAR_ICS` from `.env` with `icalendar` + `recurring_ical_events
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import webbrowser
@@ -56,7 +57,10 @@ def read_calendar_range(day: str = "today", days: int = 1) -> list[dict[str, str
     end_dt = start_dt + timedelta(days=max(1, min(int(days or 1), 7)))
     events: list[dict[str, str]] = []
     for ev in recurring_ical_events.of(_load_calendar()).between(start_dt, end_dt):
-        dtstart = ev.get("DTSTART").dt
+        dtstart_prop = ev.get("DTSTART")
+        if dtstart_prop is None:
+            continue
+        dtstart = dtstart_prop.dt
         all_day = not isinstance(dtstart, datetime)
         when = dtstart if all_day else dtstart.astimezone()
         events.append(
@@ -76,7 +80,7 @@ def read_calendar_range(day: str = "today", days: int = 1) -> list[dict[str, str
 async def get_calendar_events(day: str = "today", days: int = 1) -> str:
     """Fetch Google Calendar events (supports recurring events) for 'today', 'kal', or YYYY-MM-DD."""
     try:
-        items = read_calendar_range(day=day, days=days)
+        items = await asyncio.to_thread(read_calendar_range, day=day, days=days)
         if not items:
             return f"📅 {day} ke liye calendar mein koi event nahi hai."
         return wrap_untrusted("Google Calendar", items)
@@ -110,7 +114,9 @@ async def add_calendar_event(title: str, start: str, minutes: int = 30) -> str:
         f"&dates={dt.strftime(fmt_gcal)}/{end_dt.strftime(fmt_gcal)}"
     )
     webbrowser.open(url)
-    log_action("voice", "add_calendar_event", {"title": clean, "start": start}, "opened")
+    log_action(
+        "voice", "add_calendar_event", {"title": clean, "start": start}, "opened"
+    )
     return f"📅 Google Calendar mein '{clean}' open kar diya — Save pe click kar do."
 
 
@@ -153,25 +159,37 @@ def _quick_weather(city: str) -> str:
 @function_tool()
 async def get_morning_brief(city: str = "") -> str:
     """Get a complete morning briefing: weather, calendar, reminders, unread email, and top news."""
-    target_city = (city or os.getenv("NOVA_HOME_CITY", "") or os.getenv("USER_CITY", "")).strip()
+    import asyncio
+
+    target_city = (
+        city or os.getenv("NOVA_HOME_CITY", "") or os.getenv("USER_CITY", "")
+    ).strip()
+    weather_txt = await asyncio.to_thread(_quick_weather, target_city)
     sections = [
         f"☀️ Good morning! ({datetime.now().strftime('%A, %d %b %Y')})",
-        f"🌤️ Weather: {_quick_weather(target_city)}",
+        f"🌤️ Weather: {weather_txt}",
     ]
 
     try:
-        ev = read_calendar_range("today", 1)
+        ev = await asyncio.to_thread(read_calendar_range, "today", 1)
         sections.append(
             "📅 Calendar: "
-            + ("; ".join(f"{e['when']} — {e['title']}" for e in ev[:5]) if ev else "Aaj koi event nahi.")
+            + (
+                "; ".join(f"{e['when']} — {e['title']}" for e in ev[:5])
+                if ev
+                else "Aaj koi event nahi."
+            )
         )
     except Exception as exc:
         sections.append(f"📅 Calendar: {exc}")
 
-    with _LOCK, connect() as con:
-        rem_rows = con.execute(
-            "SELECT due, text FROM reminders WHERE done = 0 ORDER BY due ASC LIMIT 5"
-        ).fetchall()
+    def _load_rem_rows():
+        with _LOCK, connect() as con:
+            return con.execute(
+                "SELECT due, text FROM reminders WHERE done = 0 ORDER BY due ASC LIMIT 5"
+            ).fetchall()
+
+    rem_rows = await asyncio.to_thread(_load_rem_rows)
     if rem_rows:
         rem_txt = "; ".join(
             f"{datetime.fromtimestamp(due).strftime('%I:%M %p').lstrip('0')} — {txt}"
@@ -184,9 +202,11 @@ async def get_morning_brief(city: str = "") -> str:
     try:
         from Tools.send_email import fetch_unread_gmail
 
-        mail = fetch_unread_gmail(limit=3)
+        mail = await asyncio.to_thread(fetch_unread_gmail, limit=3)
         if mail["messages"]:
-            mail_txt = "; ".join(f"{m['from']}: {m['subject']}" for m in mail["messages"])
+            mail_txt = "; ".join(
+                f"{m['from']}: {m['subject']}" for m in mail["messages"]
+            )
             sections.append(f"📧 Unread Mail ({mail['unread_total']}): {mail_txt}")
         else:
             sections.append("📧 Unread Mail: Inbox clean!")
@@ -196,8 +216,12 @@ async def get_morning_brief(city: str = "") -> str:
     try:
         import feedparser
 
-        feed = feedparser.parse("https://feeds.bbci.co.uk/news/world/asia/india/rss.xml")
-        tops = "; ".join(e.get("title", "") for e in (feed.entries or [])[:3] if e.get("title"))
+        feed = await asyncio.to_thread(
+            feedparser.parse, "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml"
+        )
+        tops = "; ".join(
+            e.get("title", "") for e in (feed.entries or [])[:3] if e.get("title")
+        )
         if tops:
             sections.append(f"📰 Top India News: {tops}")
     except Exception:

@@ -18,33 +18,38 @@ async def scan_system_for_viruses() -> str:
     """
 
     try:
-        cmd = [
-            r"C:\Program Files\Windows Defender\MpCmdRun.exe",  # Older path
-            "-Scan", "-ScanType", "1"  # 1 = quick scan
-        ]
+        from pathlib import Path
 
-        # fallback path for Windows 10+
-        alt_cmd = [
-            r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.23070.2003-0\MpCmdRun.exe",
-            "-Scan", "-ScanType", "1"
-        ]
+        candidates: list[str] = []
+        platform_dir = Path(r"C:\ProgramData\Microsoft\Windows Defender\Platform")
+        if platform_dir.is_dir():
+            for exe in sorted(platform_dir.glob("*/MpCmdRun.exe"), reverse=True):
+                candidates.append(str(exe))
+        candidates.append(r"C:\Program Files\Windows Defender\MpCmdRun.exe")
+        exe_path = next((c for c in candidates if Path(c).is_file()), "")
+        if not exe_path:
+            return "❌ Windows Defender (MpCmdRun.exe) इस सिस्टम पर नहीं मिला।"
 
+        proc = await asyncio.create_subprocess_exec(
+            exe_path,
+            "-Scan",
+            "-ScanType",
+            "1",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            )
-        except FileNotFoundError:
-            proc = await asyncio.create_subprocess_exec(
-                *alt_cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            return "⚠️ सिस्टम स्कैन समय सीमा (3 मिनट) पार कर गया।"
 
-        stdout, stderr = await proc.communicate()
-
-        output = stdout.decode().strip()
+        output = stdout.decode(errors="replace").strip()
+        err_text = stderr.decode(errors="replace").strip()
+        if proc.returncode not in (0, 2):
+            detail = (err_text or output)[-500:]
+            return f"❌ स्कैन विफल (exit {proc.returncode}):\n\n{detail}"
         if "Scan starting" in output or "Scan completed" in output:
             return f"🛡️ सिस्टम स्कैन पूरा हुआ:\n\n{output[-500:]}"
         else:

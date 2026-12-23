@@ -56,10 +56,13 @@ _SAFE_SUBDIRS = ("Documents", "Desktop", "Downloads")
 _SEND_FILE_RE = re.compile(r"^\s*(?:send\s+(?:me\s+)?(?:the\s+)?file|fetch\s+file|get\s+file)\s+(.+?)\s*$", re.I)
 _DENY_REPLY_RE = re.compile(r"^\s*(?:deny|no|cancel|reject|abort|stop)\s*$", re.I)
 _OTP_REPLY_RE = re.compile(r"^\s*(\d{4})\s*$")
-_DELETE_RE = re.compile(r"\b(?:delete|remove|erase|unlink|rm)\b\s+(?:the\s+)?(?:file|folder)?\s*(.+)", re.I)
+_DELETE_RE = re.compile(
+    r"^\s*(?:delete|remove|erase|unlink|rm)\b\s+(?:the\s+)?(?:file|document)\s+(.+)",
+    re.I,
+)
 _TERMINAL_RE = re.compile(r"^\s*(?:run\s+(?:terminal|cmd|shell|command)|exec(?:ute)?)\s*[:\-]?\s*(.+)", re.I)
 _SHUTDOWN_RE = re.compile(r"\b(?:shut\s*down|power\s*off|turn\s*off\s+(?:the\s+)?pc)\b", re.I)
-_RESTART_RE = re.compile(r"\b(?:restart|reboot)\b(?:\s+(?:the\s+)?(?:pc|computer|system))?", re.I)
+_RESTART_RE = re.compile(r"(?:^\s*/?(?:restart|reboot)\s*$|\b(?:restart|reboot)\s+(?:the\s+|my\s+)?(?:pc|computer|system|windows|laptop)\b)", re.I)
 _LOCK_RE = re.compile(r"\b(?:lock\s+(?:the\s+)?(?:pc|screen|workstation|computer)|^/lock$)\b", re.I)
 _SCREENSHOT_RE = re.compile(r"^\s*/?(?:screenshot|screen\s*shot|snap\s*screen|capture\s*screen)\s*$", re.I)
 _WEBCAM_RE = re.compile(r"^\s*/?(?:webcam|camera|photo|selfie|webcam\s*shot|cam\s*shot)\s*$", re.I)
@@ -473,9 +476,9 @@ def _route_via_gemini_sync(command: str) -> str:
 
     def search_local_docs(query: str) -> str:
         """Search locally indexed PDFs, docs, and code files using hybrid RAG."""
-        from Tools.local_rag_tool import search_my_files_sync
+        from Tools.local_rag_tool import _format_citations_for_agent, search_my_files_sync
 
-        return search_my_files_sync(query, top_k=4)
+        return _format_citations_for_agent(query, search_my_files_sync(query, top_k=4))
 
     def add_reminder(task: str, minutes: int = 10) -> str:
         """Set a desktop reminder after N minutes."""
@@ -689,10 +692,10 @@ class NeonizeWhatsAppAdapter(WhatsAppAdapter):
 
 
 def verify_whatsapp_signature(raw_body: bytes, signature_header: str) -> bool:
-    """Verify Meta X-Hub-Signature-256 HMAC when WHATSAPP_APP_SECRET is set."""
+    """Verify Meta X-Hub-Signature-256 HMAC. Fails closed when WHATSAPP_APP_SECRET is unset."""
     secret = _get_secret("WHATSAPP_APP_SECRET")
     if not secret:
-        return True
+        return os.getenv("NOVA_ALLOW_UNSIGNED_WEBHOOK", "").strip().lower() in ("1", "true", "yes")
     if not signature_header or not signature_header.startswith("sha256="):
         return False
     expected = "sha256=" + hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
@@ -866,6 +869,15 @@ class RemoteBridge:
 
         if _SCREENSHOT_RE.match(raw):
             try:
+                from Tools.screen_analyzer import _get_active_window_title, is_sensitive_screen
+
+                win_title = await asyncio.to_thread(_get_active_window_title)
+                sensitive = is_sensitive_screen(win_title)
+                if sensitive:
+                    msg = f"Screenshot blocked by Privacy Shield ({sensitive})."
+                    record_audit(channel, owner_key, "screenshot", "blocked", sensitive)
+                    await send_text(msg)
+                    return
                 jpg = await asyncio.to_thread(_capture_screenshot_jpeg)
                 await send_image(jpg, "Desktop screenshot")
                 record_audit(channel, owner_key, "screenshot", "ok", f"{len(jpg)} bytes")
@@ -964,16 +976,26 @@ class RemoteBridge:
             )
             return
 
-        # High-risk: delete file
+        # High-risk: delete file (resolve exact path before asking for approval)
         m_del = _DELETE_RE.search(raw)
         if m_del:
             target = m_del.group(1).strip()
+            fp, err = await asyncio.to_thread(find_user_file, target)
+            if fp is None:
+                await send_text(err or f"No file found matching '{target[:100]}'.")
+                record_audit(channel, owner_key, "delete_file", "not_found", target[:100])
+                return
+
+            async def _unlink_resolved(path: Path = fp) -> str:
+                await asyncio.to_thread(path.unlink)
+                return f"Deleted '{path.name}'."
+
             await self._request_and_execute(
                 channel=channel,
                 owner_key=owner_key,
                 action="delete_file",
-                summary=f"Delete file matching '{target[:100]}'",
-                execute_fn=lambda: asyncio.to_thread(_execute_delete_file, target),
+                summary=f"Delete file '{fp}'",
+                execute_fn=_unlink_resolved,
                 send_prompt=send_approval_prompt,
                 send_reply=send_text,
             )

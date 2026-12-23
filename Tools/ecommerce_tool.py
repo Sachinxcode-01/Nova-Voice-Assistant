@@ -1014,9 +1014,10 @@ def _select_variant_sync(page: Any, size: str, color: str) -> tuple[bool, str]:
 
     if color:
         clean_color = color.strip()
+        esc_color = clean_color.replace("\\", "\\\\").replace("'", "\\'")
         try:
             color_loc = page.locator(
-                f"button:has-text('{clean_color}'), [title*='{clean_color}' i], [aria-label*='{clean_color}' i]"
+                f"button:has-text('{esc_color}'), [title*='{esc_color}' i], [aria-label*='{esc_color}' i]"
             ).first
             if color_loc.count() > 0:
                 txt = (color_loc.inner_text(timeout=1000) or clean_color).strip()
@@ -1044,12 +1045,13 @@ def _select_variant_sync(page: Any, size: str, color: str) -> tuple[bool, str]:
             pass
 
         # Size pill buttons (Flipkart / AJIO)
+        esc_size = clean_size.replace("\\", "\\\\").replace("'", "\\'")
         for sel in (
-            f"div.size-variant-item:has-text('{clean_size}')",
-            f"button:text-is('{clean_size}')",
-            f"li:text-is('{clean_size}')",
-            f"a:text-is('{clean_size}')",
-            f"div.swatch-item:has-text('{clean_size}')",
+            f"div.size-variant-item:has-text('{esc_size}')",
+            f"button:text-is('{esc_size}')",
+            f"li:text-is('{esc_size}')",
+            f"a:text-is('{esc_size}')",
+            f"div.swatch-item:has-text('{esc_size}')",
         ):
             try:
                 loc = page.locator(sel).first
@@ -1153,7 +1155,6 @@ def _add_to_cart_playwright_sync(
                 "flipkart": (
                     "button:has-text('Add to cart')",
                     "button:has-text('ADD TO CART')",
-                    "button:has-text('Go to cart')",
                 ),
                 "ajio": (
                     "div.btn-gold:has-text('ADD TO BAG')",

@@ -116,7 +116,7 @@ async def system_power_action(action: Literal["shutdown", "restart", "lock", "sl
         
         elif action == "sleep":
             if system == "Windows":
-                await asyncio.to_thread(os.system, "rundll32.exe powrprof.dll,SetSuspendState 0,1,0")
+                await asyncio.to_thread(ctypes.windll.powrprof.SetSuspendState, False, False, False)
                 return f"✅ {action_messages['sleep']}"
             
             elif system == "Linux":
@@ -189,7 +189,7 @@ async def get_system_info() -> str:
             network_status = "❌ Not Connected"
 
         # CPU & RAM
-        cpu_percent = psutil.cpu_percent(interval=1)
+        cpu_percent = await asyncio.to_thread(psutil.cpu_percent, 0.5)
         ram = psutil.virtual_memory()
         ram_percent = ram.percent
         ram_total_gb = round(ram.total / (1024 ** 3), 1)

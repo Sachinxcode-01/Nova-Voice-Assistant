@@ -731,6 +731,7 @@ class EmotionEngine:
             if mood != "neutral" or not self._history or self._history[-1][1] != "neutral":
                 self._history.append((ts, mood, conf))
 
+            effective_crisis = crisis or (self._current.crisis and prev_age < 120.0 and text_mood not in ("happy", "calm"))
             snap = EmotionSnapshot(
                 mood=mood,
                 intensity=_intensity_from_score(conf) if mood != "neutral" else "mild",
@@ -739,7 +740,7 @@ class EmotionEngine:
                 source=source,
                 late_night=late,
                 acoustic_hint=self._last_acoustic_hint,
-                crisis=crisis,
+                crisis=effective_crisis,
                 honesty_requested=honesty_req,
                 updated_at=ts,
             )

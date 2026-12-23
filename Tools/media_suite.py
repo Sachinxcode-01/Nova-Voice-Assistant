@@ -695,6 +695,15 @@ def _compress_video_sync(
     return f"Compressed ({label}): {_fmt_size(before)} -> {_fmt_size(after)} ({pct:.1f}% saved) -> {out}"
 
 
+def _time_to_seconds(ts: str) -> float:
+    parts = [float(p) for p in ts.split(":")]
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        return parts[0] * 60.0 + parts[1]
+    return parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]
+
+
 def _trim_media_sync(
     input_path: str = "",
     start: str = "0",
@@ -713,9 +722,13 @@ def _trim_media_sync(
 
     args: list[str] = []
     if not accurate:
+        # With -ss before -i, FFmpeg resets timestamps to 0, so pass -t duration.
         args += ["-ss", ss, "-i", str(src)]
         if to:
-            args += ["-to", to]
+            seg_len = _time_to_seconds(to) - _time_to_seconds(ss)
+            if seg_len <= 0:
+                raise ValueError(f"End timestamp ({to}) must be after start ({ss}).")
+            args += ["-t", f"{seg_len:.3f}"]
         else:
             args += ["-t", f"{float(duration):.3f}"]
         args += ["-c", "copy", str(out)]

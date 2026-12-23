@@ -534,7 +534,7 @@ def summarize_local_document_sync(file_name: str) -> str:
     db = _open_db()
     table = _get_or_open_table(db)
     if table is None:
-        return f"Local RAG database is empty. Index a folder first."
+        return "Local RAG database is empty. Index a folder first."
     rows = table.search().where(f"file_path = '{_escape_sql_str(matched_path)}'").limit(24).to_list()
     rows.sort(key=lambda r: (int(r.get("page_number") or 1), int(r.get("chunk_index") or 0)))
     if not rows:
@@ -619,6 +619,7 @@ class RagFolderWatcher:
     def start(self, folders: Optional[List[str]] = None) -> bool:
         target_folders = [f for f in (folders if folders is not None else load_watched_folders()) if Path(f).is_dir()]
         if not target_folders:
+            self.stop()
             return False
         try:
             from watchdog.events import FileSystemEventHandler  # type: ignore[import-not-found]

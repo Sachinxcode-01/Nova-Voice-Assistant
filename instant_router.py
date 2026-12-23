@@ -57,8 +57,14 @@ _TABS = {
     re.compile(r"^zoom\s+in$", re.I): ("ctrl+=", "Zoomed in"),
     re.compile(r"^zoom\s+out$", re.I): ("ctrl+-", "Zoomed out"),
     re.compile(r"^switch\s+window$", re.I): ("alt+tab", "Switched window"),
-    re.compile(r"^(?:go\s+back|previous\s+page|peeche\s+jao)$", re.I): ("alt+left", "Went back"),
-    re.compile(r"^(?:go\s+forward|next\s+page|aage\s+jao)$", re.I): ("alt+right", "Went forward"),
+    re.compile(r"^(?:go\s+back|previous\s+page|peeche\s+jao)$", re.I): (
+        "alt+left",
+        "Went back",
+    ),
+    re.compile(r"^(?:go\s+forward|next\s+page|aage\s+jao)$", re.I): (
+        "alt+right",
+        "Went forward",
+    ),
 }
 _TIME_RE = re.compile(
     r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?time(?:\s+now)?|time\s+kya\s+hai|kitne\s+baje\s+hain)\??$",
@@ -93,20 +99,36 @@ _CONTINUITY_OPEN_URL_RE = re.compile(
     re.I,
 )
 _MEDIA_MAP = {
-    re.compile(r"^(?:mute|unmute)(?:\s+(?:sound|audio|volume))?$", re.I): (0xAD, "Toggled mute."),
+    re.compile(r"^(?:mute|unmute)(?:\s+(?:sound|audio|volume))?$", re.I): (
+        0xAD,
+        "Toggled mute.",
+    ),
     re.compile(r"^(?:volume\s+up|awaaz\s+badhao)$", re.I): (0xAF, "Volume up."),
     re.compile(r"^(?:volume\s+down|awaaz\s+kam\s+karo)$", re.I): (0xAE, "Volume down."),
-    re.compile(r"^(?:play|pause|resume|play\s+pause|gaana\s+roko)$", re.I): (0xB3, "Toggled playback."),
-    re.compile(r"^(?:next\s+(?:song|track)|skip\s+(?:song|track)|agla\s+gaana)$", re.I): (0xB0, "Next track."),
-    re.compile(r"^(?:previous\s+(?:song|track)|pichla\s+gaana)$", re.I): (0xB1, "Previous track."),
+    re.compile(r"^(?:play|pause|resume|play\s+pause|gaana\s+roko)$", re.I): (
+        0xB3,
+        "Toggled playback.",
+    ),
+    re.compile(
+        r"^(?:next\s+(?:song|track)|skip\s+(?:song|track)|agla\s+gaana)$", re.I
+    ): (0xB0, "Next track."),
+    re.compile(r"^(?:previous\s+(?:song|track)|pichla\s+gaana)$", re.I): (
+        0xB1,
+        "Previous track.",
+    ),
 }
 _MODE = re.compile(
     r"^(?:(?:switch\s+to|change(?:\s+to)?|set(?:\s+mode\s+to)?|use|go\s+to|enter)\s+)?"
     r"(dry[\s-]?run|background|drive|guide)(?:\s+mode)?$",
     re.I,
 )
+_COMMON_TLDS = (
+    r"com|org|net|edu|gov|io|co|in|ai|dev|app|me|info|biz|tv|xyz|gg|"
+    r"us|uk|ca|au|de|fr|jp|ru|br|nl|se|ch|eu|online|site|store|tech|cloud|"
+    r"live|news|blog|shop|pro|club|wiki|social|space|fun|top|page|link|fm|ly"
+)
 _DOMAIN = re.compile(
-    r"^(?:https?://)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}"
+    rf"^(?:https?://)?(?:[a-z0-9](?:[a-z0-9-]{{0,61}}[a-z0-9])?\.)+(?:{_COMMON_TLDS})"
     r"(?::\d{1,5})?(?:/\S*)?$",
     re.I,
 )
@@ -170,7 +192,9 @@ def match(text: str, now: Optional[float] = None) -> Optional[InstantAction]:
     if _CONTINUITY_INBOX_RE.match(low):
         return InstantAction("continuity_inbox", reply="Checking phone inbox.")
     if _CONTINUITY_SHOT_RE.match(low):
-        return InstantAction("continuity_screenshot", reply="Sending screenshot to phone.")
+        return InstantAction(
+            "continuity_screenshot", reply="Sending screenshot to phone."
+        )
     if _CONTINUITY_OPEN_URL_RE.match(low):
         return InstantAction("continuity_open_url", reply="Opening latest phone link.")
 
@@ -306,9 +330,17 @@ async def execute_instant(text: str) -> tuple[bool, str]:
             import ctypes
             import os
 
+            from safety_gate import safety_gate
+
+            if (
+                safety_gate.get_mode() in ("dry-run", "guide")
+                or safety_gate.is_aborted()
+            ):
+                return True, f"Media key blocked ({safety_gate.get_mode()} mode)."
             if os.name == "nt":
-                ctypes.windll.user32.keybd_event(action.amount, 0, 0, 0)
-                ctypes.windll.user32.keybd_event(action.amount, 0, 2, 0)
+                with safety_gate.internal_action():
+                    ctypes.windll.user32.keybd_event(action.amount, 0, 0, 0)
+                    ctypes.windll.user32.keybd_event(action.amount, 0, 2, 0)
             return True, action.reply
         if action.kind == "developer_mode":
             from Tools.developer_mode import turn_on_developer_mode
@@ -336,11 +368,16 @@ async def execute_instant(text: str) -> tuple[bool, str]:
             result = await send_screenshot_to_phone()
             return True, str(result)
         if action.kind == "continuity_open_url":
-            from Tools.continuity_bridge import _is_safe_http_url, list_handoff_items
+            from Tools.continuity_bridge import _is_safe_http_url, _list_handoff_items
 
-            items = list_handoff_items(direction="phone_to_pc", limit=20)
+            items = _list_handoff_items(direction="phone_to_pc", limit=20)
             url_item = next(
-                (it for it in items if it.get("kind") == "url" and _is_safe_http_url(str(it.get("content") or ""))),
+                (
+                    it
+                    for it in items
+                    if it.get("kind") == "url"
+                    and _is_safe_http_url(str(it.get("content") or ""))
+                ),
                 None,
             )
             if not url_item:

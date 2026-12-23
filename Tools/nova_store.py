@@ -7,6 +7,7 @@ OTPs, passwords, aur card numbers ko `redact()` hide kar deta hai.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -16,6 +17,8 @@ import time
 from collections import deque
 from pathlib import Path
 from typing import Any
+
+_INITIALIZED_DBS: set[str] = set()
 
 HIDDEN = "[hidden]"
 
@@ -138,10 +141,14 @@ def wrap_untrusted(source: str, data: Any) -> str:
 
 
 def connect() -> sqlite3.Connection:
-    """Open nova.db and make sure all core tables exist."""
-    con = sqlite3.connect(str(get_db_path()), timeout=10)
-    con.executescript(
-        """
+    """Open nova.db with WAL/busy_timeout and ensure core tables exist."""
+    db_path = str(get_db_path())
+    con = sqlite3.connect(db_path, timeout=10)
+    con.execute("PRAGMA busy_timeout=5000")
+    if db_path not in _INITIALIZED_DBS or not os.path.exists(db_path):
+        con.execute("PRAGMA journal_mode=WAL")
+        con.executescript(
+            """
         CREATE TABLE IF NOT EXISTS actions (
             ts REAL,
             channel TEXT,
@@ -181,7 +188,8 @@ def connect() -> sqlite3.Connection:
             v TEXT
         );
         """
-    )
+        )
+        _INITIALIZED_DBS.add(db_path)
     return con
 
 
@@ -200,7 +208,7 @@ def archive_memory_turns(turns: list[dict[str, Any]]) -> int:
     ]
     if not rows:
         return 0
-    with _LOCK, connect() as con:
+    with _LOCK, contextlib.closing(connect()) as con, con:
         con.executemany(
             "INSERT INTO memory_archive (role, content, ts) VALUES (?, ?, ?)",
             rows,
@@ -214,7 +222,7 @@ def search_memory_archive(query: str, limit: int = 10) -> list[dict[str, str]]:
     if not needle:
         return []
     capped = max(1, min(int(limit or 10), 50))
-    with _LOCK, connect() as con:
+    with _LOCK, contextlib.closing(connect()) as con:
         rows = con.execute(
             "SELECT role, content, ts FROM memory_archive "
             "WHERE content LIKE ? ORDER BY id DESC LIMIT ?",
@@ -227,13 +235,13 @@ def search_memory_archive(query: str, limit: int = 10) -> list[dict[str, str]]:
 
 
 def kv_get(key: str, default: str | None = None) -> str | None:
-    with _LOCK, connect() as con:
+    with _LOCK, contextlib.closing(connect()) as con:
         row = con.execute("SELECT v FROM kv WHERE k = ?", (key,)).fetchone()
     return row[0] if row else default
 
 
 def kv_set(key: str, value: str) -> None:
-    with _LOCK, connect() as con:
+    with _LOCK, contextlib.closing(connect()) as con, con:
         con.execute("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", (key, value))
 
 
@@ -246,7 +254,7 @@ def log_action(channel: str, tool: str, args: Any, result: str) -> None:
         redact(json.dumps(args, ensure_ascii=False, default=str))[:500],
         redact(str(result))[:500],
     )
-    with _LOCK, connect() as con:
+    with _LOCK, contextlib.closing(connect()) as con, con:
         con.execute(
             "INSERT INTO actions (ts, channel, tool, args, result) VALUES (?, ?, ?, ?, ?)",
             row,
@@ -258,7 +266,7 @@ def log_action(channel: str, tool: str, args: Any, result: str) -> None:
 
 def recent_actions(limit: int = 50) -> list[dict[str, Any]]:
     capped = max(1, min(int(limit or 50), 500))
-    with _LOCK, connect() as con:
+    with _LOCK, contextlib.closing(connect()) as con:
         rows = con.execute(
             "SELECT ts, channel, tool, args, result FROM actions ORDER BY rowid DESC LIMIT ?",
             (capped,),

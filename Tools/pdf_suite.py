@@ -54,7 +54,17 @@ _REDACT_PRESETS: Dict[str, str] = {
 }
 
 _IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff")
-_OFFICE_EXTS = (".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp")
+_OFFICE_EXTS = (
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".odt",
+    ".ods",
+    ".odp",
+)
 
 
 def _downloads_dir() -> Path:
@@ -134,14 +144,23 @@ def _split_paths(raw: str | Sequence[str]) -> List[str]:
                 return [str(p).strip() for p in parsed if str(p).strip()]
         except ValueError:
             pass
-    sep = ";" if ";" in text else ("," if "," in text and not Path(text).exists() else "\n")
+    sep = (
+        ";"
+        if ";" in text
+        else ("," if "," in text and not Path(text).exists() else "\n")
+    )
     return [p.strip().strip('"').strip("'") for p in text.split(sep) if p.strip()]
 
 
-def _ensure_input(path: str, title: str = "Select PDF", exts: Sequence[str] = (".pdf",)) -> Path:
+def _ensure_input(
+    path: str, title: str = "Select PDF", exts: Sequence[str] = (".pdf",)
+) -> Path:
     val = (path or "").strip().strip('"').strip("'")
     if not val:
-        ft = [("Supported files", " ".join(f"*{e}" for e in exts)), ("All files", "*.*")]
+        ft = [
+            ("Supported files", " ".join(f"*{e}" for e in exts)),
+            ("All files", "*.*"),
+        ]
         val = _pick_file(title, ft)
     if not val:
         raise ValueError("No file selected.")
@@ -152,11 +171,16 @@ def _ensure_input(path: str, title: str = "Select PDF", exts: Sequence[str] = ("
 
 
 def _ensure_inputs(
-    raw: str | Sequence[str], title: str = "Select files", exts: Sequence[str] = (".pdf",)
+    raw: str | Sequence[str],
+    title: str = "Select files",
+    exts: Sequence[str] = (".pdf",),
 ) -> List[Path]:
     items = _split_paths(raw)
     if not items:
-        ft = [("Supported files", " ".join(f"*{e}" for e in exts)), ("All files", "*.*")]
+        ft = [
+            ("Supported files", " ".join(f"*{e}" for e in exts)),
+            ("All files", "*.*"),
+        ]
         items = _pick_files(title, ft)
     if not items:
         raise ValueError("No files selected.")
@@ -211,20 +235,30 @@ def _parse_range_groups(spec: str, total_pages: int) -> List[List[int]]:
     return groups
 
 
-def _parse_hex_color(value: str | Sequence[float] | None, default: Tuple[float, float, float] = (0, 0, 0)) -> Tuple[float, float, float]:
+def _parse_hex_color(
+    value: str | Sequence[float] | None, default: Tuple[float, float, float] = (0, 0, 0)
+) -> Tuple[float, float, float]:
     if value is None or value == "":
         return default
     if isinstance(value, (list, tuple)) and len(value) == 3:
         vals = [float(x) for x in value]
         if max(vals) > 1.0:
             vals = [v / 255.0 for v in vals]
-        return (max(0.0, min(1.0, vals[0])), max(0.0, min(1.0, vals[1])), max(0.0, min(1.0, vals[2])))
+        return (
+            max(0.0, min(1.0, vals[0])),
+            max(0.0, min(1.0, vals[1])),
+            max(0.0, min(1.0, vals[2])),
+        )
     s = str(value).strip().lstrip("#")
     if len(s) == 3:
         s = "".join(c * 2 for c in s)
     if len(s) == 6:
         try:
-            return (int(s[0:2], 16) / 255.0, int(s[2:4], 16) / 255.0, int(s[4:6], 16) / 255.0)
+            return (
+                int(s[0:2], 16) / 255.0,
+                int(s[2:4], 16) / 255.0,
+                int(s[4:6], 16) / 255.0,
+            )
         except ValueError:
             pass
     named = {
@@ -292,19 +326,32 @@ def _find_unicode_font_path() -> Optional[str]:
     return None
 
 
-def _call_ai_text(system_prompt: str, user_prompt: str, image_bytes: bytes | None = None, mime: str = "image/png") -> str:
+def _call_ai_text(
+    system_prompt: str,
+    user_prompt: str,
+    image_bytes: bytes | None = None,
+    mime: str = "image/png",
+) -> str:
     """Call Gemini (preferred) with Groq text fallback using repo env keys."""
-    google_key = os.getenv("GOOGLE_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()
+    google_key = (
+        os.getenv("GOOGLE_API_KEY", "").strip()
+        or os.getenv("GEMINI_API_KEY", "").strip()
+    )
     if google_key:
         try:
             from google import genai
             from google.genai import types as genai_types
 
             client = genai.Client(api_key=google_key)
-            model = os.getenv("NOVA_PDF_AI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+            model = (
+                os.getenv("NOVA_PDF_AI_MODEL", "gemini-2.5-flash").strip()
+                or "gemini-2.5-flash"
+            )
             contents: List[Any] = [user_prompt]
             if image_bytes is not None:
-                contents.append(genai_types.Part.from_bytes(data=image_bytes, mime_type=mime))
+                contents.append(
+                    genai_types.Part.from_bytes(data=image_bytes, mime_type=mime)
+                )
             resp = client.models.generate_content(
                 model=model,
                 contents=contents,
@@ -326,7 +373,10 @@ def _call_ai_text(system_prompt: str, user_prompt: str, image_bytes: bytes | Non
 
         resp = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {groq_key}",
+                "Content-Type": "application/json",
+            },
             json={
                 "model": os.getenv("NOVA_PDF_GROQ_MODEL", "llama-3.3-70b-versatile"),
                 "messages": [
@@ -341,10 +391,18 @@ def _call_ai_text(system_prompt: str, user_prompt: str, image_bytes: bytes | Non
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"].strip()
 
-    raise RuntimeError("No AI API key configured (set GOOGLE_API_KEY/GEMINI_API_KEY or GROQ_API_KEY).")
+    raise RuntimeError(
+        "No AI API key configured (set GOOGLE_API_KEY/GEMINI_API_KEY or GROQ_API_KEY)."
+    )
 
 
-def _anchor_point(rect: fitz.Rect, position: str, margin: float, box_w: float = 0.0, box_h: float = 0.0) -> Tuple[float, float]:
+def _anchor_point(
+    rect: fitz.Rect,
+    position: str,
+    margin: float,
+    box_w: float = 0.0,
+    box_h: float = 0.0,
+) -> Tuple[float, float]:
     pos = (position or "bottom-center").strip().lower()
     if pos == "center":
         return ((rect.width - box_w) / 2.0, (rect.height - box_h) / 2.0)
@@ -400,7 +458,11 @@ def _split_pdf_sync(
     output_dir: str = "",
 ) -> str:
     src_path = _ensure_input(input_path, "Select PDF to split", (".pdf",))
-    out_dir = Path(output_dir).expanduser() if output_dir.strip() else _downloads_dir() / f"{src_path.stem}_split"
+    out_dir = (
+        Path(output_dir).expanduser()
+        if output_dir.strip()
+        else _downloads_dir() / f"{src_path.stem}_split"
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     saved: List[Path] = []
     with fitz.open(str(src_path)) as doc:
@@ -410,7 +472,9 @@ def _split_pdf_sync(
             groups = [[i] for i in range(total)]
         elif m == "every_n":
             step = max(1, int(every_n))
-            groups = [list(range(i, min(i + step, total))) for i in range(0, total, step)]
+            groups = [
+                list(range(i, min(i + step, total))) for i in range(0, total, step)
+            ]
         else:
             groups = _parse_range_groups(pages, total)
         if not groups:
@@ -428,7 +492,9 @@ def _split_pdf_sync(
     return f"Split {src_path.name} into {len(saved)} file(s) in {out_dir}"
 
 
-def _compress_pdf_sync(input_path: str, level: str = "medium", output_path: str = "") -> str:
+def _compress_pdf_sync(
+    input_path: str, level: str = "medium", output_path: str = ""
+) -> str:
     src_path = _ensure_input(input_path, "Select PDF to compress", (".pdf",))
     out = _resolve_output_path(src_path, output_path, "compressed", ".pdf")
     lvl = (level or "medium").strip().lower()
@@ -515,7 +581,9 @@ def _pdf_to_powerpoint_sync(
     from pptx.dml.color import RGBColor
     from pptx.util import Inches, Pt
 
-    src_path = _ensure_input(input_path, "Select PDF to convert to PowerPoint", (".pdf",))
+    src_path = _ensure_input(
+        input_path, "Select PDF to convert to PowerPoint", (".pdf",)
+    )
     out = _resolve_output_path(src_path, output_path, "slides", ".pptx")
     prs = Presentation()
     blank = prs.slide_layouts[6]
@@ -526,7 +594,10 @@ def _pdf_to_powerpoint_sync(
             raise ValueError("No valid pages to convert.")
         first_rect = doc[indices[0]].rect
         slide_w_in = 10.0
-        slide_h_in = max(4.0, min(14.0, slide_w_in * (first_rect.height / max(1.0, first_rect.width))))
+        slide_h_in = max(
+            4.0,
+            min(14.0, slide_w_in * (first_rect.height / max(1.0, first_rect.width))),
+        )
         prs.slide_width = Inches(slide_w_in)
         prs.slide_height = Inches(slide_h_in)
 
@@ -538,7 +609,13 @@ def _pdf_to_powerpoint_sync(
                     pix = page.get_pixmap(dpi=150, alpha=False)
                     img_p = Path(td) / f"s_{i}.jpg"
                     pix.save(str(img_p))
-                    slide.shapes.add_picture(str(img_p), Inches(0), Inches(0), prs.slide_width, prs.slide_height)
+                    slide.shapes.add_picture(
+                        str(img_p),
+                        Inches(0),
+                        Inches(0),
+                        prs.slide_width,
+                        prs.slide_height,
+                    )
                     continue
 
                 sx = slide_w_in / max(1.0, page.rect.width)
@@ -577,7 +654,9 @@ def _pdf_to_powerpoint_sync(
                     top = max(0.0, bbox[1] * sy)
                     w = max(0.5, (bbox[2] - bbox[0]) * sx + 0.15)
                     h = max(0.25, (bbox[3] - bbox[1]) * sy + 0.08)
-                    tb = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(w), Inches(h))
+                    tb = slide.shapes.add_textbox(
+                        Inches(left), Inches(top), Inches(w), Inches(h)
+                    )
                     tf = tb.text_frame
                     tf.word_wrap = True
                     for li, line in enumerate(lines):
@@ -588,11 +667,26 @@ def _pdf_to_powerpoint_sync(
                                 continue
                             run = p.add_run()
                             run.text = txt
-                            run.font.size = Pt(max(7.0, min(60.0, float(sp.get("size", 11.0)) * (slide_w_in * 72.0 / max(1.0, page.rect.width)))))
+                            run.font.size = Pt(
+                                max(
+                                    7.0,
+                                    min(
+                                        60.0,
+                                        float(sp.get("size", 11.0))
+                                        * (
+                                            slide_w_in
+                                            * 72.0
+                                            / max(1.0, page.rect.width)
+                                        ),
+                                    ),
+                                )
+                            )
                             run.font.bold = bool(int(sp.get("flags", 0)) & 16)
                             run.font.italic = bool(int(sp.get("flags", 0)) & 2)
                             rgb = int(sp.get("color", 0))
-                            run.font.color.rgb = RGBColor((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF)
+                            run.font.color.rgb = RGBColor(
+                                (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF
+                            )
     prs.save(str(out))
     return f"Converted PDF to PowerPoint ({len(indices)} slide(s)) -> {out}"
 
@@ -617,7 +711,7 @@ def _pdf_to_excel_sync(input_path: str, output_path: str = "", pages: str = "") 
             tables = page.extract_tables() or []
             if tables:
                 for ti, tbl in enumerate(tables, 1):
-                    ws = wb.create_sheet(title=f"P{pno+1}_T{ti}"[:31])
+                    ws = wb.create_sheet(title=f"P{pno + 1}_T{ti}"[:31])
                     for ri, row in enumerate(tbl, 1):
                         cleaned = ["" if c is None else str(c).strip() for c in row]
                         ws.append(cleaned)
@@ -628,18 +722,26 @@ def _pdf_to_excel_sync(input_path: str, output_path: str = "", pages: str = "") 
                     ws.freeze_panes = "A2"
                     for col in ws.columns:
                         width = max(len(str(c.value or "")) for c in col) + 3
-                        ws.column_dimensions[col[0].column_letter].width = min(60, max(10, width))
+                        ws.column_dimensions[col[0].column_letter].width = min(
+                            60, max(10, width)
+                        )
                     sheets += 1
             else:
                 text = page.extract_text(layout=True) or ""
-                rows = [re.split(r"\s{2,}", ln.strip()) for ln in text.splitlines() if ln.strip()]
+                rows = [
+                    re.split(r"\s{2,}", ln.strip())
+                    for ln in text.splitlines()
+                    if ln.strip()
+                ]
                 if rows:
-                    ws = wb.create_sheet(title=f"Page_{pno+1}"[:31])
+                    ws = wb.create_sheet(title=f"Page_{pno + 1}"[:31])
                     for r in rows:
                         ws.append(r)
                     for col in ws.columns:
                         width = max(len(str(c.value or "")) for c in col) + 3
-                        ws.column_dimensions[col[0].column_letter].width = min(60, max(10, width))
+                        ws.column_dimensions[col[0].column_letter].width = min(
+                            60, max(10, width)
+                        )
                     sheets += 1
     if sheets == 0:
         ws = wb.create_sheet(title="Sheet1")
@@ -649,7 +751,9 @@ def _pdf_to_excel_sync(input_path: str, output_path: str = "", pages: str = "") 
 
 
 def _office_to_pdf_sync(input_path: str, output_path: str = "") -> str:
-    src_path = _ensure_input(input_path, "Select Word/Excel/PowerPoint file", _OFFICE_EXTS)
+    src_path = _ensure_input(
+        input_path, "Select Word/Excel/PowerPoint file", _OFFICE_EXTS
+    )
     ext = src_path.suffix.lower()
     out = _resolve_output_path(src_path, output_path, "converted", ".pdf")
 
@@ -697,12 +801,23 @@ def _office_to_pdf_sync(input_path: str, output_path: str = "") -> str:
 
     # 2. Fallback: LibreOffice headless
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
-    if not soffice and Path(r"C:\Program Files\LibreOffice\program\soffice.exe").is_file():
+    if (
+        not soffice
+        and Path(r"C:\Program Files\LibreOffice\program\soffice.exe").is_file()
+    ):
         soffice = r"C:\Program Files\LibreOffice\program\soffice.exe"
     if soffice:
         with tempfile.TemporaryDirectory() as td:
             res = subprocess.run(
-                [soffice, "--headless", "--convert-to", "pdf", "--outdir", td, str(src_path)],
+                [
+                    soffice,
+                    "--headless",
+                    "--convert-to",
+                    "pdf",
+                    "--outdir",
+                    td,
+                    str(src_path),
+                ],
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -713,15 +828,23 @@ def _office_to_pdf_sync(input_path: str, output_path: str = "") -> str:
                 return f"Converted {src_path.name} to PDF (LibreOffice) -> {out}"
             last_err = res.stderr.strip() or res.stdout.strip() or last_err
 
-    raise RuntimeError(f"Could not convert {src_path.name} to PDF (install MS Office or LibreOffice). Detail: {last_err}")
+    raise RuntimeError(
+        f"Could not convert {src_path.name} to PDF (install MS Office or LibreOffice). Detail: {last_err}"
+    )
 
 
 def _edit_pdf_sync(input_path: str, operations_json: str, output_path: str = "") -> str:
     src_path = _ensure_input(input_path, "Select PDF to edit", (".pdf",))
     out = _resolve_output_path(src_path, output_path, "edited", ".pdf")
-    ops = json.loads(operations_json) if isinstance(operations_json, str) else operations_json
+    ops = (
+        json.loads(operations_json)
+        if isinstance(operations_json, str)
+        else operations_json
+    )
     if not isinstance(ops, list) or not ops:
-        raise ValueError("operations_json must be a non-empty JSON list of edit operations.")
+        raise ValueError(
+            "operations_json must be a non-empty JSON list of edit operations."
+        )
 
     applied = 0
     with fitz.open(str(src_path)) as doc:
@@ -754,7 +877,11 @@ def _edit_pdf_sync(input_path: str, operations_json: str, output_path: str = "")
                 y = float(op.get("y", 50))
                 w = float(op.get("width", 150))
                 h = float(op.get("height", 100))
-                page.insert_image(fitz.Rect(x, y, x + w, y + h), filename=str(img_p), keep_proportion=True)
+                page.insert_image(
+                    fitz.Rect(x, y, x + w, y + h),
+                    filename=str(img_p),
+                    keep_proportion=True,
+                )
                 applied += 1
             elif kind == "rect":
                 r = fitz.Rect(*[float(v) for v in op["rect"]])
@@ -783,16 +910,24 @@ def _edit_pdf_sync(input_path: str, operations_json: str, output_path: str = "")
                     rects = page.search_for(str(op.get("text", "")))
                 for r in rects:
                     annot = page.add_highlight_annot(r)
-                    annot.set_colors(stroke=_parse_hex_color(op.get("color", "#FFE066")))
+                    annot.set_colors(
+                        stroke=_parse_hex_color(op.get("color", "#FFE066"))
+                    )
                     annot.update()
                     applied += 1
         doc.save(str(out), garbage=3, deflate=True)
     return f"Applied {applied} edit(s) -> {out}"
 
 
-def _pdf_to_jpg_sync(input_path: str, mode: str = "pages", dpi: int = 150, output_dir: str = "") -> str:
+def _pdf_to_jpg_sync(
+    input_path: str, mode: str = "pages", dpi: int = 150, output_dir: str = ""
+) -> str:
     src_path = _ensure_input(input_path, "Select PDF to export as JPG", (".pdf",))
-    out_dir = Path(output_dir).expanduser() if output_dir.strip() else _downloads_dir() / f"{src_path.stem}_jpg"
+    out_dir = (
+        Path(output_dir).expanduser()
+        if output_dir.strip()
+        else _downloads_dir() / f"{src_path.stem}_jpg"
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     saved = 0
     m = (mode or "pages").strip().lower()
@@ -816,13 +951,13 @@ def _pdf_to_jpg_sync(input_path: str, mode: str = "pages", dpi: int = 150, outpu
                         img = bg
                     else:
                         img = img.convert("RGB")
-                    dest = _unique_path(out_dir / f"{src_path.stem}_img{saved+1}.jpg")
+                    dest = _unique_path(out_dir / f"{src_path.stem}_img{saved + 1}.jpg")
                     img.save(str(dest), "JPEG", quality=92)
                     saved += 1
         else:
             for pno in range(doc.page_count):
                 pix = doc[pno].get_pixmap(dpi=max(72, min(400, int(dpi))), alpha=False)
-                dest = _unique_path(out_dir / f"{src_path.stem}_page{pno+1}.jpg")
+                dest = _unique_path(out_dir / f"{src_path.stem}_page{pno + 1}.jpg")
                 pix.save(str(dest), jpg_quality=92)
                 saved += 1
     return f"Exported {saved} JPG file(s) ({m}) to {out_dir}"
@@ -866,8 +1001,12 @@ def _images_to_pdf_sync(
                         else:
                             pw, ph = min(bw, bh), max(bw, bh)
                     page = pdf.new_page(width=pw, height=ph)
-                    target = fitz.Rect(mg, mg, max(mg + 1, pw - mg), max(mg + 1, ph - mg))
-                    page.insert_image(target, filename=str(tmp_jpg), keep_proportion=True)
+                    target = fitz.Rect(
+                        mg, mg, max(mg + 1, pw - mg), max(mg + 1, ph - mg)
+                    )
+                    page.insert_image(
+                        target, filename=str(tmp_jpg), keep_proportion=True
+                    )
                 finally:
                     tmp_jpg.unlink(missing_ok=True)
         pdf.save(str(out), garbage=3, deflate=True)
@@ -912,7 +1051,12 @@ def _sign_pdf_sync(
                 fontname="tiit",  # Times-Italic for handwritten feel
                 color=rgb,
             )
-            pg.draw_line(fitz.Point(x, y + height * 0.78), fitz.Point(x + width, y + height * 0.78), color=rgb, width=0.8)
+            pg.draw_line(
+                fitz.Point(x, y + height * 0.78),
+                fitz.Point(x + width, y + height * 0.78),
+                color=rgb,
+                width=0.8,
+            )
         if include_date:
             pg.insert_text(
                 fitz.Point(x + 4, y + height + 10),
@@ -972,15 +1116,29 @@ def _watermark_pdf_sync(
                     if pos == "tile":
                         for ty in range(40, int(rect.height), 220):
                             for tx in range(40, int(rect.width), 240):
-                                pg.insert_image(fitz.Rect(tx, ty, tx + 140, ty + 140), filename=str(wm_tmp), keep_proportion=True, overlay=True)
+                                pg.insert_image(
+                                    fitz.Rect(tx, ty, tx + 140, ty + 140),
+                                    filename=str(wm_tmp),
+                                    keep_proportion=True,
+                                    overlay=True,
+                                )
                     else:
                         ax, ay = _anchor_point(rect, pos, 36.0, w, h)
-                        pg.insert_image(fitz.Rect(ax, ay, ax + w, ay + h), filename=str(wm_tmp), keep_proportion=True, overlay=True)
+                        pg.insert_image(
+                            fitz.Rect(ax, ay, ax + w, ay + h),
+                            filename=str(wm_tmp),
+                            keep_proportion=True,
+                            overlay=True,
+                        )
                 else:
                     label = text.strip()
-                    tw = fitz.get_text_length(label, fontname="helv", fontsize=font_size)
+                    tw = fitz.get_text_length(
+                        label, fontname="helv", fontsize=font_size
+                    )
                     # Render rotated text watermark onto transparent PNG so arbitrary angles work cleanly
-                    rot_png = _render_text_watermark_png(label, font_size, rgb, op, rotation)
+                    rot_png = _render_text_watermark_png(
+                        label, font_size, rgb, op, rotation
+                    )
                     try:
                         with Image.open(str(rot_png)) as im:
                             iw, ih = im.size
@@ -989,12 +1147,22 @@ def _watermark_pdf_sync(
                             step_y = max(140, int(ih * 1.25))
                             for ty in range(0, int(rect.height), step_y):
                                 for tx in range(0, int(rect.width), step_x):
-                                    pg.insert_image(fitz.Rect(tx, ty, tx + iw * 0.5, ty + ih * 0.5), filename=str(rot_png), keep_proportion=True, overlay=True)
+                                    pg.insert_image(
+                                        fitz.Rect(tx, ty, tx + iw * 0.5, ty + ih * 0.5),
+                                        filename=str(rot_png),
+                                        keep_proportion=True,
+                                        overlay=True,
+                                    )
                         else:
                             dw = min(rect.width * 0.85, iw * 0.6 if iw > 0 else tw)
                             dh = dw * (ih / max(1, iw))
                             ax, ay = _anchor_point(rect, pos, 32.0, dw, dh)
-                            pg.insert_image(fitz.Rect(ax, ay, ax + dw, ay + dh), filename=str(rot_png), keep_proportion=True, overlay=True)
+                            pg.insert_image(
+                                fitz.Rect(ax, ay, ax + dw, ay + dh),
+                                filename=str(rot_png),
+                                keep_proportion=True,
+                                overlay=True,
+                            )
                     finally:
                         rot_png.unlink(missing_ok=True)
             doc.save(str(out), garbage=3, deflate=True)
@@ -1005,14 +1173,22 @@ def _watermark_pdf_sync(
 
 
 def _render_text_watermark_png(
-    text: str, font_size: float, rgb: Tuple[float, float, float], opacity: float, rotation: float
+    text: str,
+    font_size: float,
+    rgb: Tuple[float, float, float],
+    opacity: float,
+    rotation: float,
 ) -> Path:
     from PIL import ImageFont
 
     px_size = max(18, int(font_size * 2))
     font_path = _find_unicode_font_path()
     try:
-        font = ImageFont.truetype(font_path, px_size) if font_path else ImageFont.load_default()
+        font = (
+            ImageFont.truetype(font_path, px_size)
+            if font_path
+            else ImageFont.load_default()
+        )
     except Exception:
         font = ImageFont.load_default()
     probe = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
@@ -1031,14 +1207,21 @@ def _render_text_watermark_png(
     return p
 
 
-def _rotate_pdf_sync(input_paths: str | Sequence[str], angle: int = 90, pages: str = "", output_path: str = "") -> str:
+def _rotate_pdf_sync(
+    input_paths: str | Sequence[str],
+    angle: int = 90,
+    pages: str = "",
+    output_path: str = "",
+) -> str:
     rot = int(angle) % 360
     if rot not in (0, 90, 180, 270):
         raise ValueError("Angle must be a multiple of 90 (90, 180, 270).")
     files = _ensure_inputs(input_paths, "Select PDF(s) to rotate", (".pdf",))
     saved: List[Path] = []
     for f in files:
-        out = _resolve_output_path(f, output_path if len(files) == 1 else "", f"rot{rot}", ".pdf")
+        out = _resolve_output_path(
+            f, output_path if len(files) == 1 else "", f"rot{rot}", ".pdf"
+        )
         with fitz.open(str(f)) as doc:
             indices = _parse_page_ranges(pages, doc.page_count)
             for pno in indices:
@@ -1051,7 +1234,9 @@ def _rotate_pdf_sync(input_paths: str | Sequence[str], angle: int = 90, pages: s
     return f"Rotated {len(saved)} PDFs by {rot}°: " + ", ".join(str(p) for p in saved)
 
 
-def _html_to_pdf_sync(source: str, output_path: str = "", page_size: str = "A4", landscape: bool = False) -> str:
+def _html_to_pdf_sync(
+    source: str, output_path: str = "", page_size: str = "A4", landscape: bool = False
+) -> str:
     src = (source or "").strip()
     if not src:
         raise ValueError("Provide a URL, local HTML file path, or HTML string.")
@@ -1065,21 +1250,37 @@ def _html_to_pdf_sync(source: str, output_path: str = "", page_size: str = "A4",
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError("Invalid URL.")
         target_url = src
-        base_name = re.sub(r"[^A-Za-z0-9_-]+", "_", parsed.netloc).strip("_") or "webpage"
-    elif Path(src).expanduser().is_file() and Path(src).suffix.lower() in (".html", ".htm"):
+        base_name = (
+            re.sub(r"[^A-Za-z0-9_-]+", "_", parsed.netloc).strip("_") or "webpage"
+        )
+    elif Path(src).expanduser().is_file() and Path(src).suffix.lower() in (
+        ".html",
+        ".htm",
+    ):
         hp = Path(src).expanduser().resolve()
         target_url = hp.as_uri()
         base_name = hp.stem
-    elif "<html" in src.lower() or "<body" in src.lower() or "<p" in src.lower() or "<h1" in src.lower() or "<div" in src.lower():
-        with tempfile.NamedTemporaryFile(suffix=".html", mode="w", encoding="utf-8", delete=False) as tf:
+    elif (
+        "<html" in src.lower()
+        or "<body" in src.lower()
+        or "<p" in src.lower()
+        or "<h1" in src.lower()
+        or "<div" in src.lower()
+    ):
+        with tempfile.NamedTemporaryFile(
+            suffix=".html", mode="w", encoding="utf-8", delete=False
+        ) as tf:
             tf.write(src)
             tmp_html = Path(tf.name)
         target_url = tmp_html.as_uri()
         base_name = "html_document"
     else:
-        raise ValueError("Source must be an http(s) URL, an existing .html file, or HTML markup.")
+        raise ValueError(
+            "Source must be an http(s) URL, an existing .html file, or HTML markup."
+        )
 
     out = _resolve_output_path(base_name, output_path, "html", ".pdf")
+    err = ""
     try:
         browser = _find_browser_exe()
         if browser:
@@ -1096,6 +1297,13 @@ def _html_to_pdf_sync(source: str, output_path: str = "", page_size: str = "A4",
             if out.is_file() and out.stat().st_size > 0:
                 return f"Converted HTML to PDF -> {out}"
             err = res.stderr.strip() or res.stdout.strip()
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                if out.is_file() and out.stat().st_size > 0:
+                    return f"Converted HTML to PDF -> {out}"
+                err = res.stderr.strip() or res.stdout.strip()
+            except subprocess.TimeoutExpired:
+                err = "Browser headless print timed out"
         else:
             err = "No Chrome/Edge browser found"
 
@@ -1106,7 +1314,12 @@ def _html_to_pdf_sync(source: str, output_path: str = "", page_size: str = "A4",
             b = p.chromium.launch()
             pg = b.new_page()
             pg.goto(target_url, wait_until="networkidle", timeout=45000)
-            pg.pdf(path=str(out), format=page_size.upper() if page_size.lower() in _PAGE_SIZES else "A4", landscape=landscape, print_background=True)
+            pg.pdf(
+                path=str(out),
+                format=page_size.upper() if page_size.lower() in _PAGE_SIZES else "A4",
+                landscape=landscape,
+                print_background=True,
+            )
             b.close()
         return f"Converted HTML to PDF (Playwright) -> {out}"
     except Exception as exc:
@@ -1196,7 +1409,11 @@ def _organize_pdf_sync(
                 ins_p = Path(insert_pdf.strip()).expanduser().resolve()
                 if not ins_p.is_file():
                     raise FileNotFoundError(f"Insert PDF not found: {ins_p}")
-                pos = -1 if int(insert_at) <= 0 else min(new_doc.page_count, int(insert_at) - 1)
+                pos = (
+                    -1
+                    if int(insert_at) <= 0
+                    else min(new_doc.page_count, int(insert_at) - 1)
+                )
                 with fitz.open(str(ins_p)) as extra:
                     new_doc.insert_pdf(extra, start_at=pos)
             total = new_doc.page_count
@@ -1240,7 +1457,9 @@ def _pdf_to_pdfa_sync(input_path: str, level: str = "2b", output_path: str = "")
         # Attach sRGB OutputIntent if system ICC profile is available
         icc_note = ""
         icc_candidates = [
-            Path(r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icm"),
+            Path(
+                r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icm"
+            ),
             Path("/usr/share/color/icc/colord/sRGB.icc"),
         ]
         for icc_p in icc_candidates:
@@ -1318,11 +1537,19 @@ def _add_page_numbers_sync(
             if skip_first and pno == 0:
                 continue
             num = start_number + (pno - 1 if skip_first else pno)
-            label = format_str.format(n=num, total=total + start_number - 1 - (1 if skip_first else 0))
+            label = format_str.format(
+                n=num, total=total + start_number - 1 - (1 if skip_first else 0)
+            )
             pg = doc[pno]
             tw = fitz.get_text_length(label, fontname="helv", fontsize=font_size)
             ax, ay = _anchor_point(pg.rect, position, margin, tw, font_size)
-            pg.insert_text(fitz.Point(ax, ay + font_size * 0.8), label, fontsize=font_size, fontname="helv", color=rgb)
+            pg.insert_text(
+                fitz.Point(ax, ay + font_size * 0.8),
+                label,
+                fontsize=font_size,
+                fontname="helv",
+                color=rgb,
+            )
         doc.save(str(out), garbage=3, deflate=True)
     return f"Added page numbers to {total} page(s) -> {out}"
 
@@ -1348,11 +1575,30 @@ def _enhance_scan_image(img_bgr: Any) -> Any:
             pts = approx.reshape(4, 2).astype("float32")
             s = pts.sum(axis=1)
             diff = np.diff(pts, axis=1)
-            rect = np.array([pts[s.argmin()], pts[diff.argmin()], pts[s.argmax()], pts[diff.argmax()]], dtype="float32")
-            max_w = int(max(np.linalg.norm(rect[1] - rect[0]), np.linalg.norm(rect[2] - rect[3])))
-            max_h = int(max(np.linalg.norm(rect[3] - rect[0]), np.linalg.norm(rect[2] - rect[1])))
+            rect = np.array(
+                [
+                    pts[s.argmin()],
+                    pts[diff.argmin()],
+                    pts[s.argmax()],
+                    pts[diff.argmax()],
+                ],
+                dtype="float32",
+            )
+            max_w = int(
+                max(
+                    np.linalg.norm(rect[1] - rect[0]), np.linalg.norm(rect[2] - rect[3])
+                )
+            )
+            max_h = int(
+                max(
+                    np.linalg.norm(rect[3] - rect[0]), np.linalg.norm(rect[2] - rect[1])
+                )
+            )
             if max_w > 100 and max_h > 100:
-                dst = np.array([[0, 0], [max_w - 1, 0], [max_w - 1, max_h - 1], [0, max_h - 1]], dtype="float32")
+                dst = np.array(
+                    [[0, 0], [max_w - 1, 0], [max_w - 1, max_h - 1], [0, max_h - 1]],
+                    dtype="float32",
+                )
                 mat = cv2.getPerspectiveTransform(rect, dst)
                 warped = cv2.warpPerspective(img_bgr, mat, (max_w, max_h))
             break
@@ -1380,33 +1626,49 @@ def _scan_to_pdf_sync(
 
     try:
         if src_mode == "phone":
-            from Tools.continuity_bridge import _get_handoff_file_row, _list_handoff_items
+            from Tools.continuity_bridge import (
+                _get_handoff_file_row,
+                _list_handoff_items,
+            )
 
-            items = _list_handoff_items(direction="phone_to_pc", limit=max(1, int(pages) * 3))
+            items = _list_handoff_items(
+                direction="phone_to_pc", limit=max(1, int(pages) * 3)
+            )
             for it in items:
                 if it.get("kind") != "file":
                     continue
                 mime = str(it.get("mime") or "")
                 name = str(it.get("content") or "")
-                if mime.startswith("image/") or Path(name).suffix.lower() in _IMAGE_EXTS:
+                if (
+                    mime.startswith("image/")
+                    or Path(name).suffix.lower() in _IMAGE_EXTS
+                ):
                     row = _get_handoff_file_row(int(it["id"]))
                     if row:
                         raw_images.append(Path(row[1]))
                         if len(raw_images) >= max(1, int(pages)):
                             break
             if not raw_images:
-                raise RuntimeError("No scanned images found in Continuity Bridge phone inbox.")
+                raise RuntimeError(
+                    "No scanned images found in Continuity Bridge phone inbox."
+                )
         elif image_paths and _split_paths(image_paths):
-            raw_images = _ensure_inputs(image_paths, "Select scanned images", _IMAGE_EXTS)
+            raw_images = _ensure_inputs(
+                image_paths, "Select scanned images", _IMAGE_EXTS
+            )
         else:
             cap = cv2.VideoCapture(0)
             if not cap.isOpened():
-                raise RuntimeError("Camera unavailable. Pass image_paths or use source='phone'.")
+                raise RuntimeError(
+                    "Camera unavailable. Pass image_paths or use source='phone'."
+                )
             try:
                 for i in range(max(1, int(pages))):
                     ok, frame = cap.read()
                     if not ok:
-                        raise RuntimeError(f"Failed to capture frame {i + 1} from camera.")
+                        raise RuntimeError(
+                            f"Failed to capture frame {i + 1} from camera."
+                        )
                     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
                         tp = Path(tf.name)
                     cv2.imwrite(str(tp), frame)
@@ -1429,15 +1691,21 @@ def _scan_to_pdf_sync(
                     continue
             processed.append(str(rp))
 
-        out = _resolve_output_path("scan", output_path, datetime.now().strftime("%Y%m%d_%H%M%S"), ".pdf")
-        _images_to_pdf_sync(processed, str(out), orientation="auto", page_size="A4", margin=12.0)
+        out = _resolve_output_path(
+            "scan", output_path, datetime.now().strftime("%Y%m%d_%H%M%S"), ".pdf"
+        )
+        _images_to_pdf_sync(
+            processed, str(out), orientation="auto", page_size="A4", margin=12.0
+        )
         return f"Scanned {len(processed)} page(s) to PDF -> {out}"
     finally:
         for tp in temp_files:
             tp.unlink(missing_ok=True)
 
 
-def _ocr_pdf_sync(input_path: str, language: str = "eng", mode: str = "auto", output_path: str = "") -> str:
+def _ocr_pdf_sync(
+    input_path: str, language: str = "eng", mode: str = "auto", output_path: str = ""
+) -> str:
     src_path = _ensure_input(input_path, "Select scanned PDF for OCR", (".pdf",))
     out = _resolve_output_path(src_path, output_path, "ocr", ".pdf")
     tess = _find_tesseract_exe()
@@ -1454,7 +1722,9 @@ def _ocr_pdf_sync(input_path: str, language: str = "eng", mode: str = "auto", ou
                 for pno in range(doc.page_count):
                     pix = doc[pno].get_pixmap(dpi=200, alpha=False)
                     im = Image.open(BytesIO(pix.tobytes("png")))
-                    pdf_bytes = pytesseract.image_to_pdf_or_hocr(im, lang=language or "eng", extension="pdf")
+                    pdf_bytes = pytesseract.image_to_pdf_or_hocr(
+                        im, lang=language or "eng", extension="pdf"
+                    )
                     with fitz.open(stream=pdf_bytes, filetype="pdf") as ocr_pg:
                         merged.insert_pdf(ocr_pg)
             merged.save(str(out), garbage=3, deflate=True)
@@ -1464,7 +1734,9 @@ def _ocr_pdf_sync(input_path: str, language: str = "eng", mode: str = "auto", ou
         return f"OCR complete (Tesseract, {total} pages) -> {out}"
 
     if use_mode == "tesseract" and not tess:
-        raise RuntimeError("Tesseract OCR is not installed. Install Tesseract-OCR or use mode='ai'.")
+        raise RuntimeError(
+            "Tesseract OCR is not installed. Install Tesseract-OCR or use mode='ai'."
+        )
 
     # AI Vision fallback: embeds invisible searchable text layer over each page image
     with fitz.open(str(src_path)) as src:
@@ -1516,8 +1788,16 @@ def _compare_pdf_sync(pdf_a: str, pdf_b: str, output_path: str = "") -> str:
         report = fitz.open()
         try:
             for i in range(max_pages):
-                ra = da[i].get_pixmap(dpi=100, alpha=False) if i < da.page_count else None
-                rb = db[i].get_pixmap(dpi=100, alpha=False) if i < db.page_count else None
+                ra = (
+                    da[i].get_pixmap(dpi=100, alpha=False)
+                    if i < da.page_count
+                    else None
+                )
+                rb = (
+                    db[i].get_pixmap(dpi=100, alpha=False)
+                    if i < db.page_count
+                    else None
+                )
                 ta = da[i].get_text("text").splitlines() if i < da.page_count else []
                 tb = db[i].get_text("text").splitlines() if i < db.page_count else []
                 for ln in difflib.unified_diff(ta, tb, lineterm=""):
@@ -1528,8 +1808,20 @@ def _compare_pdf_sync(pdf_a: str, pdf_b: str, output_path: str = "") -> str:
 
                 w = max((ra.width if ra else 0), (rb.width if rb else 0), 400)
                 h = max((ra.height if ra else 0), (rb.height if rb else 0), 500)
-                im_a = Image.frombytes("RGB", [ra.width, ra.height], ra.samples).resize((w, h)) if ra else Image.new("RGB", (w, h), (240, 240, 240))
-                im_b = Image.frombytes("RGB", [rb.width, rb.height], rb.samples).resize((w, h)) if rb else Image.new("RGB", (w, h), (240, 240, 240))
+                im_a = (
+                    Image.frombytes("RGB", [ra.width, ra.height], ra.samples).resize(
+                        (w, h)
+                    )
+                    if ra
+                    else Image.new("RGB", (w, h), (240, 240, 240))
+                )
+                im_b = (
+                    Image.frombytes("RGB", [rb.width, rb.height], rb.samples).resize(
+                        (w, h)
+                    )
+                    if rb
+                    else Image.new("RGB", (w, h), (240, 240, 240))
+                )
 
                 arr_a = np.asarray(im_a, dtype=np.int16)
                 arr_b = np.asarray(im_b, dtype=np.int16)
@@ -1537,21 +1829,29 @@ def _compare_pdf_sync(pdf_a: str, pdf_b: str, output_path: str = "") -> str:
                 if mask.any():
                     diff_pages += 1
                     hi = arr_b.copy()
-                    hi[mask] = (hi[mask] * 0.45 + np.array([255, 60, 60]) * 0.55).astype(np.int16)
+                    hi[mask] = (
+                        hi[mask] * 0.45 + np.array([255, 60, 60]) * 0.55
+                    ).astype(np.int16)
                     im_b = Image.fromarray(hi.clip(0, 255).astype(np.uint8))
 
                 side = Image.new("RGB", (w * 2 + 20, h + 30), (255, 255, 255))
                 side.paste(im_a, (0, 30))
                 side.paste(im_b, (w + 20, 30))
                 dr = ImageDraw.Draw(side)
-                dr.text((8, 8), f"Original: {pa.name} (p{i+1})", fill=(20, 20, 20))
-                dr.text((w + 28, 8), f"Revised: {pb.name} (p{i+1}) {'[CHANGED]' if mask.any() else '[SAME]'}", fill=(180, 20, 20) if mask.any() else (20, 120, 20))
+                dr.text((8, 8), f"Original: {pa.name} (p{i + 1})", fill=(20, 20, 20))
+                dr.text(
+                    (w + 28, 8),
+                    f"Revised: {pb.name} (p{i + 1}) {'[CHANGED]' if mask.any() else '[SAME]'}",
+                    fill=(180, 20, 20) if mask.any() else (20, 120, 20),
+                )
 
                 with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
                     tmp = Path(tf.name)
                 try:
                     side.save(str(tmp), "JPEG", quality=85)
-                    pg = report.new_page(width=side.width * 0.75, height=side.height * 0.75)
+                    pg = report.new_page(
+                        width=side.width * 0.75, height=side.height * 0.75
+                    )
                     pg.insert_image(pg.rect, filename=str(tmp))
                 finally:
                     tmp.unlink(missing_ok=True)
@@ -1587,7 +1887,9 @@ def _redact_pdf_sync(
             pat_list.append(re.compile(regex_str))
     rects_spec = json.loads(rects_json) if rects_json and rects_json.strip() else []
     if not term_list and not pat_list and not rects_spec:
-        raise ValueError("Provide terms, patterns (e.g. 'email,phone,ssn,card'), or rects_json.")
+        raise ValueError(
+            "Provide terms, patterns (e.g. 'email,phone,ssn,card'), or rects_json."
+        )
 
     hits = 0
     with fitz.open(str(src_path)) as doc:
@@ -1631,7 +1933,9 @@ def _crop_pdf_sync(
     src_path = _ensure_input(input_path, "Select PDF to crop", (".pdf",))
     out = _resolve_output_path(src_path, output_path, "cropped", ".pdf")
     if not margins.strip() and not box.strip():
-        raise ValueError("Provide margins (e.g. '36' or '20,30,20,30' or '10%') or box ('x0,y0,x1,y1').")
+        raise ValueError(
+            "Provide margins (e.g. '36' or '20,30,20,30' or '10%') or box ('x0,y0,x1,y1')."
+        )
 
     with fitz.open(str(src_path)) as doc:
         indices = _parse_page_ranges(pages, doc.page_count)
@@ -1650,10 +1954,16 @@ def _crop_pdf_sync(
                 elif len(parts) == 2:
                     parts = [parts[0], parts[1], parts[0], parts[1]]
                 if len(parts) != 4:
-                    raise ValueError("margins must have 1, 2, or 4 values (top,right,bottom,left).")
+                    raise ValueError(
+                        "margins must have 1, 2, or 4 values (top,right,bottom,left)."
+                    )
 
                 def _m(tok: str, span: float) -> float:
-                    return span * (float(tok[:-1]) / 100.0) if tok.endswith("%") else float(tok)
+                    return (
+                        span * (float(tok[:-1]) / 100.0)
+                        if tok.endswith("%")
+                        else float(tok)
+                    )
 
                 top = _m(parts[0], r.height)
                 right = _m(parts[1], r.width)
@@ -1690,24 +2000,35 @@ def _pdf_forms_sync(
                             "type": w.field_type_string,
                             "value": w.field_value,
                             "rect": [round(v, 1) for v in w.rect],
-                            "choices": list(w.choice_values) if w.choice_values else None,
+                            "choices": list(w.choice_values)
+                            if w.choice_values
+                            else None,
                         }
                     )
         return json.dumps({"count": len(found), "fields": found}, indent=2)
 
     out = _resolve_output_path(src_path, output_path, f"form_{act}", ".pdf")
-    payload = json.loads(fields_json) if fields_json.strip() else ({} if act == "fill" else [])
+    payload = (
+        json.loads(fields_json)
+        if fields_json.strip()
+        else ({} if act == "fill" else [])
+    )
 
     if act == "fill":
         if not isinstance(payload, dict) or not payload:
-            raise ValueError("For action='fill', fields_json must be a JSON object mapping field_name -> value.")
+            raise ValueError(
+                "For action='fill', fields_json must be a JSON object mapping field_name -> value."
+            )
         updated = 0
         with fitz.open(str(src_path)) as doc:
             for pno in range(doc.page_count):
                 for w in doc[pno].widgets() or []:
                     if w.field_name in payload:
                         val = payload[w.field_name]
-                        if w.field_type in (fitz.PDF_WIDGET_TYPE_CHECKBOX, fitz.PDF_WIDGET_TYPE_RADIOBUTTON):
+                        if w.field_type in (
+                            fitz.PDF_WIDGET_TYPE_CHECKBOX,
+                            fitz.PDF_WIDGET_TYPE_RADIOBUTTON,
+                        ):
                             w.field_value = bool(val)
                         else:
                             w.field_value = str(val)
@@ -1720,7 +2041,9 @@ def _pdf_forms_sync(
 
     if act == "create":
         if not isinstance(payload, list) or not payload:
-            raise ValueError("For action='create', fields_json must be a JSON list of field definitions.")
+            raise ValueError(
+                "For action='create', fields_json must be a JSON list of field definitions."
+            )
         type_map = {
             "text": fitz.PDF_WIDGET_TYPE_TEXT,
             "checkbox": fitz.PDF_WIDGET_TYPE_CHECKBOX,
@@ -1743,7 +2066,11 @@ def _pdf_forms_sync(
                 if spec.get("options"):
                     w.choice_values = [str(o) for o in spec["options"]]
                 if spec.get("value") is not None:
-                    w.field_value = bool(spec["value"]) if ftype in ("checkbox", "radio") else str(spec["value"])
+                    w.field_value = (
+                        bool(spec["value"])
+                        if ftype in ("checkbox", "radio")
+                        else str(spec["value"])
+                    )
                 w.border_color = (0.2, 0.35, 0.65)
                 w.fill_color = (0.97, 0.98, 1.0)
                 pg.add_widget(w)
@@ -1754,14 +2081,18 @@ def _pdf_forms_sync(
     raise ValueError("action must be 'detect', 'fill', or 'create'.")
 
 
-def _summarize_pdf_sync(input_path: str, style: str = "concise", output_path: str = "") -> str:
+def _summarize_pdf_sync(
+    input_path: str, style: str = "concise", output_path: str = ""
+) -> str:
     src_path = _ensure_input(input_path, "Select PDF to summarize", (".pdf",))
     with fitz.open(str(src_path)) as doc:
         pages = doc.page_count
         chunks = [doc[i].get_text("text").strip() for i in range(pages)]
     full = "\n\n".join(c for c in chunks if c)
     if not full.strip():
-        raise ValueError("PDF contains no extractable text (run ocr_pdf first for scanned documents).")
+        raise ValueError(
+            "PDF contains no extractable text (run ocr_pdf first for scanned documents)."
+        )
 
     st = (style or "concise").strip().lower()
     style_instructions = {
@@ -1782,10 +2113,15 @@ def _summarize_pdf_sync(input_path: str, style: str = "concise", output_path: st
 
 
 def _translate_pdf_sync(
-    input_path: str, target_language: str = "Hindi", pages: str = "", output_path: str = ""
+    input_path: str,
+    target_language: str = "Hindi",
+    pages: str = "",
+    output_path: str = "",
 ) -> str:
     src_path = _ensure_input(input_path, "Select PDF to translate", (".pdf",))
-    lang_slug = re.sub(r"[^A-Za-z0-9]+", "_", target_language.strip()).lower() or "translated"
+    lang_slug = (
+        re.sub(r"[^A-Za-z0-9]+", "_", target_language.strip()).lower() or "translated"
+    )
     out = _resolve_output_path(src_path, output_path, lang_slug, ".pdf")
     font_path = _find_unicode_font_path()
 
@@ -1801,14 +2137,21 @@ def _translate_pdf_sync(
                     continue
                 lines = blk.get("lines", [])
                 text = " ".join(
-                    "".join(sp.get("text", "") for sp in ln.get("spans", [])) for ln in lines
+                    "".join(sp.get("text", "") for sp in ln.get("spans", []))
+                    for ln in lines
                 ).strip()
                 if not text:
                     continue
-                first_span = lines[0]["spans"][0] if lines and lines[0].get("spans") else {}
+                first_span = (
+                    lines[0]["spans"][0] if lines and lines[0].get("spans") else {}
+                )
                 fsize = max(6.0, float(first_span.get("size", 10.5)))
                 rgb_i = int(first_span.get("color", 0))
-                rgb = (((rgb_i >> 16) & 0xFF) / 255.0, ((rgb_i >> 8) & 0xFF) / 255.0, (rgb_i & 0xFF) / 255.0)
+                rgb = (
+                    ((rgb_i >> 16) & 0xFF) / 255.0,
+                    ((rgb_i >> 8) & 0xFF) / 255.0,
+                    (rgb_i & 0xFF) / 255.0,
+                )
                 items.append((fitz.Rect(blk["bbox"]), fsize, rgb, text))
             if not items:
                 continue
@@ -1852,7 +2195,9 @@ def _translate_pdf_sync(
     return f"Translated {len(indices)} page(s) ({translated_blocks} text block(s)) to {target_language} -> {out}"
 
 
-def _pdf_to_markdown_sync(input_path: str, output_path: str = "", pages: str = "") -> str:
+def _pdf_to_markdown_sync(
+    input_path: str, output_path: str = "", pages: str = ""
+) -> str:
     import pdfplumber
 
     src_path = _ensure_input(input_path, "Select PDF to convert to Markdown", (".pdf",))
@@ -1869,7 +2214,11 @@ def _pdf_to_markdown_sync(input_path: str, output_path: str = "", pages: str = "
                     for sp in ln.get("spans", []):
                         if sp.get("text", "").strip():
                             sizes.append(round(float(sp.get("size", 10.0)), 1))
-        body_size = Counter(sizes).most_common(1)[0][0] if sizes else (statistics.median(sizes) if sizes else 10.0)
+        body_size = (
+            Counter(sizes).most_common(1)[0][0]
+            if sizes
+            else (statistics.median(sizes) if sizes else 10.0)
+        )
 
         for pos, pno in enumerate(indices):
             if pos > 0:
@@ -1921,7 +2270,9 @@ def _pdf_to_markdown_sync(input_path: str, output_path: str = "", pages: str = "
                     if brect.intersects(lrect) and uri not in block_txt:
                         linked = pg.get_textbox(lrect).strip()
                         if linked and linked in block_txt:
-                            block_txt = block_txt.replace(linked, f"[{linked}]({uri})", 1)
+                            block_txt = block_txt.replace(
+                                linked, f"[{linked}]({uri})", 1
+                            )
                         else:
                             block_txt = f"{block_txt} ([link]({uri}))"
 
@@ -1944,7 +2295,14 @@ def _pdf_to_markdown_sync(input_path: str, output_path: str = "", pages: str = "
 
             # Append extracted tables in GFM Markdown format
             for tbl in pp.pages[pno].extract_tables() or []:
-                clean_rows = [[str(c or "").replace("\n", " ").replace("|", "\\|").strip() for c in r] for r in tbl if r]
+                clean_rows = [
+                    [
+                        str(c or "").replace("\n", " ").replace("|", "\\|").strip()
+                        for c in r
+                    ]
+                    for r in tbl
+                    if r
+                ]
                 if len(clean_rows) >= 1 and len(clean_rows[0]) >= 2:
                     header = "| " + " | ".join(clean_rows[0]) + " |"
                     sep = "| " + " | ".join("---" for _ in clean_rows[0]) + " |"
@@ -1963,7 +2321,9 @@ def _pdf_to_markdown_sync(input_path: str, output_path: str = "", pages: str = "
 @function_tool()
 async def merge_pdfs(input_paths: str = "", output_path: str = "") -> str:
     """Merge multiple PDF files in the exact order given into one PDF."""
-    return await asyncio.to_thread(_run_tool, _merge_pdfs_sync, input_paths, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _merge_pdfs_sync, input_paths, output_path
+    )
 
 
 @function_tool()
@@ -1975,51 +2335,80 @@ async def split_pdf(
     output_dir: str = "",
 ) -> str:
     """Split a PDF by page ranges ('1-3,5'), 'every_page', or 'every_n' pages."""
-    return await asyncio.to_thread(_run_tool, _split_pdf_sync, input_path, pages, mode, every_n, output_dir)
+    return await asyncio.to_thread(
+        _run_tool, _split_pdf_sync, input_path, pages, mode, every_n, output_dir
+    )
 
 
 @function_tool()
-async def compress_pdf(input_path: str = "", level: str = "medium", output_path: str = "") -> str:
+async def compress_pdf(
+    input_path: str = "", level: str = "medium", output_path: str = ""
+) -> str:
     """Compress a PDF file size (level: 'low', 'medium', 'high', or 'extreme')."""
-    return await asyncio.to_thread(_run_tool, _compress_pdf_sync, input_path, level, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _compress_pdf_sync, input_path, level, output_path
+    )
 
 
 @function_tool()
-async def pdf_to_word(input_path: str = "", output_path: str = "", pages: str = "") -> str:
+async def pdf_to_word(
+    input_path: str = "", output_path: str = "", pages: str = ""
+) -> str:
     """Convert a PDF file into an editable Word (.docx) document."""
-    return await asyncio.to_thread(_run_tool, _pdf_to_word_sync, input_path, output_path, pages)
+    return await asyncio.to_thread(
+        _run_tool, _pdf_to_word_sync, input_path, output_path, pages
+    )
 
 
 @function_tool()
 async def pdf_to_powerpoint(
-    input_path: str = "", output_path: str = "", as_images: bool = False, pages: str = ""
+    input_path: str = "",
+    output_path: str = "",
+    as_images: bool = False,
+    pages: str = "",
 ) -> str:
     """Convert a PDF into an editable PowerPoint (.pptx) slideshow."""
-    return await asyncio.to_thread(_run_tool, _pdf_to_powerpoint_sync, input_path, output_path, as_images, pages)
+    return await asyncio.to_thread(
+        _run_tool, _pdf_to_powerpoint_sync, input_path, output_path, as_images, pages
+    )
 
 
 @function_tool()
-async def pdf_to_excel(input_path: str = "", output_path: str = "", pages: str = "") -> str:
+async def pdf_to_excel(
+    input_path: str = "", output_path: str = "", pages: str = ""
+) -> str:
     """Extract tables and data from a PDF into an Excel (.xlsx) spreadsheet."""
-    return await asyncio.to_thread(_run_tool, _pdf_to_excel_sync, input_path, output_path, pages)
+    return await asyncio.to_thread(
+        _run_tool, _pdf_to_excel_sync, input_path, output_path, pages
+    )
 
 
 @function_tool()
 async def office_to_pdf(input_path: str = "", output_path: str = "") -> str:
     """Convert Word (.doc/.docx), Excel (.xls/.xlsx), or PowerPoint (.ppt/.pptx) file directly to PDF."""
-    return await asyncio.to_thread(_run_tool, _office_to_pdf_sync, input_path, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _office_to_pdf_sync, input_path, output_path
+    )
 
 
 @function_tool()
-async def edit_pdf(input_path: str = "", operations_json: str = "[]", output_path: str = "") -> str:
+async def edit_pdf(
+    input_path: str = "", operations_json: str = "[]", output_path: str = ""
+) -> str:
     """Edit a PDF: add text, images, rectangles, circles, lines, highlights, or freehand ink strokes."""
-    return await asyncio.to_thread(_run_tool, _edit_pdf_sync, input_path, operations_json, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _edit_pdf_sync, input_path, operations_json, output_path
+    )
 
 
 @function_tool()
-async def pdf_to_jpg(input_path: str = "", mode: str = "pages", dpi: int = 150, output_dir: str = "") -> str:
+async def pdf_to_jpg(
+    input_path: str = "", mode: str = "pages", dpi: int = 150, output_dir: str = ""
+) -> str:
     """Convert PDF pages to JPG images (mode='pages') or extract all embedded images (mode='images')."""
-    return await asyncio.to_thread(_run_tool, _pdf_to_jpg_sync, input_path, mode, dpi, output_dir)
+    return await asyncio.to_thread(
+        _run_tool, _pdf_to_jpg_sync, input_path, mode, dpi, output_dir
+    )
 
 
 @function_tool()
@@ -2031,7 +2420,15 @@ async def images_to_pdf(
     margin: float = 18.0,
 ) -> str:
     """Convert one or multiple JPG/PNG/WebP images to PDF with orientation, page size, and margin options."""
-    return await asyncio.to_thread(_run_tool, _images_to_pdf_sync, image_paths, output_path, orientation, page_size, margin)
+    return await asyncio.to_thread(
+        _run_tool,
+        _images_to_pdf_sync,
+        image_paths,
+        output_path,
+        orientation,
+        page_size,
+        margin,
+    )
 
 
 @function_tool()
@@ -2050,7 +2447,19 @@ async def sign_pdf(
 ) -> str:
     """Add a typed or image electronic signature onto a PDF page."""
     return await asyncio.to_thread(
-        _run_tool, _sign_pdf_sync, input_path, page, signature_text, signature_image, x, y, width, height, color, include_date, output_path
+        _run_tool,
+        _sign_pdf_sync,
+        input_path,
+        page,
+        signature_text,
+        signature_image,
+        x,
+        y,
+        width,
+        height,
+        color,
+        include_date,
+        output_path,
     )
 
 
@@ -2069,26 +2478,52 @@ async def watermark_pdf(
 ) -> str:
     """Stamp a text or image watermark onto a PDF with custom opacity, rotation, position, and typography."""
     return await asyncio.to_thread(
-        _run_tool, _watermark_pdf_sync, input_path, text, image_path, opacity, rotation, font_size, color, position, pages, output_path
+        _run_tool,
+        _watermark_pdf_sync,
+        input_path,
+        text,
+        image_path,
+        opacity,
+        rotation,
+        font_size,
+        color,
+        position,
+        pages,
+        output_path,
     )
 
 
 @function_tool()
-async def rotate_pdf(input_paths: str = "", angle: int = 90, pages: str = "", output_path: str = "") -> str:
+async def rotate_pdf(
+    input_paths: str = "", angle: int = 90, pages: str = "", output_path: str = ""
+) -> str:
     """Rotate one or multiple PDF files (all pages or specific ranges) by 90, 180, or 270 degrees."""
-    return await asyncio.to_thread(_run_tool, _rotate_pdf_sync, input_paths, angle, pages, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _rotate_pdf_sync, input_paths, angle, pages, output_path
+    )
 
 
 @function_tool()
-async def html_to_pdf(source: str = "", output_path: str = "", page_size: str = "A4", landscape: bool = False) -> str:
+async def html_to_pdf(
+    source: str = "",
+    output_path: str = "",
+    page_size: str = "A4",
+    landscape: bool = False,
+) -> str:
     """Convert a webpage URL (http/https), local HTML file, or raw HTML markup to PDF."""
-    return await asyncio.to_thread(_run_tool, _html_to_pdf_sync, source, output_path, page_size, landscape)
+    return await asyncio.to_thread(
+        _run_tool, _html_to_pdf_sync, source, output_path, page_size, landscape
+    )
 
 
 @function_tool()
-async def unlock_pdf(input_path: str = "", password: str = "", output_path: str = "") -> str:
+async def unlock_pdf(
+    input_path: str = "", password: str = "", output_path: str = ""
+) -> str:
     """Remove password protection from an encrypted PDF (requires the valid password)."""
-    return await asyncio.to_thread(_run_tool, _unlock_pdf_sync, input_path, password, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _unlock_pdf_sync, input_path, password, output_path
+    )
 
 
 @function_tool()
@@ -2100,7 +2535,15 @@ async def protect_pdf(
     output_path: str = "",
 ) -> str:
     """Encrypt and password-protect a PDF using AES-256."""
-    return await asyncio.to_thread(_run_tool, _protect_pdf_sync, input_path, user_password, owner_password, permissions, output_path)
+    return await asyncio.to_thread(
+        _run_tool,
+        _protect_pdf_sync,
+        input_path,
+        user_password,
+        owner_password,
+        permissions,
+        output_path,
+    )
 
 
 @function_tool()
@@ -2113,13 +2556,26 @@ async def organize_pdf(
     output_path: str = "",
 ) -> str:
     """Reorder, delete, or insert pages in a PDF document."""
-    return await asyncio.to_thread(_run_tool, _organize_pdf_sync, input_path, order, delete_pages, insert_pdf, insert_at, output_path)
+    return await asyncio.to_thread(
+        _run_tool,
+        _organize_pdf_sync,
+        input_path,
+        order,
+        delete_pages,
+        insert_pdf,
+        insert_at,
+        output_path,
+    )
 
 
 @function_tool()
-async def pdf_to_pdfa(input_path: str = "", level: str = "2b", output_path: str = "") -> str:
+async def pdf_to_pdfa(
+    input_path: str = "", level: str = "2b", output_path: str = ""
+) -> str:
     """Convert a PDF to archival PDF/A format (1b, 2b, or 3b) with XMP metadata and OutputIntent."""
-    return await asyncio.to_thread(_run_tool, _pdf_to_pdfa_sync, input_path, level, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _pdf_to_pdfa_sync, input_path, level, output_path
+    )
 
 
 @function_tool()
@@ -2142,7 +2598,17 @@ async def add_page_numbers(
 ) -> str:
     """Add formatted page numbers (e.g. '{n}' or 'Page {n} of {total}') to a PDF."""
     return await asyncio.to_thread(
-        _run_tool, _add_page_numbers_sync, input_path, position, format_str, start_number, font_size, color, margin, skip_first, output_path
+        _run_tool,
+        _add_page_numbers_sync,
+        input_path,
+        position,
+        format_str,
+        start_number,
+        font_size,
+        color,
+        margin,
+        skip_first,
+        output_path,
     )
 
 
@@ -2155,19 +2621,30 @@ async def scan_to_pdf(
     enhance: bool = True,
 ) -> str:
     """Scan documents from webcam, phone inbox (Continuity Bridge), or image files into a deskewed PDF."""
-    return await asyncio.to_thread(_run_tool, _scan_to_pdf_sync, output_path, source, image_paths, pages, enhance)
+    return await asyncio.to_thread(
+        _run_tool, _scan_to_pdf_sync, output_path, source, image_paths, pages, enhance
+    )
 
 
 @function_tool()
-async def ocr_pdf(input_path: str = "", language: str = "eng", mode: str = "auto", output_path: str = "") -> str:
+async def ocr_pdf(
+    input_path: str = "",
+    language: str = "eng",
+    mode: str = "auto",
+    output_path: str = "",
+) -> str:
     """Convert a scanned PDF into a searchable, selectable PDF (Tesseract or AI Vision OCR)."""
-    return await asyncio.to_thread(_run_tool, _ocr_pdf_sync, input_path, language, mode, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _ocr_pdf_sync, input_path, language, mode, output_path
+    )
 
 
 @function_tool()
 async def compare_pdf(pdf_a: str = "", pdf_b: str = "", output_path: str = "") -> str:
     """Compare two PDF versions side-by-side with highlighted visual differences and text diff summary."""
-    return await asyncio.to_thread(_run_tool, _compare_pdf_sync, pdf_a, pdf_b, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _compare_pdf_sync, pdf_a, pdf_b, output_path
+    )
 
 
 @function_tool()
@@ -2180,7 +2657,16 @@ async def redact_pdf(
     output_path: str = "",
 ) -> str:
     """Permanently redact sensitive text, patterns ('email,phone,ssn,card'), or regions from a PDF."""
-    return await asyncio.to_thread(_run_tool, _redact_pdf_sync, input_path, terms, patterns, rects_json, fill_color, output_path)
+    return await asyncio.to_thread(
+        _run_tool,
+        _redact_pdf_sync,
+        input_path,
+        terms,
+        patterns,
+        rects_json,
+        fill_color,
+        output_path,
+    )
 
 
 @function_tool()
@@ -2192,7 +2678,9 @@ async def crop_pdf(
     output_path: str = "",
 ) -> str:
     """Crop margins or select a specific box area on one page, ranges, or the entire PDF."""
-    return await asyncio.to_thread(_run_tool, _crop_pdf_sync, input_path, margins, box, pages, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _crop_pdf_sync, input_path, margins, box, pages, output_path
+    )
 
 
 @function_tool()
@@ -2204,24 +2692,45 @@ async def pdf_forms(
     output_path: str = "",
 ) -> str:
     """Detect, fill, or create interactive fillable PDF form fields (text, checkbox, radio, dropdown, list)."""
-    return await asyncio.to_thread(_run_tool, _pdf_forms_sync, action, input_path, fields_json, flatten, output_path)
+    return await asyncio.to_thread(
+        _run_tool,
+        _pdf_forms_sync,
+        action,
+        input_path,
+        fields_json,
+        flatten,
+        output_path,
+    )
 
 
 @function_tool()
-async def summarize_pdf(input_path: str = "", style: str = "concise", output_path: str = "") -> str:
+async def summarize_pdf(
+    input_path: str = "", style: str = "concise", output_path: str = ""
+) -> str:
     """Summarize a PDF using AI (style: 'concise', 'detailed', 'bullets', or 'executive')."""
-    return await asyncio.to_thread(_run_tool, _summarize_pdf_sync, input_path, style, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _summarize_pdf_sync, input_path, style, output_path
+    )
 
 
 @function_tool()
 async def translate_pdf(
-    input_path: str = "", target_language: str = "Hindi", pages: str = "", output_path: str = ""
+    input_path: str = "",
+    target_language: str = "Hindi",
+    pages: str = "",
+    output_path: str = "",
 ) -> str:
     """Translate a PDF into another language using AI while preserving positions, font sizes, and layout."""
-    return await asyncio.to_thread(_run_tool, _translate_pdf_sync, input_path, target_language, pages, output_path)
+    return await asyncio.to_thread(
+        _run_tool, _translate_pdf_sync, input_path, target_language, pages, output_path
+    )
 
 
 @function_tool()
-async def pdf_to_markdown(input_path: str = "", output_path: str = "", pages: str = "") -> str:
+async def pdf_to_markdown(
+    input_path: str = "", output_path: str = "", pages: str = ""
+) -> str:
     """Convert a PDF into clean Markdown preserving headings, bold/italic, lists, tables, and hyperlinks."""
-    return await asyncio.to_thread(_run_tool, _pdf_to_markdown_sync, input_path, output_path, pages)
+    return await asyncio.to_thread(
+        _run_tool, _pdf_to_markdown_sync, input_path, output_path, pages
+    )

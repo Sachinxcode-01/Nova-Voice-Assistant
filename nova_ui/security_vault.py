@@ -35,6 +35,7 @@ SECRET_KEYS = frozenset(
         "LIVEKIT_URL",
         "LIVEKIT_API_KEY",
         "LIVEKIT_API_SECRET",
+        "LIVEKIT_TOKEN_AUTH",
         "NOVA_OWNER_KEY",
         "YOUTUBE_API_KEY",
         "GMAIL_ID",
@@ -85,14 +86,15 @@ def harden_directory_acl(directory: str) -> None:
         if not principal:
             return
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        subprocess.run(
+        res = subprocess.run(
             ["icacls", norm, "/inheritance:r", "/grant:r", f"{principal}:(OI)(CI)F"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=3,
             creationflags=creationflags,
         )
-        _ACL_HARDENED.add(norm)
+        if res.returncode == 0:
+            _ACL_HARDENED.add(norm)
     except Exception:
         pass
 
@@ -138,23 +140,29 @@ def _vault_path(data_dir: str | None = None) -> str:
     return os.path.join(base, "vault.dpapi")
 
 
-def load_vault_secrets(data_dir: str | None = None) -> Dict[str, str]:
-    """Decrypt and return all secrets stored in vault.dpapi."""
+def _load_vault_strict(data_dir: str | None = None) -> tuple[Dict[str, str], bool]:
+    """Return (secrets, ok). ok=False only when an existing non-empty vault failed to decrypt."""
     path = _vault_path(data_dir)
     if not os.path.isfile(path) or not dpapi_available():
-        return {}
+        return {}, True
     try:
         raw_b64 = Path(path).read_text(encoding="utf-8").strip()
         if not raw_b64:
-            return {}
+            return {}, True
         blob = base64.b64decode(raw_b64)
         plain = _dpapi_unprotect(blob)
         data = json.loads(plain.decode("utf-8"))
         if isinstance(data, dict):
-            return {str(k): str(v) for k, v in data.items() if k and v}
+            return {str(k): str(v) for k, v in data.items() if k and v}, True
+        return {}, False
     except Exception:
-        pass
-    return {}
+        return {}, False
+
+
+def load_vault_secrets(data_dir: str | None = None) -> Dict[str, str]:
+    """Decrypt and return all secrets stored in vault.dpapi."""
+    data, _ok = _load_vault_strict(data_dir)
+    return data
 
 
 def save_vault_secrets(updates: Dict[str, str], data_dir: str | None = None) -> bool:
@@ -164,7 +172,10 @@ def save_vault_secrets(updates: Dict[str, str], data_dir: str | None = None) -> 
     base = data_dir or get_default_data_dir()
     harden_directory_acl(base)
 
-    existing = load_vault_secrets(base)
+    existing, ok = _load_vault_strict(base)
+    if not ok:
+        # Never overwrite an unreadable existing vault and destroy saved keys.
+        return False
     for k, v in updates.items():
         ks = str(k).strip()
         vs = str(v).strip()
@@ -227,6 +238,7 @@ def migrate_plaintext_env_secrets(env_path: str, data_dir: str | None = None) ->
 
 _MODEL_ENV_KEYS = (
     "GOOGLE_API_KEY",
+    "GEMINI_API_KEY",
     "GROQ_API_KEY",
     "TAVILY_API_KEY",
     "OPENROUTER_API_KEY",
@@ -239,6 +251,19 @@ _MODEL_ENV_KEYS = (
     "MISTRAL_API_KEY",
     "NVIDIA_API_KEY",
     "YOUTUBE_API_KEY",
+    "GOOGLE_MAPS_API_KEY",
+    "LIVEKIT_URL",
+    "LIVEKIT_API_KEY",
+    "LIVEKIT_API_SECRET",
+    "LIVEKIT_TOKEN_ENDPOINT",
+    "LIVEKIT_TOKEN_AUTH",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_OWNER_ID",
+    "WHATSAPP_OWNER_NUMBER",
+    "WHATSAPP_ACCESS_TOKEN",
+    "WHATSAPP_PHONE_NUMBER_ID",
+    "WHATSAPP_VERIFY_TOKEN",
+    "WHATSAPP_APP_SECRET",
     "GMAIL_ID",
     "APP_PASS",
     "GMAIL_ADDRESS",
@@ -246,11 +271,22 @@ _MODEL_ENV_KEYS = (
     "GOOGLE_CALENDAR_ICS",
     "NOVA_HOME_CITY",
     "OPENROUTER_VISION_MODEL",
+    "GEMINI_VISION_MODEL",
     "OLLAMA_HOST",
     "OLLAMA_VISION_MODEL",
     "SCREEN_VISION_PROVIDER",
     "NOVA_GEMINI_MODEL",
     "NOVA_VOICE",
+    "NOVA_NAME",
+    "NOVA_CREATOR",
+    "NOVA_OWNER",
+    "NOVA_CALL_USER",
+    "NOVA_REPLIES",
+    "NOVA_WAKE_WORD",
+    "NOVA_BARGE_IN",
+    "NOVA_PAUSE_MS",
+    "NOVA_OWNER_LOCK",
+    "NOVA_OWNER_KEY",
     "USER_NAME",
     "LAN",
 )
