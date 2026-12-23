@@ -51,12 +51,12 @@ CloseApplicationsFilter=*.exe
 RestartApplications=yes
 MinVersion=10.0
 
-; Output & compression
+; Output & compression (strong lossless LZMA2 solid compression, fast compile)
 OutputDir=..\output
 OutputBaseFilename=NovaVoiceAssistant-Setup
-Compression=lzma2/fast
+Compression=lzma2/max
 SolidCompression=yes
-LZMAUseSeparateProcess=no
+LZMAUseSeparateProcess=yes
 
 ; Modern visual presentation & security disclosure
 WizardStyle=modern
@@ -115,7 +115,7 @@ begin
     DataDir := ExpandConstant('{localappdata}\NovaVoiceAssistant');
     if DirExists(DataDir) then
     begin
-      if UninstallSilent or
+      if (not UninstallSilent) and
          (MsgBox('Do you also want to remove your encrypted API key vault, voiceprints, conversation memory, and logs from:' + #13#10 + DataDir + '?',
                  mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
       begin

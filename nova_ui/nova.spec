@@ -21,7 +21,6 @@ import os
 import shutil
 import subprocess
 from PyInstaller.utils.hooks import (
-    collect_all,
     collect_data_files,
     collect_dynamic_libs,
     collect_submodules,
@@ -97,16 +96,27 @@ def _find_icon():
 datas, binaries, hiddenimports = [], [], []
 
 def pull(pkg):
-    """collect_all a package (skipping test suites) without failing if absent."""
+    """collect_all a package (skipping test suites/dev bloat) without failing if absent."""
     global datas, binaries, hiddenimports
     try:
-        if pkg in ("pandas", "numpy", "google.genai", "openpyxl"):
-            datas += collect_data_files(pkg, excludes=["**/tests/**", "**/test/**"])
-            binaries += collect_dynamic_libs(pkg)
-            hiddenimports += collect_submodules(pkg, filter=lambda name: ".tests" not in name and not name.endswith(".test"))
-        else:
-            d, b, h = collect_all(pkg)
-            datas += d; binaries += b; hiddenimports += h
+        datas += collect_data_files(
+            pkg,
+            excludes=[
+                "**/tests/**",
+                "**/test/**",
+                "**/__pycache__/**",
+                "**/*.pyi",
+                "**/*.c",
+                "**/*.h",
+                "**/*.lib",
+                "**/*.md",
+            ],
+        )
+        binaries += collect_dynamic_libs(pkg)
+        hiddenimports += collect_submodules(
+            pkg,
+            filter=lambda name: ".tests" not in name and not name.endswith(".test"),
+        )
         print("nova.spec: collected", pkg)
     except Exception as exc:
         print("nova.spec: skip", pkg, "->", exc)
@@ -163,7 +173,15 @@ data(os.path.join(ROOT,    "instant_router.py"))
 data(os.path.join(ROOT,    "safety_gate.py"))
 data(os.path.join(ROOT,    "win32_input.py"))
 data(os.path.join(ROOT,    "win32_polling.py"))
-data(os.path.join(ROOT,    "Tools"), "Tools")
+_tools_dir = os.path.join(ROOT, "Tools")
+for _dirpath, _dirnames, _filenames in os.walk(_tools_dir):
+    _dirnames[:] = [d for d in _dirnames if d != "__pycache__"]
+    for _fn in _filenames:
+        if _fn.endswith((".pyc", ".pyo", ".log")):
+            continue
+        _src = os.path.join(_dirpath, _fn)
+        _rel = os.path.relpath(_dirpath, ROOT)
+        datas.append((_src, _rel))
 data(os.path.join(ROOT,    "assets"), "assets")   # icons + any bundled art
 # --- credentials model -------------------------------------------------------
 # PRODUCTION split: bundle ONLY the shared LiveKit backbone (nova_ui\livekit.env),
@@ -175,15 +193,24 @@ data(os.path.join(ROOT,    "assets"), "assets")   # icons + any bundled art
 # exe, extractable), swap the line below for:  data(os.path.join(ROOT, ".env"))
 data(os.path.join(NOVA_UI, "livekit.env"))
 
-# Guard against bundling personal secrets, profiles, memories, or logs.
+# Guard against bundling personal secrets, profiles, memories, logs, or unused dev bloat.
 _FORBIDDEN_DATA_NAMES = frozenset({".env", "voice.json", "memory.json", "vault.dpapi", "user_preferences.json"})
-datas = [
-    (src, dst)
-    for (src, dst) in datas
-    if os.path.basename(src).lower() not in _FORBIDDEN_DATA_NAMES
-    and not os.path.basename(src).lower().endswith(".log")
-    and "voiceprint" not in src.lower().replace("/", "\\").split("\\")
-]
+_BLOAT_EXTS = (".pyi", ".lib", ".c", ".h", ".md", ".map", ".pdb")
+def _keep_data_entry(src, dst):
+    norm = src.replace("/", "\\").lower()
+    base = os.path.basename(norm)
+    if base in _FORBIDDEN_DATA_NAMES or base.endswith(".log"):
+        return False
+    if "voiceprint" in norm.split("\\") or "__pycache__" in norm.split("\\"):
+        return False
+    if base.endswith(_BLOAT_EXTS):
+        return False
+    # Unused OpenCV Haar cascades (~9.3 MB) and Playwright trace viewer UI (~3.8 MB)
+    if "\\cv2\\data\\haarcascade" in norm or "\\playwright\\driver\\package\\lib\\vite\\" in norm:
+        return False
+    return True
+
+datas = [(src, dst) for (src, dst) in datas if _keep_data_entry(src, dst)]
 
 block_cipher = None
 
@@ -200,6 +227,7 @@ a = Analysis(
         "PyQt5", "PyQt6", "PySide2", "PySide6",
         "matplotlib", "scipy", "IPython", "jupyter", "notebook",
         "torch", "tensorflow", "pytest", "ruff", "sphinx",
+        "pydoc", "doctest", "lib2to3", "test", "unittest.test",
         "pandas.tests", "numpy.tests", "numpy.f2py.tests", "google.genai.tests",
     ],
     win_no_prefer_redirects=False,
@@ -207,6 +235,11 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+
+# Re-filter a.datas after Analysis so files added by PyInstaller hooks (e.g.
+# Playwright's trace-viewer vite/ bundle ~3.8 MB, .pyi stubs) are dropped too.
+# Analysis TOC tuples are (dest_name, src_path, typecode).
+a.datas = [entry for entry in a.datas if _keep_data_entry(entry[1], entry[0])]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

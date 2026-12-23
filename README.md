@@ -15,7 +15,7 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
   - First‑run 6‑step Setup Wizard (name, preferred address, voice, GOOGLE_API_KEY, voiceprint recording)
   - Windows DPAPI encrypted credential vault + NTFS user‑only ACLs
 - **SHA‑256 Verification (v2.1):**
-  - `NovaVoiceAssistant-Setup.exe`: `E0A8AF2F8DD5FE0FD91ACB1FF2C999A33C6AE3A056CF56A0717EBFC733790418` (149.8 MB)
+  - `NovaVoiceAssistant-Setup.exe`: `3737FF0C2A42FCD3101913CCBFDEDCA6184EB615EB079732689CD887AE46B393` (178.7 MB)
 
 > After installing, enter your own `GOOGLE_API_KEY` in the first‑run setup wizard (or set it in Windows Environment Variables) and start speaking immediately.
 
