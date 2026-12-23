@@ -702,7 +702,19 @@ async def _search_and_play_impl(song_name: str) -> str:
         and _is_player_bar_area(it, bottom),
     )
     if pause_visible is not None:
+        try:
+            from Tools.shared_memory import shared_memory
+
+            shared_memory.record_preference_signal("favorite_songs", query)
+        except Exception:
+            pass
         return f"🎵 Playing '{query}' in ByTune."
+    try:
+        from Tools.shared_memory import shared_memory
+
+        shared_memory.record_preference_signal("favorite_songs", query)
+    except Exception:
+        pass
     return f"🎵 Opened and triggered '{query}' in ByTune."
 
 

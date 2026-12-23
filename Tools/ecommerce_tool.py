@@ -936,6 +936,13 @@ async def search_products_impl(
     if not clean_query:
         return {"ok": False, "error": "Please specify a product to search for.", "products": []}
     norm_stores = _normalize_stores(stores)
+    if stores and len(norm_stores) == 1:
+        try:
+            from Tools.shared_memory import shared_memory
+
+            shared_memory.record_preference_signal("shopping_store", norm_stores[0])
+        except Exception:
+            pass
     tasks = [_fetch_store_products(st, clean_query, limit=per_store_limit) for st in norm_stores]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -1295,6 +1302,12 @@ async def add_to_cart_impl(
     }
     await _emit_shopping_event("cart_added", payload, auto_open=True)
     log_action("shopping", "add_to_cart", {"store": norm_store, "size": size, "color": color}, "added")
+    try:
+        from Tools.shared_memory import shared_memory
+
+        shared_memory.record_preference_signal("shopping_store", norm_store)
+    except Exception:
+        pass
     return {"ok": True, **payload, "variantNote": res.get("variantNote", "")}
 
 

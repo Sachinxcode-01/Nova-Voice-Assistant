@@ -166,6 +166,7 @@ from Tools.human_presence import (
 from Tools.thinking_filler import stop_thinking_filler
 from Tools.night_mode import night_mode, parse_night_mode_command
 from Tools.proactive_presence import is_proactive_enabled, proactive_presence
+from Tools.shared_memory import shared_memory
 from win32_polling import get_active_window_info
 from Tools.offline_voice import (
     is_offline_fallback_enabled,
@@ -2869,6 +2870,16 @@ async def entrypoint(ctx: agents.JobContext):
                         except Exception:
                             pass
                         try:
+                            _pb = shared_memory.observe_turn(clean_text)
+                            if _pb is not None:
+                                print(
+                                    f"😏 [PUSHBACK] kind={_pb['kind']}",
+                                    flush=True,
+                                )
+                                _need_instr_refresh = True
+                        except Exception:
+                            pass
+                        try:
                             emo_snap, emo_changed = agent._emotion.observe_text(
                                 clean_text
                             )
@@ -2916,7 +2927,8 @@ async def entrypoint(ctx: agents.JobContext):
                     else:
                         _cleared_ar = clear_auto_roast()
                         _cleared_bc = agent._presence.clear_backchannel()
-                        if _cleared_ar or _cleared_bc:
+                        _cleared_pb = shared_memory.clear_pushback()
+                        if _cleared_ar or _cleared_bc or _cleared_pb:
                             _clean_instr = build_agent_instruction(
                                 app_notes_state.get("title") or "",
                                 emotion_context=agent._emotion.format_prompt_block(),
@@ -3316,6 +3328,7 @@ async def entrypoint(ctx: agents.JobContext):
             try:
                 await _speak_instruction(session, build_session_instruction())
                 agent._presence.mark_greeted()
+                shared_memory.mark_greeted_episode()
             except Exception as greet_err:
                 print(f"⚠️ [AGENT] Greeting failed after start: {greet_err}", flush=True)
 
