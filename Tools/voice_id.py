@@ -10,10 +10,12 @@ import hashlib
 import logging
 import os
 import subprocess
+import threading
 import wave
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 from livekit.agents import function_tool
@@ -300,10 +302,90 @@ def verify_owner(audio: np.ndarray) -> bool:
         emb = _embed_audio(sess, audio)
         owner = np.load(_print_path())
         score = float(emb @ owner)
-        return score >= _DEFAULT_THRESHOLD
+        matched = score >= _DEFAULT_THRESHOLD
+        set_guest_state(not matched)
+        return matched
     except Exception as exc:
         logger.warning("Voice ID check skipped: %s", exc)
         return True
+
+
+@dataclass
+class GuestContext:
+    """Tracks whether an unenrolled guest speaker is currently talking."""
+
+    is_guest_speaker: bool = False
+    guest_name: Optional[str] = None
+
+
+_GUEST_LOCK = threading.Lock()
+guest_context = GuestContext()
+
+
+def set_guest_state(is_guest: bool, name: Optional[str] = None) -> GuestContext:
+    with _GUEST_LOCK:
+        guest_context.is_guest_speaker = bool(is_guest)
+        if name is not None:
+            clean = " ".join(name.split()).strip()[:40]
+            guest_context.guest_name = clean or None
+        elif not is_guest:
+            guest_context.guest_name = None
+        return GuestContext(
+            is_guest_speaker=guest_context.is_guest_speaker,
+            guest_name=guest_context.guest_name,
+        )
+
+
+def register_guest(name: str) -> Optional[str]:
+    clean = " ".join((name or "").split()).strip()[:40]
+    if not clean:
+        return None
+    set_guest_state(True, clean)
+    return clean
+
+
+def clear_guest() -> None:
+    set_guest_state(False, None)
+
+
+def is_guest_blocked() -> bool:
+    """True only when Voice ID is enrolled/active AND current speaker is a guest."""
+    if not is_active():
+        return False
+    with _GUEST_LOCK:
+        return bool(guest_context.is_guest_speaker)
+
+
+def guest_guard_message(action: str = "private owner data") -> str:
+    with _GUEST_LOCK:
+        who = guest_context.guest_name or "a guest"
+    return (
+        f"Privacy Shield: I can't access {action} while talking to {who} — "
+        "please let the verified owner ask directly."
+    )
+
+
+def format_guest_social_block() -> str:
+    """Prompt framing & privacy shield injected when an enrolled guest speaks."""
+    if not is_guest_blocked():
+        return ""
+    with _GUEST_LOCK:
+        gname = guest_context.guest_name or "Unknown Guest"
+    return (
+        f"[SOCIAL CONTEXT: A guest speaker is talking (Name: {gname}). "
+        "Be friendly, witty, and welcoming, but DO NOT disclose private owner data "
+        "such as emails, calendar events, reminders, episodic memory notes, or local "
+        "files unless the verified owner explicitly asks.]"
+    )
+
+
+@function_tool()
+async def register_guest_name(name: str) -> str:
+    """Register the name of a friend or guest currently talking with Nova."""
+    saved = register_guest(name)
+    if not saved:
+        return "Please tell me the guest's name."
+    return f"Hey {saved}, nice to meet you! Keeping owner-private data protected while we chat."
 
 
 def forget_voiceprint() -> bool:

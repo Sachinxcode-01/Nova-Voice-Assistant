@@ -92,6 +92,10 @@ def fetch_unread_gmail(limit: int = 5) -> dict[str, Any]:
 @function_tool()
 async def check_email(limit: int = 5) -> str:
     """Read latest unread Gmail messages (read-only, nothing marked as read)."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("Gmail inbox")
     try:
         data = await asyncio.to_thread(fetch_unread_gmail, limit)
         if not data["messages"]:
@@ -104,6 +108,10 @@ async def check_email(limit: int = 5) -> str:
 @function_tool()
 async def draft_email(to_email: str, subject: str, message: str) -> str:
     """Prepare an email draft without sending it. User must say yes/confirm first."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("email drafts")
     raw_to = (to_email or "").strip()
     if raw_to.lower() in ("me", "myself", "self", "khud", "mujhe"):
         try:
@@ -168,6 +176,10 @@ async def send_email(
     message: str,
     cc_email: Optional[str] = None,
 ) -> str:
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("sending email")
     """Send an email via Gmail SMTP after safety confirmation."""
     try:
         from safety_gate import guard_action

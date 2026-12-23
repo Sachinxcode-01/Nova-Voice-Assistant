@@ -157,6 +157,13 @@ class EpisodicMemory:
         now: Optional[float] = None,
     ) -> str:
         """Return compact episodic memory prompt block, or '' if no recent stories exist."""
+        try:
+            from Tools.voice_id import is_guest_blocked
+
+            if is_guest_blocked():
+                return ""
+        except Exception:
+            pass
         _ensure_table()
         ts = time.time() if now is None else float(now)
         cutoff = (datetime.fromtimestamp(ts) - timedelta(days=max(1, int(days)))).timestamp()
@@ -263,6 +270,10 @@ async def remember_story_thread(
     topic: str, summary: str, status: str = "open"
 ) -> str:
     """Save or update a multi-day episodic story thread in Nova's long-term memory."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("episodic memory")
     row_id = episodic_memory.log_episode(topic, summary, status=status)
     if row_id <= 0:
         return "Couldn't save that story thread (missing text or contains sensitive data)."
@@ -272,6 +283,10 @@ async def remember_story_thread(
 @function_tool()
 async def mark_story_resolved(topic: str) -> str:
     """Mark an open episodic story thread matching `topic` as resolved."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("episodic memory")
     ok = episodic_memory.resolve_episode(topic)
     if ok:
         return f"Marked '{topic}' as resolved."

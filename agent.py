@@ -645,7 +645,9 @@ from Tools.continuity_bridge import (
     start_continuity_bridge,
     stop_continuity_bridge,
 )
-from Tools.voice_id import forget_my_voice, voice_id_status
+from Tools.voice_id import forget_my_voice, register_guest_name, voice_id_status
+from Tools.banter_calibrator import banter_calibrator, set_banter_mode
+from Tools.rituals import get_ritual_summary, log_daily_win, set_daily_intention
 from Tools.ecommerce_tool import (
     add_to_cart,
     check_order_status,
@@ -1145,6 +1147,11 @@ class UltimateAdvancedNova(Agent):
             proactive_nudge_status,
             remember_story_thread,
             mark_story_resolved,
+            set_banter_mode,
+            set_daily_intention,
+            log_daily_win,
+            get_ritual_summary,
+            register_guest_name,
         ]
 
         super().__init__(
@@ -2911,6 +2918,10 @@ async def entrypoint(ctx: agents.JobContext):
                         except Exception:
                             pass
                         try:
+                            banter_calibrator.observe_reaction_text(clean_text)
+                        except Exception:
+                            pass
+                        try:
                             emo_snap, emo_changed = agent._emotion.observe_text(
                                 clean_text
                             )
@@ -3197,7 +3208,10 @@ async def entrypoint(ctx: agents.JobContext):
                         f"focus={pro_res.focus_mode} call={pro_res.on_call} late_coding={pro_res.late_coding_quiet}",
                         flush=True,
                     )
-                    if "focus_entered" in pro_res.transitions or "late_coding_entered" in pro_res.transitions:
+                    if (
+                        "focus_entered" in pro_res.transitions
+                        or "late_coding_entered" in pro_res.transitions
+                    ):
                         play_ui_sound("notice")
                     asyncio.create_task(
                         agent._emit_bridge_event(

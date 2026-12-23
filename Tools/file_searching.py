@@ -318,6 +318,10 @@ async def find_and_open(
         find_and_open("family trip", search_in="pictures", file_type="image")
         find_and_open("मेरी रिपोर्ट", file_type="pdf")
     """
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("local files")
     # ── 0. Translate query ────────────────────────────────────────────────────
     query_raw = name.strip()
     query = await _translate(query_raw)
@@ -423,6 +427,10 @@ async def list_folder(
     Returns:
         Folder contents with file sizes and types.
     """
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("local files")
     # Resolve
     si = (await _translate(folder.strip())).strip().lower()
     if si in QUICK_FOLDERS:
