@@ -595,6 +595,18 @@ def orchestrate(cli_first_run: bool = False) -> None:
                 browser_proc.terminate()
             except Exception:
                 pass
+        if ts_mod and getattr(ts_mod, "HUB", None) and ts_mod.HUB.loop and ts_mod.HUB.loop.is_running():
+            try:
+                import asyncio
+
+                from Tools.local_rag_tool import stop_rag_watcher
+                from Tools.remote_bridge import remote_bridge
+
+                fut = asyncio.run_coroutine_threadsafe(remote_bridge.stop(), ts_mod.HUB.loop)
+                fut.result(timeout=2.0)
+                stop_rag_watcher()
+            except Exception:
+                pass
         supervisor.shutdown()
 
     signal.signal(signal.SIGINT, lambda *_: (shutdown(), sys.exit(0)))

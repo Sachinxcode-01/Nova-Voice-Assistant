@@ -46,6 +46,13 @@ SECRET_KEYS = frozenset(
         "ANTHROPIC_API_KEY",
         "MISTRAL_API_KEY",
         "NVIDIA_API_KEY",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_OWNER_ID",
+        "WHATSAPP_OWNER_NUMBER",
+        "WHATSAPP_ACCESS_TOKEN",
+        "WHATSAPP_PHONE_NUMBER_ID",
+        "WHATSAPP_VERIFY_TOKEN",
+        "WHATSAPP_APP_SECRET",
     }
 )
 

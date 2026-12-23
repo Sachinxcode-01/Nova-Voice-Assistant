@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Crosshair,
   Eye,
   History,
@@ -31,9 +32,11 @@ import { SingularityOrb } from '../../orb/SingularityOrb';
 import type { OrbEngine } from '../../orb/sharedWebgl';
 import { ultronStore } from '../../state/ultronStore';
 import { CORE_EDITIONS, type CoreMode } from '../../types/ultron';
+import { KnowledgeDrawer } from '../KnowledgeDrawer';
 import { MapsDrawer } from '../MapsDrawer';
 import { ShoppingDrawer } from '../ShoppingDrawer';
 import { ActivityDrawer } from './ActivityDrawer';
+import { RemoteControlBadge } from './RemoteControlWidget';
 import { SettingsDrawer } from './SettingsDrawer';
 import { SupportModal } from './SupportModal';
 import { UltronTour } from './UltronTour';
@@ -134,6 +137,10 @@ export function VoiceHud() {
         }
         if (ultronStore.shoppingOpen()) {
           ultronStore.setShoppingOpen(false);
+          return;
+        }
+        if (ultronStore.knowledgeOpen()) {
+          ultronStore.setKnowledgeOpen(false);
           return;
         }
         if (ultronStore.settingsOpen()) {
@@ -423,6 +430,8 @@ export function VoiceHud() {
         </div>
 
         <div class="jv-top-right">
+          <RemoteControlBadge />
+
           <div class="jv-clock">
             <span class="jv-clock-time">{clock().hm}</span>
             <span class="jv-clock-date">{clock().date}</span>
@@ -459,6 +468,17 @@ export function VoiceHud() {
             onClick={() => ultronStore.setShoppingOpen(!ultronStore.shoppingOpen())}
           >
             <ShoppingBag size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.knowledgeOpen() }}
+            aria-label={ultronStore.knowledgeOpen() ? 'Close knowledge drawer' : 'Open knowledge drawer'}
+            title="Knowledge Base: Local RAG Document & Codebase Search"
+            onClick={() => ultronStore.setKnowledgeOpen(!ultronStore.knowledgeOpen())}
+          >
+            <BookOpen size={18} />
           </button>
 
           <button
@@ -1157,6 +1177,53 @@ export function VoiceHud() {
       </Show>
       <Show when={ultronStore.mapsOpen()}>
         <MapsDrawer />
+      </Show>
+      <Show when={ultronStore.remoteAlert()}>
+        {(alert) => (
+          <div
+            role="alert"
+            style={{
+              position: 'fixed',
+              top: '68px',
+              right: '20px',
+              'z-index': 60,
+              display: 'flex',
+              'align-items': 'flex-start',
+              gap: '10px',
+              'max-width': '360px',
+              padding: '12px 14px',
+              'border-radius': '12px',
+              border: '1px solid rgba(251, 191, 36, 0.55)',
+              background: 'rgba(20, 6, 8, 0.96)',
+              color: '#ffe8e4',
+              'box-shadow': '0 14px 36px rgba(0,0,0,0.55)',
+              'font-size': '12px',
+            }}
+          >
+            <div style={{ flex: 1 }}>
+              <div style={{ 'font-weight': 700, color: '#fbbf24', 'margin-bottom': '2px' }}>
+                {alert().title}
+              </div>
+              <div style={{ color: 'var(--muted)' }}>{alert().message}</div>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss remote alert"
+              onClick={() => ultronStore.setRemoteAlert(null)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--muted)',
+                cursor: 'pointer',
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+      </Show>
+      <Show when={ultronStore.knowledgeOpen()}>
+        <KnowledgeDrawer />
       </Show>
       <Show when={ultronStore.shoppingOpen()}>
         <ShoppingDrawer />

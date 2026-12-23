@@ -23,6 +23,11 @@ import {
   type OrbState,
   type Phase,
   type PilotState,
+  type RagCitation,
+  type RagState,
+  type RemoteAlertToast,
+  type RemoteAuditEntry,
+  type RemoteControlStatus,
   type RoutePath,
   type SelfTestState,
   type ShoppingState,
@@ -259,6 +264,25 @@ const [visionOpen, setVisionOpen] = createSignal<boolean>(false);
 const [mapsOpen, setMapsOpen] = createSignal<boolean>(false);
 const [mapState, setMapState] = createSignal<MapState | null>(null);
 const [shoppingOpen, setShoppingOpen] = createSignal<boolean>(false);
+const [knowledgeOpen, setKnowledgeOpen] = createSignal<boolean>(false);
+const [ragState, setRagState] = createSignal<RagState>({
+  folders: [],
+  indexedFiles: 0,
+  progress: { indexed: 0, total: 0, status: 'idle', currentFile: '' },
+  citations: [],
+  lastQuery: '',
+});
+const [remoteStatus, setRemoteStatus] = createSignal<RemoteControlStatus>({
+  running: false,
+  telegram: 'offline',
+  telegramLabel: 'Offline',
+  telegramConfigured: false,
+  whatsapp: 'offline',
+  whatsappLabel: 'Offline',
+  whatsappConfigured: false,
+  audit: [],
+});
+const [remoteAlert, setRemoteAlert] = createSignal<RemoteAlertToast | null>(null);
 const [shoppingState, setShoppingState] = createSignal<ShoppingState>({
   query: '',
   stores: ['flipkart', 'amazon', 'ajio'],
@@ -847,6 +871,61 @@ function handleBackendMessage(msg: Record<string, any>) {
       if (msg.autoOpen !== false && (mode === 'search' || mode === 'cart_added' || mode === 'orders')) {
         setShoppingOpen(true);
       }
+      break;
+    }
+    case 'rag_update': {
+      const mode = String(msg.mode || 'progress');
+      if (mode === 'progress') {
+        setRagState((prev) => ({
+          ...prev,
+          progress: {
+            indexed: Number(msg.indexed ?? prev.progress.indexed),
+            total: Number(msg.total ?? prev.progress.total),
+            status: String(msg.status || 'indexing'),
+            currentFile: String(msg.currentFile || ''),
+          },
+        }));
+      } else if (mode === 'citations') {
+        const citations = Array.isArray(msg.citations) ? (msg.citations as RagCitation[]) : [];
+        setRagState((prev) => ({
+          ...prev,
+          lastQuery: String(msg.query || prev.lastQuery),
+          citations,
+        }));
+        if (citations.length > 0) setKnowledgeOpen(true);
+      }
+      break;
+    }
+    case 'remote_status': {
+      if (msg.status && typeof msg.status === 'object') {
+        setRemoteStatus(msg.status as RemoteControlStatus);
+      }
+      break;
+    }
+    case 'remote_audit': {
+      const entry = msg.entry as RemoteAuditEntry | undefined;
+      if (entry && typeof entry === 'object') {
+        setRemoteStatus((prev) => ({
+          ...prev,
+          audit: [entry, ...(prev.audit || [])].slice(0, 25),
+        }));
+      }
+      break;
+    }
+    case 'remote_alert': {
+      const toast: RemoteAlertToast = {
+        id: String(msg.id || Date.now()),
+        channel: String(msg.channel || 'remote'),
+        action: String(msg.action || ''),
+        summary: String(msg.summary || ''),
+        title: String(msg.title || 'Remote Approval Required'),
+        message: String(msg.message || msg.summary || ''),
+        ts: typeof msg.ts === 'number' ? msg.ts : Date.now(),
+      };
+      setRemoteAlert(toast);
+      window.setTimeout(() => {
+        if (remoteAlert()?.id === toast.id) setRemoteAlert(null);
+      }, 15000);
       break;
     }
     case 'wrapped': {
@@ -1581,6 +1660,11 @@ function setShoppingOpenTracked(v: boolean) {
   setShoppingOpen(v);
 }
 
+function setKnowledgeOpenTracked(v: boolean) {
+  if (knowledgeOpen() !== v) sendWs('ui_event', { action: 'Knowledge Drawer', detail: v ? 'Opened' : 'Closed' });
+  setKnowledgeOpen(v);
+}
+
 function setDeepResearchTracked(v: boolean) {
   if (deepResearch() !== v) sendWs('ui_event', { action: 'Deep Research', detail: v ? 'Enabled' : 'Disabled' });
   setDeepResearch(v);
@@ -1619,6 +1703,14 @@ export const ultronStore = {
   setShoppingOpen: setShoppingOpenTracked,
   shoppingState,
   setShoppingState,
+  knowledgeOpen,
+  setKnowledgeOpen: setKnowledgeOpenTracked,
+  ragState,
+  setRagState,
+  remoteStatus,
+  setRemoteStatus,
+  remoteAlert,
+  setRemoteAlert,
   activityOpen,
   setActivityOpen,
   settingsOpen,

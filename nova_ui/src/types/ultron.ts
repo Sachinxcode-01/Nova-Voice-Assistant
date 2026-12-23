@@ -257,6 +257,122 @@ export interface ApprovalItem {
   ts: number;
 }
 
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
+  ts: number;
+}
+
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
+  ts: number;
+}
+
 export interface UltronSettings {
   assistantName: string;
   theme: ThemeId;
@@ -347,6 +463,122 @@ export interface ContextSuggestionState {
   ts: number;
 }
 
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
+  ts: number;
+}
+
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
+  ts: number;
+}
+
 export interface MapLatLng {
   lat: number;
   lng: number;
@@ -416,6 +648,122 @@ export interface MapState {
   qrDataUrl?: string;
   commuteAlert?: MapCommuteAlert | null;
   autoOpen?: boolean;
+  ts: number;
+}
+
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
+  ts: number;
+}
+
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
   ts: number;
 }
 
@@ -499,5 +847,121 @@ export interface ShoppingState {
     reason: string;
     productUrl: string;
   }[];
+  ts: number;
+}
+
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
+  ts: number;
+}
+
+
+export interface RagCitation {
+  id: string;
+  filePath: string;
+  fileName: string;
+  pageNumber: number;
+  chunkIndex: number;
+  score: number;
+  snippet: string;
+}
+
+export interface RagProgress {
+  indexed: number;
+  total: number;
+  status: 'idle' | 'indexing' | 'done' | 'error' | string;
+  currentFile?: string;
+}
+
+export interface RagState {
+  folders: string[];
+  indexedFiles: number;
+  progress: RagProgress;
+  citations: RagCitation[];
+  lastQuery: string;
+  dbDir?: string;
+  embedModel?: string;
+}
+
+export interface RemoteAuditEntry {
+  ts: number;
+  channel: string;
+  sender: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
+export interface RemoteControlStatus {
+  running: boolean;
+  telegram: string;
+  telegramLabel: string;
+  telegramConfigured: boolean;
+  whatsapp: string;
+  whatsappLabel: string;
+  whatsappConfigured: boolean;
+  error?: string;
+  audit: RemoteAuditEntry[];
+}
+
+export interface RemoteAlertToast {
+  id: string;
+  channel: string;
+  action: string;
+  summary: string;
+  title: string;
+  message: string;
   ts: number;
 }

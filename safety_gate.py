@@ -29,6 +29,22 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 MODES = ("dry-run", "background", "drive", "guide")
+REMOTE_APPROVAL_REQUIRED_ACTIONS = frozenset(
+    {
+        "shutdown",
+        "restart",
+        "lock_pc",
+        "delete_file",
+        "run_terminal",
+        "send_file",
+    }
+)
+
+
+def classify_remote_risk(action: str) -> str:
+    """Return 'APPROVAL_REQUIRED' for high-risk remote PC actions, else 'ALLOWED'."""
+    key = (action or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return "APPROVAL_REQUIRED" if key in REMOTE_APPROVAL_REQUIRED_ACTIONS else "ALLOWED"
 MODE_LABELS = {
     "dry-run": "Dry-Run",
     "background": "Background",
@@ -137,6 +153,8 @@ class SafetyGate:
         self._confirm_event = threading.Event()
         self._confirm_approved = False
         self._confirm_lock = threading.Lock()
+        self._remote_pending: dict[str, dict[str, Any]] = {}
+        self._remote_lock = threading.Lock()
         self._last_esc = 0.0
         self._internal_depth = 0
         self._internal_lock = threading.Lock()
@@ -503,6 +521,138 @@ class SafetyGate:
             pass
         return None
 
+    # ------------------------------------------------------------------
+    # Remote approval gate (Telegram inline buttons / WhatsApp 4-digit OTP)
+    # ------------------------------------------------------------------
+    def create_remote_approval(
+        self,
+        action: str,
+        summary: str,
+        channel: str = "telegram",
+        *,
+        owner_key: str = "",
+        timeout_s: float = 60.0,
+    ) -> dict[str, Any]:
+        """Register a pending high-risk remote approval with a 4-digit OTP."""
+        import secrets
+
+        cid = uuid.uuid4().hex[:10]
+        otp = f"{secrets.randbelow(10000):04d}"
+        entry = {
+            "id": cid,
+            "action": (action or "").strip().lower(),
+            "summary": (summary or "")[:300],
+            "channel": (channel or "telegram").strip().lower(),
+            "owner_key": str(owner_key or ""),
+            "otp": otp,
+            "created_at": time.monotonic(),
+            "expires_at": time.monotonic() + max(10.0, float(timeout_s)),
+            "event": threading.Event(),
+            "approved": None,
+        }
+        with self._remote_lock:
+            self._remote_pending[cid] = entry
+        threading.Thread(
+            target=self._post_bridge,
+            args=(
+                {
+                    "type": "remote_alert",
+                    "level": "warning",
+                    "id": cid,
+                    "channel": entry["channel"],
+                    "action": entry["action"],
+                    "summary": entry["summary"],
+                    "title": f"Remote Approval Required ({entry['channel'].title()})",
+                    "message": f"{entry['action']}: {entry['summary']}",
+                    "ts": int(time.time() * 1000),
+                },
+            ),
+            daemon=True,
+        ).start()
+        return {"id": cid, "otp": otp, "action": entry["action"], "summary": entry["summary"]}
+
+    def resolve_remote_approval(
+        self,
+        cid: str = "",
+        *,
+        approved: Optional[bool] = None,
+        code: str = "",
+        channel: str = "",
+        owner_key: str = "",
+    ) -> Optional[dict[str, Any]]:
+        """Resolve a pending remote approval by ID (button/HUD) or 4-digit OTP."""
+        import hmac
+
+        now = time.monotonic()
+        with self._remote_lock:
+            # Prune expired entries
+            for key in [k for k, v in self._remote_pending.items() if now > v["expires_at"]]:
+                exp = self._remote_pending.pop(key)
+                exp["approved"] = False
+                exp["event"].set()
+
+            target: Optional[dict[str, Any]] = None
+            if cid and cid in self._remote_pending:
+                cand = self._remote_pending[cid]
+                if (not channel or cand["channel"] == channel.lower()) and (
+                    not owner_key or cand["owner_key"] == owner_key
+                ):
+                    target = cand
+            elif code:
+                clean_code = code.strip()
+                for cand in reversed(list(self._remote_pending.values())):
+                    if channel and cand["channel"] != channel.lower():
+                        continue
+                    if owner_key and cand["owner_key"] != owner_key:
+                        continue
+                    if hmac.compare_digest(cand["otp"], clean_code):
+                        target = cand
+                        approved = True
+                        break
+            elif approved is False and channel:
+                # Allow "deny"/"cancel" text reply on WhatsApp for latest pending request
+                for cand in reversed(list(self._remote_pending.values())):
+                    if cand["channel"] == channel.lower() and (
+                        not owner_key or cand["owner_key"] == owner_key
+                    ):
+                        target = cand
+                        break
+
+            if target is None:
+                return None
+            self._remote_pending.pop(target["id"], None)
+            target["approved"] = bool(approved)
+            target["event"].set()
+            return {
+                "id": target["id"],
+                "action": target["action"],
+                "summary": target["summary"],
+                "approved": bool(approved),
+                "channel": target["channel"],
+            }
+
+    async def wait_remote_approval(self, cid: str, timeout_s: float = 60.0) -> bool:
+        """Await resolution of a remote approval without blocking the event loop."""
+        with self._remote_lock:
+            entry = self._remote_pending.get(cid)
+        if not entry:
+            return False
+        deadline = time.monotonic() + max(1.0, float(timeout_s))
+        while time.monotonic() < deadline:
+            if entry["event"].is_set():
+                return bool(entry["approved"])
+            if self.abort_event.is_set():
+                self.resolve_remote_approval(cid, approved=False)
+                return False
+            decision = await asyncio.to_thread(self._poll_decision, cid)
+            if decision is not None:
+                self.resolve_remote_approval(cid, approved=bool(decision))
+                return bool(decision)
+            await asyncio.sleep(0.2)
+        with self._remote_lock:
+            self._remote_pending.pop(cid, None)
+        return False
+
 
 # Global shared instance and module-level helpers.
 safety_gate = SafetyGate()
@@ -676,4 +826,10 @@ if __name__ == "__main__":
     assert is_checkout_blocked("Card Number", is_input=True)[0] is True
     assert is_checkout_blocked("Add to Cart")[0] is False
     assert is_checkout_blocked("Add to Bag")[0] is False
+    assert classify_remote_risk("shutdown") == "APPROVAL_REQUIRED"
+    assert classify_remote_risk("send_file") == "APPROVAL_REQUIRED"
+    assert classify_remote_risk("screenshot") == "ALLOWED"
+    req = gate.create_remote_approval("lock_pc", "Lock workstation", channel="whatsapp", owner_key="9199")
+    res = gate.resolve_remote_approval(code=req["otp"], channel="whatsapp", owner_key="9199")
+    assert res is not None and res["approved"] is True
     print("safety_gate self-test OK:", gate.state_dict()["mode_label"])

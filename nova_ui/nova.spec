@@ -125,6 +125,8 @@ for pkg in [
     "ollama", "aiohttp", "requests", "httpx", "certifi", "dotenv",
     # --- calendar / Voice ID / optional browser automation ---
     "icalendar", "recurring_ical_events", "onnxruntime", "playwright",
+    # --- local RAG (LanceDB + FastEmbed + PyMuPDF + watchdog) & optional Telegram ---
+    "lancedb", "fastembed", "fitz", "pymupdf", "watchdog", "pyarrow", "telegram",
 ]:
     pull(pkg)
 
@@ -197,7 +199,7 @@ a = Analysis(
     excludes=[
         "PyQt5", "PyQt6", "PySide2", "PySide6",
         "matplotlib", "scipy", "IPython", "jupyter", "notebook",
-        "torch", "tensorflow", "pyarrow", "pytest", "ruff", "sphinx",
+        "torch", "tensorflow", "pytest", "ruff", "sphinx",
         "pandas.tests", "numpy.tests", "numpy.f2py.tests", "google.genai.tests",
     ],
     win_no_prefer_redirects=False,

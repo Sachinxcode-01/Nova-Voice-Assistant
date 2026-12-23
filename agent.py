@@ -611,6 +611,13 @@ from Tools.ecommerce_tool import (
     shop_from_screen,
     track_product_price,
 )
+from Tools.local_rag_tool import (
+    index_folder,
+    search_my_files,
+    start_rag_watcher,
+    stop_rag_watcher,
+    summarize_local_document,
+)
 
 
 def _get_log_path() -> str:
@@ -848,6 +855,10 @@ class UltimateAdvancedNova(Agent):
             send_to_phone,
             get_phone_inbox,
             send_screenshot_to_phone,
+            # Local RAG Document & Codebase Search
+            index_folder,
+            search_my_files,
+            summarize_local_document,
             # Friend roasting & banter
             prepare_roast,
             manage_roast_friend,
@@ -1665,6 +1676,10 @@ async def entrypoint(ctx: agents.JobContext):
         "no",
     ):
         clipboard_monitor.start()
+    try:
+        start_rag_watcher()
+    except Exception as _rag_exc:
+        logger.debug("RAG watcher skipped: %s", _rag_exc)
     if os.getenv("NOVA_CONTINUITY_AUTOSTART", "0").strip().lower() in (
         "1",
         "true",
@@ -3034,6 +3049,10 @@ async def entrypoint(ctx: agents.JobContext):
             pass
         try:
             safety_gate.stop_listener()
+        except Exception:
+            pass
+        try:
+            stop_rag_watcher()
         except Exception:
             pass
         try:

@@ -1216,6 +1216,8 @@ class BridgeHub:
         self.last_night_mode_state: dict[str, Any] | None = None
         self.last_map_state: dict[str, Any] | None = None
         self.last_shopping_state: dict[str, Any] | None = None
+        self.last_rag_state: dict[str, Any] | None = None
+        self.last_remote_status: dict[str, Any] | None = None
         self.safety_state: dict[str, Any] = {
             "mode": "background",
             "mode_label": "Background",
@@ -2259,6 +2261,14 @@ async def handle_config(request: web.Request) -> web.Response:
         "NOVA_OWNER_LOCK",
         "NOVA_OWNER_KEY",
         "NOVA_TOUR_DONE",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_OWNER_ID",
+        "WHATSAPP_OWNER_NUMBER",
+        "WHATSAPP_ACCESS_TOKEN",
+        "WHATSAPP_PHONE_NUMBER_ID",
+        "WHATSAPP_VERIFY_TOKEN",
+        "WHATSAPP_APP_SECRET",
+        "WHATSAPP_ADAPTER",
     }
     secret_keys = {
         "GOOGLE_API_KEY",
@@ -2278,6 +2288,13 @@ async def handle_config(request: web.Request) -> web.Response:
         "LIVEKIT_API_KEY",
         "LIVEKIT_API_SECRET",
         "NOVA_OWNER_KEY",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_OWNER_ID",
+        "WHATSAPP_OWNER_NUMBER",
+        "WHATSAPP_ACCESS_TOKEN",
+        "WHATSAPP_PHONE_NUMBER_ID",
+        "WHATSAPP_VERIFY_TOKEN",
+        "WHATSAPP_APP_SECRET",
     }
     updates = {}
     for k in allowed:
@@ -2926,6 +2943,18 @@ async def handle_agent_event(request: web.Request) -> web.Response:
         elif etype == "error":
             HUB.ai_model_connected = False
             _tlog("ERROR", str(ev.get("message") or ev), err=True)
+        elif etype == "rag_update":
+            HUB.last_rag_state = ev
+            mode = str(ev.get("mode") or "update")
+            if mode == "citations":
+                _tlog("RAG", f"citations={len(ev.get('citations') or [])} query={str(ev.get('query') or '')[:50]!r}")
+            elif mode == "progress":
+                _tlog("RAG", f"indexed {ev.get('indexed', 0)}/{ev.get('total', 0)} ({ev.get('status', '')})")
+        elif etype == "remote_status":
+            if isinstance(ev.get("status"), dict):
+                HUB.last_remote_status = ev["status"]
+        elif etype == "remote_alert":
+            _tlog("REMOTE", f"approval toast: {ev.get('action', '')} via {ev.get('channel', '')}")
         await HUB.broadcast(ev)
     return web.json_response({"ok": True})
 
@@ -3127,12 +3156,197 @@ async def handle_shopping_orders(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "orders": orders})
 
 
+async def handle_remote_state(_request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.remote_bridge import remote_bridge
+
+    status = remote_bridge.get_status()
+    HUB.last_remote_status = status
+    return web.json_response({"ok": True, **status})
+
+
+async def handle_remote_toggle(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.remote_bridge import remote_bridge
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    enable = body.get("enabled")
+    if enable is None:
+        enable = not remote_bridge.get_status().get("running", False)
+    status = await (remote_bridge.start() if enable else remote_bridge.stop())
+    HUB.last_remote_status = status
+    await HUB.broadcast({"type": "remote_status", "status": status})
+    return web.json_response({"ok": True, **status})
+
+
+async def handle_remote_audit(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.remote_bridge import get_audit_logs
+
+    try:
+        limit = int(request.query.get("limit", "25"))
+    except ValueError:
+        limit = 25
+    return web.json_response({"ok": True, "audit": get_audit_logs(limit=limit)})
+
+
+async def handle_whatsapp_webhook_get(request: web.Request) -> web.Response:
+    verify_token = _clean_val("WHATSAPP_VERIFY_TOKEN")
+    mode = request.query.get("hub.mode", "")
+    token = request.query.get("hub.verify_token", "")
+    challenge = request.query.get("hub.challenge", "")
+    if mode == "subscribe" and verify_token and hmac.compare_digest(token, verify_token):
+        return web.Response(text=challenge, content_type="text/plain")
+    return web.Response(status=403, text="Forbidden")
+
+
+async def handle_whatsapp_webhook_post(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.remote_bridge import remote_bridge, verify_whatsapp_signature
+
+    raw_body = await request.read()
+    sig = request.headers.get("X-Hub-Signature-256", "")
+    if not verify_whatsapp_signature(raw_body, sig):
+        return web.json_response({"ok": False, "error": "Invalid signature"}, status=403)
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        return web.json_response({"ok": False, "error": "Invalid JSON"}, status=400)
+    res = await remote_bridge.handle_whatsapp_webhook(payload)
+    return web.json_response(res)
+
+
+async def handle_rag_state(_request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.local_rag_tool import get_rag_state
+
+    return web.json_response({"ok": True, **await asyncio.to_thread(get_rag_state)})
+
+
+async def handle_rag_folder_add(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.local_rag_tool import add_watched_folder, index_folder_sync
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    folder = str((body or {}).get("folderPath") or "").strip()
+    if not folder:
+        return web.json_response({"ok": False, "error": "folderPath is required"}, status=400)
+    res = await asyncio.to_thread(add_watched_folder, folder)
+    if not res.get("ok"):
+        return web.json_response(res, status=400)
+    asyncio.create_task(asyncio.to_thread(index_folder_sync, res["folder"]))
+    return web.json_response(res)
+
+
+async def handle_rag_folder_remove(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.local_rag_tool import remove_watched_folder
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    folder = str((body or {}).get("folderPath") or "").strip()
+    if not folder:
+        return web.json_response({"ok": False, "error": "folderPath is required"}, status=400)
+    res = await asyncio.to_thread(remove_watched_folder, folder)
+    return web.json_response(res)
+
+
+async def handle_rag_reindex(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.local_rag_tool import index_folder_sync, load_watched_folders
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    single = str((body or {}).get("folderPath") or "").strip()
+    force = bool((body or {}).get("force", False))
+    targets = [single] if single else await asyncio.to_thread(load_watched_folders)
+    if not targets:
+        return web.json_response({"ok": False, "error": "No watched folders configured."}, status=400)
+
+    async def _run_all() -> None:
+        for folder in targets:
+            await asyncio.to_thread(index_folder_sync, folder, force=force)
+
+    asyncio.create_task(_run_all())
+    return web.json_response({"ok": True, "queued": len(targets)})
+
+
+async def handle_rag_search(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.local_rag_tool import search_my_files_sync
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    query = str((body or {}).get("query") or "").strip()
+    top_k = int((body or {}).get("topK") or 5)
+    file_filter = str((body or {}).get("fileFilter") or "").strip()
+    if not query:
+        return web.json_response({"ok": False, "error": "query is required"}, status=400)
+    try:
+        citations = await asyncio.to_thread(search_my_files_sync, query, top_k, file_filter)
+        return web.json_response({"ok": True, "query": query, "citations": citations})
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+
+async def handle_rag_open(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.local_rag_tool import validate_open_path
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    raw_path = str((body or {}).get("filePath") or "").strip()
+    safe_path = await asyncio.to_thread(validate_open_path, raw_path)
+    if safe_path is None:
+        return web.json_response({"ok": False, "error": "File path is not inside an indexed or watched folder."}, status=403)
+    try:
+        if os.name == "nt":
+            os.startfile(str(safe_path))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", str(safe_path)])
+        return web.json_response({"ok": True, "filePath": str(safe_path)})
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+
 async def handle_ui_closing(_request: web.Request) -> web.Response:
     """Beacon called when the browser window/tab is closing."""
     HUB.closing_beacon_at = time.monotonic()
     _tlog(
         "UI", "Browser close beacon received — waiting briefly for refresh vs exit..."
     )
+    try:
+        if PROJECT_DIR not in sys.path:
+            sys.path.insert(0, PROJECT_DIR)
+        from Tools.remote_bridge import remote_bridge
+
+        await remote_bridge.stop()
+    except Exception:
+        pass
     return web.json_response({"ok": True})
 
 
@@ -3229,6 +3443,16 @@ async def _on_startup(app: web.Application) -> None:
     key = _clean_val("GOOGLE_API_KEY")
     if key:
         asyncio.get_running_loop().run_in_executor(None, lambda: _get_genai_client(key))
+    # Auto-start remote PC control bridge when configured
+    try:
+        if PROJECT_DIR not in sys.path:
+            sys.path.insert(0, PROJECT_DIR)
+        from Tools.remote_bridge import remote_bridge
+
+        if remote_bridge.is_configured():
+            app["remote_start_task"] = asyncio.create_task(remote_bridge.start())
+    except Exception as exc:
+        _tlog("REMOTE", f"autostart skipped: {exc}", err=True)
 
 
 async def _on_cleanup(app: web.Application) -> None:
@@ -3239,6 +3463,16 @@ async def _on_cleanup(app: web.Application) -> None:
             await t
         except asyncio.CancelledError:
             pass
+    try:
+        if PROJECT_DIR not in sys.path:
+            sys.path.insert(0, PROJECT_DIR)
+        from Tools.remote_bridge import remote_bridge
+        from Tools.local_rag_tool import stop_rag_watcher
+
+        await remote_bridge.stop()
+        stop_rag_watcher()
+    except Exception:
+        pass
 
 
 def _is_allowed_origin(origin: str) -> bool:
@@ -3319,6 +3553,8 @@ async def _cors_middleware(request: web.Request, handler):
             "/diagnostics",
             "/update",
             "/continuity",
+            "/remote",
+            "/rag",
         )
     ):
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -3364,6 +3600,17 @@ def build_app() -> web.Application:
     app.router.add_post("/continuity/revoke", handle_continuity_revoke)
     app.router.add_get("/safety/decision", handle_safety_decision_get)
     app.router.add_post("/safety/decision", handle_safety_decision)
+    app.router.add_get("/remote/state", handle_remote_state)
+    app.router.add_post("/remote/toggle", handle_remote_toggle)
+    app.router.add_get("/remote/audit", handle_remote_audit)
+    app.router.add_get("/remote/whatsapp/webhook", handle_whatsapp_webhook_get)
+    app.router.add_post("/remote/whatsapp/webhook", handle_whatsapp_webhook_post)
+    app.router.add_get("/rag/state", handle_rag_state)
+    app.router.add_post("/rag/folders/add", handle_rag_folder_add)
+    app.router.add_post("/rag/folders/remove", handle_rag_folder_remove)
+    app.router.add_post("/rag/reindex", handle_rag_reindex)
+    app.router.add_post("/rag/search", handle_rag_search)
+    app.router.add_post("/rag/open", handle_rag_open)
     app.router.add_post("/ui/closing", handle_ui_closing)
     app.router.add_get("/", handle_static)
     app.router.add_get("/{tail:.*}", handle_static)
