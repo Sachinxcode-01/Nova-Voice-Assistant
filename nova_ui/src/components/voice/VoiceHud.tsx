@@ -388,12 +388,38 @@ export function VoiceHud() {
 
   const isBusy = () => ultronStore.phase() === 'thinking' || ultronStore.phase() === 'speaking';
 
+  const handleOrbPointerMove = (e: PointerEvent) => {
+    const el = e.currentTarget as HTMLElement | null;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const dx = e.clientX - (rect.left + rect.width / 2);
+    const dy = e.clientY - (rect.top + rect.height / 2);
+    const maxR = Math.max(120, Math.min(rect.width, rect.height) * 0.75);
+    const dist = Math.hypot(dx, dy);
+    const prox = Math.max(0, Math.min(1, 1 - dist / maxR));
+    const maxShift = 8;
+    const lx = dist > 0 ? (dx / dist) * prox * maxShift : 0;
+    const ly = dist > 0 ? (dy / dist) * prox * maxShift : 0;
+    el.style.setProperty('--orb-lean-x', `${lx.toFixed(1)}px`);
+    el.style.setProperty('--orb-lean-y', `${ly.toFixed(1)}px`);
+    el.style.setProperty('--orb-hover', prox.toFixed(2));
+  };
+
+  const handleOrbPointerLeave = (e: PointerEvent) => {
+    const el = e.currentTarget as HTMLElement | null;
+    if (!el) return;
+    el.style.setProperty('--orb-lean-x', '0px');
+    el.style.setProperty('--orb-lean-y', '0px');
+    el.style.setProperty('--orb-hover', '0');
+  };
+
   return (
     <div
       class="jv"
       classList={{ 'jv-humanoid': ultronStore.settings().look === 'humanoid' }}
       data-theme={ultronStore.settings().theme}
       data-edition={ultronStore.settings().look === 'orb' ? ultronStore.settings().core : 'humanoid'}
+      data-night={ultronStore.nightMode() ? 'true' : undefined}
     >
       <div class="jv-grid" />
 
@@ -564,7 +590,11 @@ export function VoiceHud() {
         </section>
 
         {/* Center Stage — Concentric Rings, Core Orb & Mode Controls */}
-        <div class="jv-core-wrap">
+        <div
+          class="jv-core-wrap"
+          onPointerMove={handleOrbPointerMove}
+          onPointerLeave={handleOrbPointerLeave}
+        >
           <button
             type="button"
             class="jv-core"

@@ -2934,6 +2934,13 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             st = ev.get("state")
             if isinstance(st, dict):
                 HUB.last_night_mode_state = st
+                win32 = _AGENT_HOOKS.get("win32_shell")
+                if win32 and hasattr(win32, "set_night_mode"):
+                    try:
+                        win32.set_night_mode(bool(st.get("active")))
+                    except Exception:
+                        pass
+                await HUB.broadcast({"type": "night_mode_state", "state": st})
                 _tlog(
                     "NIGHT",
                     f"active={bool(st.get('active'))} "

@@ -314,6 +314,7 @@ const [errorAt, setErrorAt] = createSignal<number>(0);
 const [wakeAt, setWakeAt] = createSignal<number>(0);
 const [successAt, setSuccessAt] = createSignal<number>(0);
 const [demoStateOverride, setDemoStateOverride] = createSignal<OrbState | null>(null);
+const [nightMode, setNightMode] = createSignal<boolean>(false);
 const [nowTick, setNowTick] = createSignal<number>(Date.now());
 
 const [transcript, setTranscript] = createSignal<TranscriptMessage[]>([]);
@@ -809,6 +810,13 @@ function handleBackendMessage(msg: Record<string, any>) {
     }
     case 'approvals': {
       setApprovals((msg.items as ApprovalItem[]) || []);
+      break;
+    }
+    case 'night_mode_state': {
+      const st = msg.state as Record<string, unknown> | undefined;
+      if (st && typeof st === 'object') {
+        setNightMode(Boolean(st.active));
+      }
       break;
     }
     case 'context_suggestion': {
@@ -1736,6 +1744,7 @@ export const ultronStore = {
   agentSpectrum,
   userTone,
   listenLevel,
+  nightMode,
   orbState,
   transcript,
   pushTranscript,

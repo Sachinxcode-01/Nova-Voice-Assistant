@@ -200,6 +200,18 @@ THEME_RGB = {
 }
 
 
+def compute_orb_lean(
+    dx: float, dy: float, max_dist: float = 240.0, max_shift: float = 12.0
+) -> tuple[float, float, float]:
+    """Return `(lean_x, lean_y, proximity_0_to_1)` pulling the orb gently toward cursor."""
+    dist = math.hypot(dx, dy)
+    if max_dist <= 0.0 or dist <= 0.0 or dist >= max_dist:
+        return 0.0, 0.0, 0.0
+    prox = max(0.0, min(1.0, 1.0 - dist / max_dist))
+    strength = prox * max_shift
+    return (dx / dist) * strength, (dy / dist) * strength, prox
+
+
 def list_physical_microphones() -> list[tuple[int, str]]:
     if os.name != "nt":
         return []
@@ -294,6 +306,7 @@ class NativeWin32Shell:
         self.selected_mic_idx = 0
         self.theme = "ultron"
         self.orb_state = "idle"  # idle | hearing | thinking | speaking | paused
+        self.night_mode = False
 
         self.pilot_visible = False
         self.pilot_state = "ready"  # ready | busy | done | halt
@@ -337,6 +350,11 @@ class NativeWin32Shell:
                 self.orb_state = "paused"
             else:
                 self.orb_state = "idle"
+
+    def set_night_mode(self, active: bool):
+        """Dim and slow the floating orb softly during Night Mode hours."""
+        with self._lock:
+            self.night_mode = bool(active)
 
     def set_pilot(self, visible: bool, state: str = "ready", step: int = 1, status: str = "ready", elapsed: float = 0.0):
         with self._lock:
@@ -688,32 +706,84 @@ class NativeWin32Shell:
 
             with self._lock:
                 st = self.orb_state
+                night = self.night_mode
                 ar, ag, ab = THEME_RGB.get(self.theme, (255, 42, 31))
 
+            # Subtle cursor hover lean & proximity pulse
+            lean_x, lean_y, hover_prox = 0.0, 0.0, 0.0
+            try:
+                rect = wt.RECT()
+                pt = POINT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rect)) and user32.GetCursorPos(ctypes.byref(pt)):
+                    wcx = (rect.left + rect.right) * 0.5
+                    wcy = (rect.top + rect.bottom) * 0.5
+                    lean_x, lean_y, hover_prox = compute_orb_lean(
+                        pt.x - wcx,
+                        pt.y - wcy,
+                        max_dist=240.0 * dpi,
+                        max_shift=7.0 * dpi * 2.0,
+                    )
+            except Exception:
+                pass
+
             t = time.monotonic() - t0
-            spd = {"thinking": 6.0, "speaking": 4.5, "hearing": 3.2, "paused": 0.6}.get(st, 1.6)
-            pulse = 0.5 + 0.5 * math.sin(t * spd)
+            if night:
+                # Soft dimmed breathing during Night Mode hours
+                ar = int(ar * 0.72 + 40 * 0.28)
+                ag = int(ag * 0.72 + 32 * 0.28)
+                ab = int(ab * 0.72 + 52 * 0.28)
+            spd = {"thinking": 6.0, "speaking": 4.5, "hearing": 3.2, "paused": 0.6}.get(
+                st, 0.65 if night else 1.05
+            )
+            breathe = 0.5 + 0.5 * math.sin(t * spd)
+            pulse = min(1.0, breathe + hover_prox * 0.35)
+            alpha_scale = 0.54 if night else 1.0
 
             # 2x supersampled orb render for razor-sharp edges
             ss = size * 2
             img = Image.new("RGBA", (ss, ss), (0, 0, 0, 0))
             d = ImageDraw.Draw(img)
-            pad = int(ss * 0.08)
-            d.ellipse((pad, pad, ss - pad, ss - pad), fill=(10, 4, 5, 215))
+            pad = int(ss * (0.095 - 0.015 * breathe))
+            d.ellipse((pad, pad, ss - pad, ss - pad), fill=(10, 4, 5, int(215 * alpha_scale)))
 
-            ring_pad = int(ss * (0.14 - 0.02 * pulse))
-            d.ellipse((ring_pad, ring_pad, ss - ring_pad, ss - ring_pad), outline=(ar, ag, ab, 210), width=max(3, int(3 * dpi)))
+            ring_pad = int(ss * (0.145 - 0.024 * pulse))
+            d.ellipse(
+                (ring_pad, ring_pad, ss - ring_pad, ss - ring_pad),
+                outline=(ar, ag, ab, int((200 + 35 * hover_prox) * alpha_scale)),
+                width=max(3, int(3 * dpi)),
+            )
 
             ang = math.degrees(t * spd * 0.8)
             arc_pad = int(ss * 0.21)
-            d.arc((arc_pad, arc_pad, ss - arc_pad, ss - arc_pad), start=ang, end=ang + 110, fill=(ar, ag, ab, 240), width=max(3, int(3.5 * dpi)))
-            d.arc((arc_pad, arc_pad, ss - arc_pad, ss - arc_pad), start=ang + 180, end=ang + 290, fill=(255, 232, 228, 190), width=max(2, int(2.5 * dpi)))
+            ox = int(round(lean_x))
+            oy = int(round(lean_y))
+            d.arc(
+                (arc_pad + ox, arc_pad + oy, ss - arc_pad + ox, ss - arc_pad + oy),
+                start=ang,
+                end=ang + 110,
+                fill=(ar, ag, ab, int(240 * alpha_scale)),
+                width=max(3, int(3.5 * dpi)),
+            )
+            d.arc(
+                (arc_pad + ox, arc_pad + oy, ss - arc_pad + ox, ss - arc_pad + oy),
+                start=ang + 180,
+                end=ang + 290,
+                fill=(255, 232, 228, int(190 * alpha_scale)),
+                width=max(2, int(2.5 * dpi)),
+            )
 
-            core_r = int(ss * (0.14 + 0.05 * pulse))
-            cx = ss // 2
-            d.ellipse((cx - core_r, cx - core_r, cx + core_r, cx + core_r), fill=(ar, ag, ab, 235))
+            core_r = int(ss * (0.13 + 0.055 * pulse))
+            cx = ss // 2 + ox
+            cy = ss // 2 + oy
+            d.ellipse(
+                (cx - core_r, cy - core_r, cx + core_r, cy + core_r),
+                fill=(ar, ag, ab, int(min(255, (225 + 25 * hover_prox) * alpha_scale))),
+            )
             inner_r = max(4, core_r // 2)
-            d.ellipse((cx - inner_r, cx - inner_r, cx + inner_r, cx + inner_r), fill=(255, 240, 235, 230))
+            d.ellipse(
+                (cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r),
+                fill=(255, 240, 235, int(230 * alpha_scale)),
+            )
 
             final_img = img.resize((size, size), Image.Resampling.LANCZOS)
             self._blit_pil_to_layered(hwnd, final_img)

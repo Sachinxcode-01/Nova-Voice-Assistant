@@ -167,6 +167,7 @@ from Tools.thinking_filler import stop_thinking_filler
 from Tools.night_mode import night_mode, parse_night_mode_command
 from Tools.proactive_presence import is_proactive_enabled, proactive_presence
 from Tools.shared_memory import shared_memory
+from Tools.ui_sounds import play_ui_sound
 from win32_polling import get_active_window_info
 from Tools.offline_voice import (
     is_offline_fallback_enabled,
@@ -1987,6 +1988,7 @@ async def entrypoint(ctx: agents.JobContext):
                 "soft voice, caring tone, reduced interruptions.",
                 flush=True,
             )
+            play_ui_sound("sleep")
             asyncio.create_task(
                 agent._emit_bridge_event(
                     {"type": "night_mode_state", "state": nm_state.to_dict()}
@@ -2005,6 +2007,7 @@ async def entrypoint(ctx: agents.JobContext):
                 "☀️ [NIGHT] Night Mode OFF — normal settings seamlessly restored.",
                 flush=True,
             )
+            play_ui_sound("wake")
             asyncio.create_task(
                 agent._emit_bridge_event(
                     {"type": "night_mode_state", "state": nm_state.to_dict()}
@@ -3163,6 +3166,8 @@ async def entrypoint(ctx: agents.JobContext):
                         f"focus={pro_res.focus_mode} call={pro_res.on_call} late_coding={pro_res.late_coding_quiet}",
                         flush=True,
                     )
+                    if "focus_entered" in pro_res.transitions or "late_coding_entered" in pro_res.transitions:
+                        play_ui_sound("notice")
                     asyncio.create_task(
                         agent._emit_bridge_event(
                             {
@@ -3192,6 +3197,7 @@ async def entrypoint(ctx: agents.JobContext):
                             f"👉 [PROACTIVE] nudge={nudge['kind']}",
                             flush=True,
                         )
+                        play_ui_sound("chime")
                         asyncio.create_task(
                             agent._emit_bridge_event(
                                 {

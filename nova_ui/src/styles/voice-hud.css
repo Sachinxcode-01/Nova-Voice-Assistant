@@ -232,6 +232,32 @@
   display: grid;
   place-items: center;
   outline: none;
+  transform: translate3d(var(--orb-lean-x, 0px), var(--orb-lean-y, 0px), 0)
+    scale(calc(1 + var(--orb-hover, 0) * 0.035));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.9s ease, opacity 0.9s ease;
+  filter: drop-shadow(0 0 calc(var(--orb-hover, 0) * 28px) color-mix(in srgb, var(--acc) 40%, transparent));
+}
+
+.jv-core:not(.active) {
+  animation: jvBreathe 5.2s ease-in-out infinite;
+}
+
+.jv[data-night='true'] .jv-core {
+  opacity: 0.68;
+  filter: brightness(0.76) saturate(0.82);
+}
+
+.jv[data-night='true'] .jv-core:not(.active) {
+  animation-duration: 7.8s;
+}
+
+@keyframes jvBreathe {
+  0%, 100% {
+    scale: 1;
+  }
+  50% {
+    scale: 1.032;
+  }
 }
 
 .jv-humanoid .jv-core {
