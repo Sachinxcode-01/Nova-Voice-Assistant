@@ -1762,6 +1762,11 @@ async def entrypoint(ctx: agents.JobContext):
                 await session.interrupt()
             except Exception:
                 pass
+        if "Multiple Chrome profiles found:" in reply:
+            await _speak_instruction(
+                session,
+                f"{reply} Speak the profile names briefly and naturally in the active conversation language and ask which one to open.",
+            )
         safety_gate.publish_state()
 
     room_closed = asyncio.Event()
