@@ -367,8 +367,10 @@ async def emit_map_event(payload: dict[str, Any]) -> None:
     ev.setdefault("autoOpen", True)
     _LAST_MAP_STATE = ev
     try:
+        ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
+        headers = {"X-Nova-IPC-Token": ipc_tok} if ipc_tok else None
         async with httpx.AsyncClient(timeout=1.5) as client:
-            await client.post(f"{_bridge_url()}/agent/event", json=ev)
+            await client.post(f"{_bridge_url()}/agent/event", json=ev, headers=headers)
     except Exception:
         pass
 

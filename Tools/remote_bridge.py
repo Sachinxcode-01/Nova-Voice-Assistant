@@ -200,10 +200,14 @@ def get_audit_logs(limit: int = 25) -> List[Dict[str, Any]]:
 def _post_hud_event(payload: Dict[str, Any]) -> None:
     def _send() -> None:
         try:
+            headers = {"Content-Type": "application/json"}
+            ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
+            if ipc_tok:
+                headers["X-Nova-IPC-Token"] = ipc_tok
             req = urllib.request.Request(
                 f"{BRIDGE_URL}/agent/event",
                 data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
+                headers=headers,
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=0.6):

@@ -26,5 +26,5 @@ App EXE Size      : $exeSz bytes
 Built At          : $builtAt
 Runtime Mode      : Chrome/Browser UI + Live Terminal Logs (Chats, Tools, Stats, Errors)
 Voice             : Locked to single LiveKit Gemini voice (Leda)
-Requirements      : Windows 10/11 x64, GOOGLE_API_KEY (LiveKit bundled via livekit.env)
+Requirements      : Windows 10/11 x64, GOOGLE_API_KEY + LIVEKIT_TOKEN_ENDPOINT (or user LiveKit keys)
 "@ | Set-Content -Path (Join-Path $OutDir 'NovaVoiceAssistant-Setup.txt') -Encoding UTF8

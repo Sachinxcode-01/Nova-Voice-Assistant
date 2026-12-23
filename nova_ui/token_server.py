@@ -18,6 +18,8 @@ import json
 import mimetypes
 import os
 import platform
+import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -49,6 +51,46 @@ DIST_DIR = os.path.join(HERE, "dist")
 PORT = int(os.environ.get("PORT", "8787"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 TOKEN_TTL = int(os.environ.get("TOKEN_TTL", str(6 * 3600)))
+DEFAULT_LIVE_MODEL = "gemini-3.1-flash-live-preview"
+
+_IPC_TOKEN = os.environ.setdefault("NOVA_IPC_TOKEN", secrets.token_urlsafe(32))
+_SESSION_TOKEN = secrets.token_urlsafe(32)
+_SESSION_COOKIE = "nova_session"
+_IDENTITY_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+_IPC_ONLY_ROUTES = frozenset({
+    ("POST", "/agent/event"),
+    ("GET", "/safety/decision"),
+})
+_SESSION_PROTECTED_GETS = frozenset({
+    "/token",
+    "/diagnostics/export",
+    "/remote/audit",
+})
+_PUBLIC_POSTS = frozenset({
+    "/ui/closing",
+    "/remote/whatsapp/webhook",
+})
+
+
+def _check_ipc_token(request: web.Request) -> bool:
+    got = (request.headers.get("X-Nova-IPC-Token") or "").strip()
+    return bool(got) and hmac.compare_digest(got, _IPC_TOKEN)
+
+
+def _check_session_cookie(request: web.Request) -> bool:
+    got = (request.cookies.get(_SESSION_COOKIE) or "").strip()
+    return bool(got) and hmac.compare_digest(got, _SESSION_TOKEN)
+
+
+def _is_authorized(request: web.Request, *, ipc_only: bool = False) -> bool:
+    if os.environ.get("NOVA_ALLOW_DEV_NO_AUTH", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if _check_ipc_token(request):
+        return True
+    if not ipc_only and _check_session_cookie(request):
+        return True
+    return False
 
 try:
     from security_vault import (
@@ -740,7 +782,7 @@ def _health_payload() -> dict[str, Any]:
             "originLock": True,
             "loopbackOnly": HOST in ("127.0.0.1", "::1", "localhost"),
         },
-        "modelName": os.environ.get("NOVA_GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        "modelName": os.environ.get("NOVA_GEMINI_MODEL", DEFAULT_LIVE_MODEL),
         "deviceMode": "pc",
         "voiceprint": vp_info,
         "liveCompanion": {
@@ -758,7 +800,7 @@ def _health_payload() -> dict[str, Any]:
             "language": os.environ.get("LAN", "Hindi"),
             "voice": "Leda",
             "geminiModel": os.environ.get(
-                "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+                "NOVA_GEMINI_MODEL", DEFAULT_LIVE_MODEL
             ),
             "visionProvider": os.environ.get("SCREEN_VISION_PROVIDER", "auto"),
             "openrouterModel": os.environ.get(
@@ -946,7 +988,7 @@ def _print_status_dashboard(
     model_name = (
         hub.runtime_model
         or os.environ.get(
-            "NOVA_GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
+            "NOVA_GEMINI_MODEL", DEFAULT_LIVE_MODEL
         )
     ).strip()
     user_name = os.environ.get("USER_NAME", "").strip() or "Not set"
@@ -2125,9 +2167,18 @@ async def handle_token(request: web.Request) -> web.Response:
       (and optional LIVEKIT_TOKEN_AUTH=<bearer-token>).
       Expected JSON response from that server: {"token": "<jwt>", "url": "wss://..."}
     """
-    default_room = os.environ.get("NOVA_ROOM", "nova-room")
+    default_room = os.environ.get("NOVA_ROOM", "nova-room").strip() or "nova-room"
+    allowed_rooms = {default_room}
+    extra_rooms = os.environ.get("NOVA_ALLOWED_ROOMS", "")
+    for item in extra_rooms.split(","):
+        if item.strip():
+            allowed_rooms.add(item.strip())
     room = (request.query.get("room") or default_room).strip()
-    identity = (request.query.get("identity") or "operator").strip()
+    if room not in allowed_rooms:
+        audit_security_event("BLOCKED_ROOM", room)
+        return web.json_response({"error": "Room not allowed"}, status=403)
+    raw_identity = (request.query.get("identity") or "operator").strip()
+    identity = raw_identity if _IDENTITY_RE.fullmatch(raw_identity) else "operator"
     remote_endpoint = _clean_val("LIVEKIT_TOKEN_ENDPOINT")
     if remote_endpoint:
         headers = {}
@@ -3376,15 +3427,18 @@ async def handle_static(request: web.Request) -> web.Response:
 
     # SPA fallback for /, /ultron, /dashboard, /settings, etc.
     index_dist = os.path.join(DIST_DIR, "index.html")
-    if os.path.isfile(index_dist):
-        return web.FileResponse(
-            index_dist, headers={"Content-Type": "text/html; charset=utf-8"}
-        )
-
-    index_raw = os.path.join(HERE, "index.html")
-    return web.FileResponse(
-        index_raw, headers={"Content-Type": "text/html; charset=utf-8"}
+    target_html = index_dist if os.path.isfile(index_dist) else os.path.join(HERE, "index.html")
+    resp = web.FileResponse(
+        target_html, headers={"Content-Type": "text/html; charset=utf-8"}
     )
+    resp.set_cookie(
+        _SESSION_COOKIE,
+        _SESSION_TOKEN,
+        httponly=True,
+        samesite="Strict",
+        path="/",
+    )
+    return resp
 
 
 async def _telemetry_loop(app: web.Application) -> None:
@@ -3534,12 +3588,25 @@ async def _cors_middleware(request: web.Request, handler):
     if request.method == "OPTIONS":
         resp = web.Response(status=204)
     else:
+        route_key = (request.method, request.path)
+        if route_key in _IPC_ONLY_ROUTES:
+            if not _is_authorized(request, ipc_only=True):
+                audit_security_event("IPC_AUTH_DENIED", f"{request.method} {request.path}")
+                return web.json_response({"ok": False, "error": "IPC authentication required"}, status=401)
+        elif (
+            (request.method == "GET" and request.path in _SESSION_PROTECTED_GETS)
+            or (request.method == "POST" and request.path not in _PUBLIC_POSTS)
+        ):
+            if not _is_authorized(request, ipc_only=False):
+                audit_security_event("SESSION_AUTH_DENIED", f"{request.method} {request.path}")
+                return web.json_response({"ok": False, "error": "Authentication required"}, status=401)
         resp = await handler(request)
 
     if origin and _is_allowed_origin(origin):
         resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Access-Control-Allow-Credentials"] = "true"
         resp.headers["Vary"] = "Origin"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nova-Owner-Key"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nova-Owner-Key, X-Nova-IPC-Token"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"

@@ -183,15 +183,14 @@ for _dirpath, _dirnames, _filenames in os.walk(_tools_dir):
         _rel = os.path.relpath(_dirpath, ROOT)
         datas.append((_src, _rel))
 data(os.path.join(ROOT,    "assets"), "assets")   # icons + any bundled art
-# --- credentials model -------------------------------------------------------
-# PRODUCTION split: bundle ONLY the shared LiveKit backbone (nova_ui\livekit.env),
-# never the full project .env (which also holds AI model keys). Each USER supplies
-# their own model keys at runtime via a Windows env var or a .env dropped next to
-# the installed exe — the launcher lets those override this bundled file.
-#   -> Fill nova_ui\livekit.env with your real LiveKit URL/key/secret before build.
-# If you'd rather ship a fully self-contained personal build (all keys inside the
-# exe, extractable), swap the line below for:  data(os.path.join(ROOT, ".env"))
-data(os.path.join(NOVA_UI, "livekit.env"))
+# Public builds do NOT bundle livekit.env (use LIVEKIT_TOKEN_ENDPOINT so
+# LIVEKIT_API_SECRET never ships inside the installer). For a private personal
+# build only, set NOVA_BUNDLE_LIVEKIT_ENV=1 before running PyInstaller.
+if os.environ.get("NOVA_BUNDLE_LIVEKIT_ENV", "0").strip().lower() in ("1", "true", "yes"):
+    print("nova.spec: WARN bundling livekit.env (private/personal build only)")
+    data(os.path.join(NOVA_UI, "livekit.env"))
+else:
+    print("nova.spec: livekit.env NOT bundled (configure LIVEKIT_TOKEN_ENDPOINT or user LiveKit keys)")
 
 # Guard against bundling personal secrets, profiles, memories, logs, or unused dev bloat.
 _FORBIDDEN_DATA_NAMES = frozenset({".env", "voice.json", "memory.json", "vault.dpapi", "user_preferences.json"})

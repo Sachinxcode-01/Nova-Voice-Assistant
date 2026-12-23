@@ -25,7 +25,7 @@ const LANG_ENV_MAP: Record<string, string> = {
 };
 
 export function WorkspacePages() {
-  const [geminiModel, setGeminiModel] = createSignal('gemini-2.5-flash-native-audio-preview-12-2025');
+  const [geminiModel, setGeminiModel] = createSignal('gemini-3.1-flash-live-preview');
   const [visionProvider, setVisionProvider] = createSignal('auto');
   const [openrouterModel, setOpenrouterModel] = createSignal('google/gemini-2.5-flash-lite');
   const [googleKey, setGoogleKey] = createSignal('');
@@ -186,7 +186,7 @@ export function WorkspacePages() {
         NOVA_CALL_USER: cur.callUser.trim(),
         LAN: LANG_ENV_MAP[cur.lang] || cur.lang,
         NOVA_VOICE: LOCKED_VOICE,
-        NOVA_GEMINI_MODEL: geminiModel().trim() || 'gemini-2.5-flash-native-audio-preview-12-2025',
+        NOVA_GEMINI_MODEL: geminiModel().trim() || 'gemini-3.1-flash-live-preview',
         SCREEN_VISION_PROVIDER: visionProvider(),
         OPENROUTER_VISION_MODEL: openrouterModel().trim() || 'google/gemini-2.5-flash-lite',
         ...(googleKey().trim() ? { GOOGLE_API_KEY: googleKey().trim() } : {}),

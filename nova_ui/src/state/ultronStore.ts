@@ -229,7 +229,7 @@ const DEFAULT_HEALTH: HealthInfo = {
   agentStatus: 'connecting',
   agentError: null,
   envPath: '',
-  modelName: 'gemini-2.5-flash',
+  modelName: 'gemini-3.1-flash-live-preview',
   uptimeStart: Date.now(),
   deviceMode: 'pc',
 };
@@ -364,14 +364,15 @@ const [chats, setChats] = createSignal<ChatThread[]>(loadSavedChats());
 const [activeChatId, setActiveChatId] = createSignal<string>(loadSavedChats()[0]?.id ?? 'thread-1');
 const [deepResearch, setDeepResearch] = createSignal<boolean>(false);
 const [selectedModel, setSelectedModel] = createSignal<ModelOption>({
-  id: 'gemini-2.5-flash-native-audio-preview-12-2025',
-  name: 'Gemini 2.5 Flash Native Audio',
+  id: 'gemini-3.1-flash-live-preview',
+  name: 'Gemini 3.1 Flash Live',
   provider: 'Google',
   kind: 'cloud',
   badge: 'Realtime',
 });
 const [availableModels] = createSignal<ModelOption[]>([
-  { id: 'gemini-2.5-flash-native-audio-preview-12-2025', name: 'Gemini 2.5 Flash Native Audio', provider: 'Google', kind: 'cloud', badge: 'Realtime' },
+  { id: 'gemini-3.1-flash-live-preview', name: 'Gemini 3.1 Flash Live', provider: 'Google', kind: 'cloud', badge: 'Realtime' },
+  { id: 'gemini-2.5-flash-native-audio-preview-12-2025', name: 'Gemini 2.5 Flash Native Audio', provider: 'Google', kind: 'cloud', badge: 'Legacy' },
   { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash Vision', provider: 'Google', kind: 'cloud', badge: 'Fast' },
   { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B (Groq)', provider: 'Groq', kind: 'cloud', badge: 'Code' },
   { id: 'qwen3.5:2b', name: 'Qwen 3.5 2B (Ollama)', provider: 'Ollama', kind: 'installed', badge: 'Local' },

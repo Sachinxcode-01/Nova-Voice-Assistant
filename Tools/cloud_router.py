@@ -76,7 +76,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         kind="anthropic",
         base_url="https://api.anthropic.com/v1",
         env_keys=("ANTHROPIC_API_KEY",),
-        default_model="claude-3-5-haiku-latest",
+        default_model="claude-haiku-5-5",
     ),
     ProviderSpec(
         name="deepseek",

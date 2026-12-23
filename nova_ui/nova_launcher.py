@@ -11,6 +11,7 @@
 
 import multiprocessing
 import os
+import secrets
 import signal
 import socket
 import subprocess
@@ -575,6 +576,8 @@ def launch_desktop_window(host: str, port: int, room: str, identity: str, first_
 def orchestrate(cli_first_run: bool = False) -> None:
     _install_spectrum_stream_guard()
     _acquire_app_mutex()
+    # Share a single ephemeral IPC token between token_server and spawned agent worker.
+    os.environ.setdefault("NOVA_IPC_TOKEN", secrets.token_urlsafe(32))
     host = os.environ.get("HOST", "127.0.0.1")
     preferred_port = int(os.environ.get("PORT", "8787"))
     port = _pick_port(host, preferred_port)

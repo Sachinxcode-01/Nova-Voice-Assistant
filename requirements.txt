@@ -42,3 +42,10 @@ pdf2docx
 fonttools
 yt-dlp
 beautifulsoup4
+numpy
+cryptography
+pynput
+lancedb
+fastembed
+watchdog
+python-telegram-bot

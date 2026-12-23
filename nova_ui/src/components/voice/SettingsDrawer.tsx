@@ -98,7 +98,6 @@ export function SettingsDrawer() {
   const handleRecordVoice = () => {
     ultronStore.setSettingsOpen(false);
     ultronStore.openTourAtStep(5);
-    ultronStore.sendWs('voiceprint_open');
   };
 
   const handleResetVoice = () => {
@@ -106,21 +105,41 @@ export function SettingsDrawer() {
     ultronStore.sendWs('voiceprint_reset');
   };
 
-  const handlePairPhone = () => {
+  const handlePairPhone = async () => {
     setPhonePairedOpen(true);
-    if (!s().phonePairingKey) {
-      const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    setSyncStatus('Starting phone continuity bridge...');
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      const res = await fetch(`${base}/continuity/start`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setSyncStatus(data.error || 'Could not start continuity bridge.');
+        return;
+      }
+      const pinRes = await fetch(`${base}/continuity/pin`, { method: 'POST' });
+      const pinData = await pinRes.json();
+      const url = data.url || data.lanUrl || window.location.origin;
+      const pin = pinData.pin || data.pin || '';
       ultronStore.updateSettings({
-        phonePairingKey: code,
-        phonePcAddress: s().phonePcAddress || 'https://nova-pc.tailnet.ts.net',
+        phonePairingKey: pin,
+        phonePcAddress: url,
       });
+      setSyncStatus(pin ? `Bridge live — PIN: ${pin}` : 'Bridge live.');
+    } catch (err) {
+      setSyncStatus(`Could not reach continuity bridge (${String(err)})`);
     }
   };
 
-  const handleUnpairPhones = () => {
+  const handleUnpairPhones = async () => {
     setPhonePairedOpen(false);
-    ultronStore.updateSettings({ phonePairingKey: '', phoneLinked: false });
-    ultronStore.sendWs('phone_unpair_all');
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      await fetch(`${base}/continuity/stop`, { method: 'POST' });
+      ultronStore.updateSettings({ phonePairingKey: '', phoneLinked: false });
+      setSyncStatus('Phone continuity bridge stopped.');
+    } catch (err) {
+      setSyncStatus(`Could not stop bridge (${String(err)})`);
+    }
   };
 
   const handleAddSupporterKey = () => {
@@ -506,11 +525,13 @@ export function SettingsDrawer() {
               </button>
               <Show when={phonePairedOpen() || s().phonePairingKey}>
                 <div style={{ 'font-size': '12px', color: 'var(--muted)', display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
-                  <div>PC address: {s().phonePcAddress || window.location.origin}</div>
-                  <div>
-                    Pairing key: <code>{s().phonePairingKey || 'NOVA-PAIR'}</code>
-                  </div>
-                  <code>tailscale serve --bg 8001</code>
+                  <div>Bridge URL: {s().phonePcAddress || window.location.origin}</div>
+                  <Show when={s().phonePairingKey}>
+                    <div>
+                      Pairing PIN: <code>{s().phonePairingKey}</code>
+                    </div>
+                  </Show>
+                  <code>tailscale serve --bg 8787</code>
                 </div>
               </Show>
               <button type="button" class="jv-btn" onClick={handleUnpairPhones}>

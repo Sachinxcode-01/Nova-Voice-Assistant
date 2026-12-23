@@ -1538,10 +1538,12 @@ class UltimateAdvancedNova(Agent):
         try:
             import aiohttp
 
+            ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
+            headers = {"X-Nova-IPC-Token": ipc_tok} if ipc_tok else None
             async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=1.0)
             ) as s:
-                await s.post(f"{bridge}/agent/event", json=payload)
+                await s.post(f"{bridge}/agent/event", json=payload, headers=headers)
         except Exception:
             pass
 
@@ -2511,8 +2513,11 @@ async def entrypoint(ctx: agents.JobContext):
                         r"^(?:yes|yeah|yep|send|confirm|haan?|ha|bhej\s*do|kar\s*do)\b",
                         low,
                     ):
+
                         async def _confirm_draft_bg() -> None:
-                            draft_msg = await asyncio.to_thread(confirm_pending_draft, True)
+                            draft_msg = await asyncio.to_thread(
+                                confirm_pending_draft, True
+                            )
                             print(f"📧 [DRAFT] {draft_msg}", flush=True)
 
                         asyncio.create_task(_confirm_draft_bg())

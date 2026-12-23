@@ -364,10 +364,14 @@ class SafetyGate:
     def _post_bridge(self, payload: dict[str, Any], timeout: float = 0.6) -> Optional[dict]:
         try:
             data = json.dumps(payload).encode("utf-8")
+            headers = {"Content-Type": "application/json"}
+            ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
+            if ipc_tok:
+                headers["X-Nova-IPC-Token"] = ipc_tok
             req = urllib.request.Request(
                 f"{BRIDGE_URL}/agent/event",
                 data=data,
-                headers={"Content-Type": "application/json"},
+                headers=headers,
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -521,8 +525,14 @@ class SafetyGate:
 
     def _poll_decision(self, cid: str) -> Optional[bool]:
         try:
+            headers = {}
+            ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
+            if ipc_tok:
+                headers["X-Nova-IPC-Token"] = ipc_tok
             req = urllib.request.Request(
-                f"{BRIDGE_URL}/safety/decision?id={cid}", method="GET"
+                f"{BRIDGE_URL}/safety/decision?id={cid}",
+                headers=headers,
+                method="GET",
             )
             with urllib.request.urlopen(req, timeout=0.6) as resp:
                 data = json.loads(resp.read().decode("utf-8", "replace"))

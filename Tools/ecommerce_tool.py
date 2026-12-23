@@ -227,7 +227,9 @@ def _ensure_tables() -> None:
 
 def _emit_sync_best_effort(payload: dict[str, Any]) -> None:
     try:
-        httpx.post(f"{_bridge_url()}/agent/event", json=payload, timeout=0.8)
+        ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
+        headers = {"X-Nova-IPC-Token": ipc_tok} if ipc_tok else None
+        httpx.post(f"{_bridge_url()}/agent/event", json=payload, headers=headers, timeout=0.8)
     except Exception:
         pass
 
@@ -247,8 +249,10 @@ async def _emit_shopping_event(
     }
     _LAST_SHOPPING_STATE[mode] = payload
     try:
+        ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
+        headers = {"X-Nova-IPC-Token": ipc_tok} if ipc_tok else None
         async with httpx.AsyncClient(timeout=1.5) as client:
-            await client.post(f"{_bridge_url()}/agent/event", json=payload)
+            await client.post(f"{_bridge_url()}/agent/event", json=payload, headers=headers)
     except Exception as exc:
         logger.debug("Shopping bridge emit skipped: %s", exc)
 
