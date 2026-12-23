@@ -789,6 +789,7 @@ def _health_payload() -> dict[str, Any]:
             "emotion": HUB.last_emotion_state,
             "careCheckin": HUB.last_care_checkin,
             "nightMode": HUB.last_night_mode_state,
+            "offlineFallback": bool(HUB.offline_fallback),
         },
         "config": {
             "assistantName": os.environ.get("NOVA_NAME", "Nova").strip() or "Nova",
@@ -1260,6 +1261,7 @@ class BridgeHub:
         self.last_shopping_state: dict[str, Any] | None = None
         self.last_rag_state: dict[str, Any] | None = None
         self.last_remote_status: dict[str, Any] | None = None
+        self.offline_fallback: bool = False
         self.safety_state: dict[str, Any] = {
             "mode": "background",
             "mode_label": "Background",
@@ -1702,6 +1704,7 @@ class BridgeHub:
             )
 
         reply_text = ""
+        used_provider = "cloud"
         api_key = _clean_val("GOOGLE_API_KEY")
 
         def _ask_ollama() -> str:
@@ -1732,11 +1735,13 @@ class BridgeHub:
         if brain_mode == "local":
             try:
                 reply_text = await asyncio.to_thread(_ask_ollama)
+                used_provider = "ollama"
             except Exception as exc:
                 if api_key:
                     brain_mode = "cloud"
                 else:
                     reply_text = f"Local Ollama unavailable: {exc}"
+                    used_provider = "offline-error"
 
         if brain_mode != "local" and not reply_text:
             if api_key:
@@ -1785,13 +1790,28 @@ class BridgeHub:
                     _tlog("ERROR", f"Gemini text chat error: {exc}", err=True)
                     try:
                         reply_text = await asyncio.to_thread(_ask_ollama)
+                        used_provider = "ollama-fallback"
                     except Exception:
                         reply_text = _friendly_error_message(exc)
+                        used_provider = "error"
             else:
                 try:
                     reply_text = await asyncio.to_thread(_ask_ollama)
+                    used_provider = "ollama-fallback"
                 except Exception:
                     reply_text = f"{assistant_name} Voice Assistant (built by {creator_name}) needs GOOGLE_API_KEY in Windows Environment Variables (then click Re-check & Start Agent in Settings)."
+                    used_provider = "missing-key"
+
+        if (
+            used_provider in ("ollama", "ollama-fallback")
+            and (bool(data.get("speakOffline")) or self.offline_fallback)
+        ):
+            try:
+                from Tools.offline_voice import offline_voice_engine
+
+                offline_voice_engine.speak_async(reply_text)
+            except Exception:
+                pass
 
         self.first_word_s = round(time.monotonic() - t0, 2)
         _log_chat_turn("NOVA", reply_text, latency_s=self.first_word_s)
@@ -2876,6 +2896,7 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                 "connected" if ev.get("livekitConnected") else "disconnected"
             )
             HUB.ai_model_connected = bool(ev.get("aiConnected"))
+            HUB.offline_fallback = bool(ev.get("offlineFallback"))
             HUB.runtime_voice = str(ev.get("voice") or HUB.runtime_voice)
             HUB.runtime_model = str(ev.get("model") or HUB.runtime_model)
             _print_status_dashboard(HUB)

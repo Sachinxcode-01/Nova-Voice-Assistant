@@ -161,6 +161,10 @@ from Tools.human_presence import (
     is_resume_command,
 )
 from Tools.night_mode import night_mode, parse_night_mode_command
+from Tools.offline_voice import (
+    is_offline_fallback_enabled,
+    offline_voice_engine,
+)
 from Tools.voice_enhancer import enhance
 
 # =========================
@@ -1632,10 +1636,23 @@ async def entrypoint(ctx: agents.JobContext):
 
     agent = UltimateAdvancedNova()
     if agent.llm is None:
-        raise RuntimeError(
-            "GOOGLE_API_KEY is missing or RealtimeModel failed to initialize. "
-            "Set GOOGLE_API_KEY in Nova settings or .env."
+        if not is_offline_fallback_enabled():
+            raise RuntimeError(
+                "GOOGLE_API_KEY is missing or RealtimeModel failed to initialize. "
+                "Set GOOGLE_API_KEY in Nova settings or .env."
+            )
+        print(
+            "⚠️ [OFFLINE] GOOGLE_API_KEY missing or Gemini Live unavailable — starting offline voice fallback (instant_router + Ollama + SAPI5).",
+            flush=True,
         )
+        stop_ev = asyncio.Event()
+        await offline_voice_engine.run_loop(
+            emit=agent._emit_bridge_event,
+            stop_event=stop_ev,
+            reason="GOOGLE_API_KEY missing or cloud voice unavailable",
+            enable_mic=True,
+        )
+        return
     _print_startup_panel(
         model_name=getattr(
             agent,
@@ -2940,6 +2957,26 @@ async def entrypoint(ctx: agents.JobContext):
     session: Optional[AgentSession] = None
     first_start = True
     restart_count = 0
+    try:
+        offline_after_fails = max(
+            1, int(os.getenv("NOVA_OFFLINE_AFTER_FAILS", "3") or "3")
+        )
+    except ValueError:
+        offline_after_fails = 3
+
+    def _probe_gemini_cloud() -> bool:
+        import socket
+
+        if not os.getenv("GOOGLE_API_KEY", "").strip():
+            return False
+        try:
+            with socket.create_connection(
+                ("generativelanguage.googleapis.com", 443), timeout=3.0
+            ):
+                return True
+        except OSError:
+            return False
+
     await ctx.connect()
 
     try:
@@ -3055,6 +3092,26 @@ async def entrypoint(ctx: agents.JobContext):
             if room_closed.is_set():
                 break
             restart_count += 1
+            if (
+                is_offline_fallback_enabled()
+                and restart_count >= offline_after_fails
+            ):
+                print(
+                    f"⚠️ [OFFLINE] {restart_count} consecutive Gemini Live failures — switching to offline voice fallback.",
+                    flush=True,
+                )
+                outcome = await offline_voice_engine.run_loop(
+                    emit=agent._emit_bridge_event,
+                    stop_event=room_closed,
+                    reason=f"Cloud voice dropped {restart_count}x",
+                    enable_mic=True,
+                    probe_cloud_cb=_probe_gemini_cloud,
+                    probe_interval_s=60.0,
+                )
+                if outcome == "recovered" and not room_closed.is_set():
+                    restart_count = 0
+                    continue
+                break
             print("♻️ [GEMINI] Restarting voice session automatically...", flush=True)
             await asyncio.sleep(1.0)
     except asyncio.CancelledError:
