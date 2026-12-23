@@ -124,6 +124,14 @@ _FLAVORS: dict[str, str] = {
         "scolding them with fake seriousness — rhetorical questions, exaggerated disbelief, sudden "
         "reality-check punchline. Keep it hilarious and affectionate, never genuinely hateful or threatening."
     ),
+    "village_scold": (
+        "VILLAGE SCOLD (raw native 'gaav / halli / local' scolding): Go full earthy hometown elder or "
+        "brutally honest desi friend mode — rustic metaphors, dramatic exasperation, blunt street-level "
+        "scolding rhythm, raw regional idioms, and unfiltered casual adult friend-group cussing/blunt "
+        "insults when the moment calls for it. Keep it strictly funny friend-group roasting — NO slurs "
+        "(caste, religion, race, gender, disability), NO hate speech, NO threats, and NO sexual or "
+        "family-directed abuse."
+    ),
     "sarcastic_comeback": (
         "SARCASTIC COMEBACK: Deadpan irony, backhanded praise, or razor-sharp understatement "
         "flipping what they just said right back onto them."
@@ -136,44 +144,54 @@ _FLAVORS: dict[str, str] = {
 
 _NATIVE_STYLE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
-        ("hindi", "hinglish", "urdu"),
+        ("hindi", "hinglish", "urdu", "bhojpuri", "haryanvi", "rajasthani"),
         (
-            "Use natural desi friend-group cadence (taana, mock-exasperated daant, dry 'haan bilkul', "
-            "'waah bhai waah', rhetorical 'ye confidence kahan se laate ho') — NOT translated English jokes."
+            "Use authentic desi & gaav-style friend-group cadence (taana, raw daant, 'waah bhai waah', "
+            "'arey nikamme', 'bheja ghaas charne gaya hai kya', 'laaj-sharam bech khayi kya', "
+            "'ye confidence kahan se laate ho') — NOT translated English jokes."
+        ),
+    ),
+    (
+        ("kannada",),
+        (
+            "Use authentic Kannada local/halli buddy-banter and mock-scolding cadence "
+            "(exaggerated disbelief, 'yenappa ninna naataka', 'buddhi idya ninige', 'sullu bidappa', "
+            "earthy hometown punch timing) — NOT literal English translation."
         ),
     ),
     (
         ("telugu",),
         (
-            "Use natural Telugu friend-group punch timing (playful mock-scolding, sarcastic exaggeration, "
-            "movie-style reaction energy, casual friendly tone) — NOT literal English translation."
+            "Use natural Telugu village/local friend-group punch timing (sharp mock-scolding, "
+            "'enti ra idhi', 'nee build-up chusthe', sarcastic exaggeration, movie-style reaction energy) "
+            "— NOT literal English translation."
         ),
     ),
     (
         ("tamil",),
         (
-            "Use natural Tamil 'kalai' rhythm (sharp teasing, mock disbelief, casual buddy sarcasm, "
-            "playful scolding cadence) — NOT literal English translation."
+            "Use natural Tamil 'kalai' & local oor-style scolding rhythm (sharp teasing, mock disbelief, "
+            "'enna da idhu', buddy sarcasm, earthy hometown punchlines) — NOT literal English translation."
         ),
     ),
     (
-        ("kannada", "malayalam"),
+        ("malayalam",),
         (
-            "Use natural local troll/buddy-banter cadence (exaggerated disbelief, witty mock-scolding, "
-            "relaxed friend-group sarcasm) — NOT literal English translation."
+            "Use natural Malayalam naadan/local troll and buddy-scolding cadence (exaggerated disbelief, "
+            "witty mock-scolding, relaxed hometown sarcasm) — NOT literal English translation."
         ),
     ),
     (
         ("marathi", "bengali", "punjabi", "gujarati"),
         (
-            "Use natural regional friend-group teasing and playful scolding cadence (warm sarcasm, "
-            "dramatic rhetorical jabs, idiomatic punchlines) — NOT literal English translation."
+            "Use natural regional gaav/local friend-group teasing and raw playful scolding cadence "
+            "(warm sarcasm, dramatic rhetorical jabs, earthy idiomatic punchlines) — NOT literal English translation."
         ),
     ),
     (
         ("spanish", "portuguese", "french"),
         (
-            "Use natural native colloquial banter, playful scolding, and ironic timing — "
+            "Use natural native colloquial street/hometown banter, playful scolding, and ironic timing — "
             "NOT literal English translation."
         ),
     ),
@@ -328,10 +346,13 @@ def _pick_flavor(
     is_interruption: bool,
     streak: int,
     has_history: bool,
+    raw_slang: bool = False,
 ) -> str:
     req = (requested or "auto").strip().lower()
     if req in _FLAVORS:
         return req
+    if raw_slang:
+        return "village_scold"
     if is_interruption:
         return "mock_scold" if streak >= 2 else "sarcastic_comeback"
     if has_history:
@@ -583,6 +604,7 @@ async def prepare_roast(
     style: str = "auto",
     is_interruption: bool = False,
     explicit_request: bool = True,
+    raw_slang: bool = False,
 ) -> str:
     """Gather memories, aliases, opt-out state, and native humor rules before roasting.
 
@@ -665,9 +687,19 @@ async def prepare_roast(
         is_interruption=is_interruption,
         streak=streak,
         has_history=has_history,
+        raw_slang=raw_slang,
     )
     flavor_rule = _FLAVORS[flavor_key]
     native_hint = _native_style_hint(clean_lang)
+    use_raw_tone = bool(raw_slang or flavor_key == "village_scold")
+    banter_guard = (
+        "- RAW NATIVE SCOLDING & SLANG: The user explicitly asked for raw village/street-style scolding. "
+        "Use authentic earthy idioms, sharp hometown scolding, and everyday casual adult friend-group swear words "
+        "in the spoken dialect where natural. Hard limits still apply: NO hate speech, NO caste/religion/race/gender/disability "
+        "slurs, NO sexual or family-directed abuse, NO threats, NO cruel attacks on real insecurities, and NO private secrets/passwords.\n"
+        if use_raw_tone
+        else "- Playful banter, teasing comedy & mock-scolding only — never hate speech, slurs, threats, cruel attacks on real insecurities, or private secrets/passwords.\n"
+    )
 
     target_label = clean_name if clean_name else "the friend who just interrupted"
     lang_directive = (
@@ -713,7 +745,7 @@ async def prepare_roast(
             "- Speak the roast/comedy DIRECTLY like a real friend — NEVER say 'Suniye:', 'Here is a roast:', 'Kaisa laga?', 'Kuch aur tadka?', or wrap it in quotes.\n"
             "- NEVER apologize after a requested roast/tease (no 'mazaak ke liye maafi, ab main serious hoon' loop).\n"
             "- Keep it tight and punchy (1 to 3 crisp spoken sentences, natural pauses, no meta-labels, no stage directions, no emojis).\n"
-            "- Playful banter, teasing comedy & mock-scolding only — never hate speech, slurs, threats, cruel attacks on real insecurities, or private secrets/passwords.\n"
+            f"{banter_guard}"
             f"- ALWAYS call manage_roast_friend('log_roast', '{target_label}', '<short angle>') right after delivering it so asking again gives a fresh joke instead of repeating the same one."
         )
 
@@ -727,5 +759,6 @@ async def prepare_roast(
         f"{streak_line}{avoid_line}"
         "- Speak it DIRECTLY — no 'Suniye:', no 'Kaisa laga?', no 'Kuch aur tadka?', and NEVER apologize after a requested joke/roast.\n"
         "- Keep it sharp, funny, and natural (1 to 2 spoken sentences, no meta-labels, no stage directions, no emojis).\n"
+        f"{banter_guard}"
         "- Save any new funny details shared about them via manage_roast_friend('save_moment', ...) (never secrets)."
     )

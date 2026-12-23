@@ -80,14 +80,16 @@ class FSResult:
 #  RETRY DECORATOR
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def async_retry(attempts: int = 3, delays: List[float] = [1, 2, 4]):
+def async_retry(attempts: int = 3, delays: Optional[List[float]] = None):
+    if delays is None:
+        delays = [1, 2, 4]
     def decorator(fn: Callable):
         @wraps(fn)
         async def wrapper(*args, **kwargs):
             for i in range(attempts):
                 try:
                     return await fn(*args, **kwargs)
-                except Exception as exc:
+                except Exception:
                     if i == attempts - 1:
                         raise
                     await asyncio.sleep(delays[min(i, len(delays) - 1)])
@@ -252,10 +254,10 @@ foreach ($w in $shell.Windows()) {
 }
 """
 
-def _run_ps(script: str, args: List[str] = [], timeout: int = EXPLORER_TIMEOUT) -> Optional[str]:
+def _run_ps(script: str, args: Optional[List[str]] = None, timeout: int = EXPLORER_TIMEOUT) -> Optional[str]:
     """Run a PowerShell inline script synchronously. Returns stdout or None."""
     try:
-        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script] + args
+        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script] + (args or [])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         out = r.stdout.strip()
         return out if out else None
@@ -263,7 +265,7 @@ def _run_ps(script: str, args: List[str] = [], timeout: int = EXPLORER_TIMEOUT) 
         logger.debug(f"PowerShell error: {e}")
         return None
 
-async def _run_ps_async(script: str, args: List[str] = [], timeout: int = EXPLORER_TIMEOUT) -> Optional[str]:
+async def _run_ps_async(script: str, args: Optional[List[str]] = None, timeout: int = EXPLORER_TIMEOUT) -> Optional[str]:
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, lambda: _run_ps(script, args, timeout))
 

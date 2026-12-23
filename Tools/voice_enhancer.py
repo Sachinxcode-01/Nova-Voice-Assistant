@@ -162,7 +162,6 @@ def split_chain(text: str) -> List[str]:
     text = text.strip()
     for connector in _CHAIN_CONNECTORS:
         if connector in text.lower():
-            parts = text.lower().split(connector)
             # Re-split preserving case
             result = []
             start = 0

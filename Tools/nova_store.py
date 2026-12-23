@@ -154,6 +154,12 @@ def connect() -> sqlite3.Connection:
             fact TEXT UNIQUE,
             ts REAL
         );
+        CREATE TABLE IF NOT EXISTS memory_archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            role TEXT,
+            content TEXT,
+            ts TEXT
+        );
         CREATE TABLE IF NOT EXISTS reminders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             due REAL,
@@ -177,6 +183,47 @@ def connect() -> sqlite3.Connection:
         """
     )
     return con
+
+
+def archive_memory_turns(turns: list[dict[str, Any]]) -> int:
+    """Persist evicted memory.json turns into SQLite memory_archive (redacted)."""
+    rows = [
+        (
+            str(t.get("role") or ""),
+            redact(str(t.get("content") or ""))[:1000],
+            str(t.get("timestamp") or ""),
+        )
+        for t in turns
+        if isinstance(t, dict)
+        and t.get("role") in ("user", "assistant")
+        and str(t.get("content") or "").strip()
+    ]
+    if not rows:
+        return 0
+    with _LOCK, connect() as con:
+        con.executemany(
+            "INSERT INTO memory_archive (role, content, ts) VALUES (?, ?, ?)",
+            rows,
+        )
+    return len(rows)
+
+
+def search_memory_archive(query: str, limit: int = 10) -> list[dict[str, str]]:
+    """Search archived older conversation turns by keyword (newest first)."""
+    needle = (query or "").strip()
+    if not needle:
+        return []
+    capped = max(1, min(int(limit or 10), 50))
+    with _LOCK, connect() as con:
+        rows = con.execute(
+            "SELECT role, content, ts FROM memory_archive "
+            "WHERE content LIKE ? ORDER BY id DESC LIMIT ?",
+            (f"%{needle}%", capped),
+        ).fetchall()
+    return [
+        {"role": str(r[0]), "content": str(r[1]), "timestamp": str(r[2])}
+        for r in rows
+    ]
 
 
 def kv_get(key: str, default: str | None = None) -> str | None:

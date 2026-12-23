@@ -2,6 +2,7 @@ try:
     from win32_input import safe_pyautogui as pyautogui
 except Exception:
     import pyautogui
+import asyncio
 import aiohttp
 import json
 from livekit.agents import function_tool
@@ -192,49 +193,49 @@ async def send_media_to_whatsapp(contact_name: str) -> str:
         # Step 1: Press Ctrl+C to copy selected file
         print("📋 Copying selected file (Ctrl+C)...")
         pyautogui.hotkey('ctrl', 'c')
-        time.sleep(2)  # File copy hone ka wait
+        await asyncio.sleep(2)  # File copy hone ka wait
         
         # Step 2: Open WhatsApp using Windows key
         print("🪟 Opening WhatsApp...")
         pyautogui.hotkey('win')
-        time.sleep(1.5)
+        await asyncio.sleep(1.5)
         
         # Type WhatsApp
         pyautogui.write('WhatsApp')
-        time.sleep(2)
+        await asyncio.sleep(2)
         
         # Press Enter to open WhatsApp Desktop
         pyautogui.press('enter')
         print("📱 WhatsApp opening...")
-        time.sleep(4)  # WhatsApp fully load hone ka wait
+        await asyncio.sleep(4)  # WhatsApp fully load hone ka wait
         
         # Step 3: Search for contact (Ctrl+F)
         print(f"🔍 Searching for contact: {contact_name}")
         pyautogui.hotkey('ctrl', 'f')
-        time.sleep(1.5)
+        await asyncio.sleep(1.5)
         
         # Step 4: Type contact name
         pyautogui.write(contact_name)
-        time.sleep(2)  # Search results load hone ka wait
+        await asyncio.sleep(2)  # Search results load hone ka wait
         
         # Press down arrow to select first result
         pyautogui.press('down')
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         
         # Press Enter to open chat
         pyautogui.press('enter')
         print("💬 Chat opened...")
-        time.sleep(2)
+        await asyncio.sleep(2)
         
         # Step 5: Paste the copied media (Ctrl+V)
         print("📎 Pasting media...")
         pyautogui.hotkey('ctrl', 'v')
-        time.sleep(3)  # Media load hone ka wait (important for images/videos)
+        await asyncio.sleep(3)  # Media load hone ka wait (important for images/videos)
         
         # Step 6: Press Enter to send
         print("📤 Sending media...")
         pyautogui.press('enter')
-        time.sleep(1)
+        await asyncio.sleep(1)
         
         return f"✅ Media successfully sent to '{contact_name}'!"
         

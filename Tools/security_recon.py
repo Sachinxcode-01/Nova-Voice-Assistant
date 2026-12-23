@@ -6,6 +6,7 @@ aur `out_of_scope` mein na ho. Deep active scan hamesha confirmation maangta hai
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import json
 import re
@@ -171,7 +172,7 @@ async def recon_scan(target: str, deep: bool = False) -> str:
         result["dns_error"] = str(exc)
 
     try:
-        resp = httpx.get(f"https://{host}", timeout=10, follow_redirects=True)
+        resp = await asyncio.to_thread(httpx.get, f"https://{host}", timeout=10, follow_redirects=True)
         result["status"] = resp.status_code
         lower_headers = {k.lower(): v for k, v in resp.headers.items()}
         missing = [h for h in _SEC_HEADERS if h not in lower_headers]
@@ -191,7 +192,7 @@ async def recon_scan(target: str, deep: bool = False) -> str:
     if deep:
         for path in _SENSITIVE_PATHS:
             try:
-                probe = httpx.get(f"https://{host}{path}", timeout=8, follow_redirects=False)
+                probe = await asyncio.to_thread(httpx.get, f"https://{host}{path}", timeout=8, follow_redirects=False)
                 if probe.status_code == 200:
                     result["probes"].append({"path": path, "status": probe.status_code})
                     session.setdefault("findings", []).append(

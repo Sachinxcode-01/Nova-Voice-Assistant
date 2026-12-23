@@ -172,6 +172,36 @@ class TestHumanPresenceState(unittest.TestCase):
         token_src = (ROOT / "nova_ui" / "token_server.py").read_text(encoding="utf-8")
         self.assertIn("presence_context=presence_context", token_src)
         self.assertIn("detect_repair_needed", token_src)
+        self.assertIn('"liveCompanion":', token_src)
+
+    def test_multi_day_mood_arc_and_milestones(self) -> None:
+        hp = HumanPresence(persist=True)
+        # 3 heavy days in a row -> gentle arc warning
+        hp.record_daily_mood("stressed", dt=datetime(2026, 12, 20, 20, 0))
+        hp.record_daily_mood("sad", dt=datetime(2026, 12, 21, 20, 0))
+        hp.record_daily_mood("anxious", dt=datetime(2026, 12, 22, 20, 0))
+        trend = hp.get_mood_trend()
+        self.assertIsNotNone(trend)
+        assert trend is not None
+        self.assertIn("3 days in a row", trend)
+
+        # Positive rebound day
+        hp.record_daily_mood("happy", dt=datetime(2026, 12, 23, 10, 0))
+        rebound = hp.get_mood_trend()
+        self.assertIsNotNone(rebound)
+        assert rebound is not None
+        self.assertIn("bouncing back", rebound)
+
+        # Milestone capture + next-day greeting follow-up + asked mark
+        t0 = datetime(2026, 12, 22, 18, 0)
+        hp.capture_milestone("I have a big job interview tomorrow", now=t0.timestamp())
+        hp.record_seen(t0.timestamp(), force=True)
+        self.assertIsNone(hp.get_due_milestone(now=t0.timestamp() + 3600))
+        t_next = datetime(2026, 12, 23, 9, 0)
+        _, hint = hp.build_greeting_context(t_next)
+        self.assertIn("interview", hint.lower())
+        hp.mark_greeted(t_next)
+        self.assertIsNone(hp.get_due_milestone(now=t_next.timestamp() + 60))
 
 
 if __name__ == "__main__":

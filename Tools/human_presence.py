@@ -29,7 +29,22 @@ _RECONNECT_GAP_S = 120.0
 _AWAY_LONG_S = 24 * 3600.0
 _RESUME_TTL_S = 300.0  # 5 min window to smoothly pick back up an interrupted thought
 _MAX_VIBE_NOTES = 12
-_MAX_DAILY_DAYS = 7
+_MAX_DAILY_DAYS = 14
+_MAX_MILESTONES = 10
+_MILESTONE_TTL_S = 7 * 86400.0
+_MILESTONE_FOLLOWUP_MIN_S = 12 * 3600.0
+
+_HEAVY_MOODS = frozenset({"heartbreak", "sad", "lonely", "anxious", "stressed", "angry"})
+_POSITIVE_MOODS = frozenset({"happy", "excited", "proud", "warm", "calm", "playful"})
+
+# #2 Life milestones worth checking back on over the next days.
+_MILESTONE_RE = re.compile(
+    r"(?:\b(?:interview|exam|viva|presentation|demo|launch|release|deployment|"
+    r"final\s+round|job\s+offer|got\s+(?:the\s+job|selected|promoted)|"
+    r"doctor'?s?\s+appointment|surgery|competition|hackathon|match|results?\s+(?:tomorrow|coming))\b|"
+    r"(?:इंटरव्यू|एग्जाम|परीक्षा|प्रस्तुति|ऑफर|ಹುದ್ದೆ|ಇಂಟರ್ವ್ಯೂ|ಪರೀಕ್ಷೆ|ಹ್ಯಾಕಥಾನ್))",
+    re.I,
+)
 
 # #3 Interruption resume cues (English, Hindi/Hinglish, Kannada + native scripts).
 _RESUME_RE = re.compile(
@@ -158,6 +173,7 @@ class HumanPresence:
         self._last_seen_write: float = 0.0
         self._daily_moods: Dict[str, Dict[str, int]] = {}
         self._vibe_notes: List[Dict[str, Any]] = []
+        self._milestones: List[Dict[str, Any]] = []
         self._interrupted_text: str = ""
         self._interrupted_at: float = 0.0
         if persist:
@@ -186,6 +202,11 @@ class HumanPresence:
                 self._vibe_notes = [n for n in notes if isinstance(n, dict)][
                     -_MAX_VIBE_NOTES:
                 ]
+            ms = data.get("milestones")
+            if isinstance(ms, list):
+                self._milestones = [m for m in ms if isinstance(m, dict)][
+                    -_MAX_MILESTONES:
+                ]
         except Exception:
             pass
 
@@ -203,6 +224,7 @@ class HumanPresence:
                 "last_recap_date": self._last_recap_date,
                 "daily_moods": self._daily_moods,
                 "vibe_notes": self._vibe_notes[-_MAX_VIBE_NOTES:],
+                "milestones": self._milestones[-_MAX_MILESTONES:],
             }
             kv_set(_KV_KEY, json.dumps(payload, ensure_ascii=False))
         except Exception:
@@ -220,10 +242,21 @@ class HumanPresence:
 
     def mark_greeted(self, dt: Optional[datetime] = None) -> None:
         now_dt = datetime.now() if dt is None else dt
+        now_ts = now_dt.timestamp()
         with self._lock:
             self._last_greeted_date = now_dt.strftime("%Y-%m-%d")
-            self._last_seen_ts = now_dt.timestamp()
-            self._last_seen_write = self._last_seen_ts
+            self._last_seen_ts = now_ts
+            self._last_seen_write = now_ts
+            due = [
+                m
+                for m in self._milestones
+                if not m.get("asked")
+                and _MILESTONE_FOLLOWUP_MIN_S
+                <= (now_ts - float(m.get("ts") or 0.0))
+                <= _MILESTONE_TTL_S
+            ]
+            if due:
+                due[-1]["asked"] = True
             self._save_unlocked()
 
     def build_greeting_context(
@@ -241,6 +274,13 @@ class HumanPresence:
         if last_ts <= 0:
             return "first_ever", "Say a warm, simple, relaxed hello like meeting a new friend."
 
+        due_ms = self.get_due_milestone(mark_surfaced=False, now=now_ts)
+        ms_suffix = (
+            f' Also softly ask how it went regarding: "{due_ms["text"]}".'
+            if due_ms is not None
+            else ""
+        )
+
         gap = max(0.0, now_ts - last_ts)
         if gap < _RECONNECT_GAP_S:
             return (
@@ -251,19 +291,19 @@ class HumanPresence:
             days = max(1, int(round(gap / 86400.0)))
             return (
                 "away_long",
-                f"You haven't spoken in about {days} day(s) — welcome them back with genuine warmth and ask briefly how they've been.",
+                f"You haven't spoken in about {days} day(s) — welcome them back with genuine warmth and ask briefly how they've been.{ms_suffix}",
             )
         if last_greeted != today and 5 <= hour < 11:
             return (
                 "first_morning",
-                "This is your first chat of the morning today — give a soft, warm morning hello and gently ask how they slept or how their morning is starting.",
+                f"This is your first chat of the morning today — give a soft, warm morning hello and gently ask how they slept or how their morning is starting.{ms_suffix}",
             )
         if (last_greeted != today or gap >= 7200.0) and 18 <= hour < 22:
             return (
                 "evening",
-                "It's evening after a gap — greet like a relaxed friend catching up at the end of the day (e.g. asking briefly how their day went).",
+                f"It's evening after a gap — greet like a relaxed friend catching up at the end of the day (e.g. asking briefly how their day went).{ms_suffix}",
             )
-        return "returning", "Give one short, natural, relaxed hello."
+        return "returning", f"Give one short, natural, relaxed hello.{ms_suffix}"
 
     # --- #3 Interruption resume ---
 
@@ -355,6 +395,86 @@ class HumanPresence:
             "Share a warm, human 2-sentence reflection (never read stats like a robot or use bullets)."
         )
 
+    # --- #2 Multi-day mood journal & milestones ---
+
+    def get_mood_trend(self, days: int = 3) -> Optional[str]:
+        """Summarize notable multi-day emotional arcs (e.g. rough streak or rebound)."""
+        with self._lock:
+            ordered = sorted(self._daily_moods.keys())[-max(2, days) :]
+            if len(ordered) < 2:
+                return None
+            dominant: List[str] = []
+            for d in ordered:
+                counts = self._daily_moods.get(d) or {}
+                if not counts:
+                    continue
+                top_mood = max(counts.items(), key=lambda kv: kv[1])[0]
+                dominant.append(top_mood)
+        if len(dominant) >= 3 and all(m in _HEAVY_MOODS for m in dominant[-3:]):
+            return (
+                "MULTI-DAY EMOTIONAL ARC: The user has sounded heavy/stressed for 3 days in a row. "
+                "Be extra gentle, supportive, and caring — never pushy."
+            )
+        if (
+            len(dominant) >= 2
+            and dominant[-2] in _HEAVY_MOODS
+            and dominant[-1] in _POSITIVE_MOODS
+        ):
+            return (
+                "MULTI-DAY EMOTIONAL ARC: The user seems to be bouncing back after a heavier day. "
+                "Warmly share that lighter energy without overdoing it."
+            )
+        return None
+
+    def capture_milestone(
+        self, text: str, now: Optional[float] = None
+    ) -> Optional[Dict[str, Any]]:
+        clean = " ".join((text or "").split()).strip()
+        if not clean or len(clean) < 6 or looks_secret(clean):
+            return None
+        if not _MILESTONE_RE.search(clean):
+            return None
+        ts = time.time() if now is None else float(now)
+        snippet = redact(clean)[:140]
+        with self._lock:
+            # Prune expired milestones first.
+            self._milestones = [
+                m
+                for m in self._milestones
+                if (ts - float(m.get("ts") or 0.0)) <= _MILESTONE_TTL_S
+            ]
+            low = snippet.lower()
+            for existing in self._milestones:
+                if str(existing.get("text") or "").lower() == low:
+                    return existing
+            entry = {"text": snippet, "ts": ts, "asked": False}
+            self._milestones.append(entry)
+            self._milestones = self._milestones[-_MAX_MILESTONES:]
+            self._save_unlocked()
+            return entry
+
+    def get_due_milestone(
+        self,
+        min_age_s: float = _MILESTONE_FOLLOWUP_MIN_S,
+        mark_surfaced: bool = False,
+        now: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            due = [
+                m
+                for m in self._milestones
+                if not m.get("asked")
+                and min_age_s <= (ts - float(m.get("ts") or 0.0)) <= _MILESTONE_TTL_S
+            ]
+            if not due:
+                return None
+            target = due[-1]
+            if mark_surfaced:
+                target["asked"] = True
+                self._save_unlocked()
+            return dict(target)
+
     # --- #7 Inside jokes & preference vibe memory ---
 
     def capture_vibe_note(
@@ -402,6 +522,9 @@ class HumanPresence:
         _, rhythm_line = get_day_rhythm(dt)
         if rhythm_line:
             lines.append(rhythm_line)
+        trend_line = self.get_mood_trend()
+        if trend_line:
+            lines.append(trend_line)
         notes = self.get_vibe_notes(limit=6)
         if notes:
             items = "; ".join(f"[{n['kind']}] {n['text']}" for n in notes)

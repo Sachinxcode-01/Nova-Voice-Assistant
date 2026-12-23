@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import os
 import shutil
 import sys
@@ -322,6 +323,57 @@ class TestContinuityBridge(unittest.TestCase):
                 m_rvol.assert_awaited_once_with(volume_level=25)
         finally:
             set_mode(prev)
+
+    def test_cross_process_runtime_sync_and_instant_router_shortcuts(self) -> None:
+        import instant_router
+        import time
+
+        # Simulate another live process owning the continuity bridge via nova.db.
+        other_pid = os.getpid() + 100_000
+        with mock.patch("Tools.continuity_bridge.psutil.pid_exists", return_value=True):
+            cb._write_runtime_state(
+                url="http://192.168.1.99:8790",
+                port=8790,
+                use_tls=False,
+                pin="654321",
+                pin_expires=time.time() + 120.0,
+            )
+            # Patch stored pid to simulate a distinct running process.
+            raw = json.loads(cb.kv_get(cb._RUNTIME_KV_KEY, "{}") or "{}")
+            raw["pid"] = other_pid
+            cb.kv_set(cb._RUNTIME_KV_KEY, json.dumps(raw))
+
+            fresh = cb.ContinuityBridge()
+            info = fresh.pairing_info(ensure_pin=False)
+            self.assertTrue(info["running"])
+            self.assertTrue(info["external"])
+            self.assertEqual(info["owner_pid"], other_pid)
+            self.assertEqual(info["pin"], "654321")
+            self.assertIn("<svg", info["qr_svg"])
+
+            start_info = fresh.start(host="127.0.0.1", port=0)
+            self.assertTrue(start_info["already_running"])
+            self.assertTrue(start_info["external"])
+            self.assertIn(str(other_pid), fresh.stop())
+
+        # Dead PID is cleared automatically.
+        with mock.patch("Tools.continuity_bridge.psutil.pid_exists", return_value=False):
+            self.assertIsNone(cb._load_remote_runtime())
+            self.assertEqual(cb.kv_get(cb._RUNTIME_KV_KEY, ""), "")
+
+        # Instant router shortcuts execute zero-LLM continuity actions.
+        self.assertEqual(instant_router.match("start continuity").kind, "continuity_start")
+        self.assertEqual(instant_router.match("stop continuity bridge").kind, "continuity_stop")
+        self.assertEqual(instant_router.match("check phone inbox").kind, "continuity_inbox")
+        self.assertEqual(instant_router.match("send screenshot to phone").kind, "continuity_screenshot")
+        self.assertEqual(instant_router.match("open phone link").kind, "continuity_open_url")
+
+        cb.save_handoff_item("phone_to_pc", "url", "https://example.org/handoff", source_device="phone")
+        with mock.patch("webbrowser.open_new_tab") as m_open:
+            handled, reply = asyncio.run(instant_router.execute_instant("open phone link"))
+        self.assertTrue(handled)
+        self.assertIn("https://example.org/handoff", reply)
+        m_open.assert_called_once_with("https://example.org/handoff")
 
 
 if __name__ == "__main__":

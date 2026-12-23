@@ -36,3 +36,7 @@ recurring-ical-events
 onnxruntime
 playwright
 pyinstaller
+pymupdf
+python-pptx
+pdf2docx
+fonttools

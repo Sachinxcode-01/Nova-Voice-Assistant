@@ -1,3 +1,4 @@
+import asyncio
 import os
 import ssl
 import glob
@@ -210,13 +211,13 @@ async def vscode_open_file_quick(file_name: str) -> str:
         return "❌ VS Code is not running."
     file_name = await translate_to_english_free(file_name)
     _hotkey("ctrl", "p")              # Ctrl+P = Quick Open
-    time.sleep(0.6)
+    await asyncio.sleep(0.6)
     _hotkey("ctrl", "a")              # Clear existing text
-    time.sleep(0.1)
+    await asyncio.sleep(0.1)
     _type_text(file_name)
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _press("enter")
-    time.sleep(0.3)
+    await asyncio.sleep(0.3)
     return f"✅ Opened file: {file_name}"
 
 
@@ -229,9 +230,9 @@ async def vscode_explain_current_code() -> str:
         return "❌ VS Code is not running."
     original = _clipboard_read()
     _hotkey("ctrl", "a")              # Select All
-    time.sleep(0.3)
+    await asyncio.sleep(0.3)
     _hotkey("ctrl", "c")              # Copy
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     code = _clipboard_read()
     _clipboard_write(original)        # Restore clipboard
     if not code.strip():
@@ -248,9 +249,9 @@ async def vscode_get_current_file_path() -> str:
         return "❌ VS Code is not running."
     # Ctrl+K then Ctrl+P = Copy Path of active file
     _hotkey("ctrl", "k")
-    time.sleep(0.2)
+    await asyncio.sleep(0.2)
     _hotkey("ctrl", "p")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     path = _clipboard_read().strip()
     if not path:
         return "❌ Could not detect file path."
@@ -291,11 +292,11 @@ async def vscode_search_project(text: str) -> str:
         return "❌ VS Code is not running."
     text = await translate_to_english_free(text)
     _hotkey("ctrl", "shift", "f")     # Ctrl+Shift+F = Global Search
-    time.sleep(0.7)
+    await asyncio.sleep(0.7)
     _hotkey("ctrl", "a")
-    time.sleep(0.1)
+    await asyncio.sleep(0.1)
     _type_text(text)
-    time.sleep(0.3)
+    await asyncio.sleep(0.3)
     return f"✅ Searching '{text}' in project"
 
 
@@ -308,13 +309,13 @@ async def vscode_go_to_symbol(symbol_name: str) -> str:
         return "❌ VS Code is not running."
     symbol_name = await translate_to_english_free(symbol_name)
     _hotkey("ctrl", "shift", "o")     # Ctrl+Shift+O = Go to Symbol
-    time.sleep(0.6)
+    await asyncio.sleep(0.6)
     _hotkey("ctrl", "a")
-    time.sleep(0.1)
+    await asyncio.sleep(0.1)
     _type_text(symbol_name)
-    time.sleep(0.4)
+    await asyncio.sleep(0.4)
     _press("enter")
-    time.sleep(0.3)
+    await asyncio.sleep(0.3)
     return f"✅ Jumped to symbol: {symbol_name}"
 
 
@@ -326,11 +327,11 @@ async def vscode_format_code() -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "shift", "p")     # Ctrl+Shift+P = Command Palette
-    time.sleep(0.6)
+    await asyncio.sleep(0.6)
     _hotkey("ctrl", "a")
-    time.sleep(0.1)
+    await asyncio.sleep(0.1)
     _type_text("Format Document")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _press("enter")
     return "✅ Formatting current document"
 
@@ -343,7 +344,7 @@ async def vscode_install_python_packages(packages: str) -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "`")              # Ctrl+` = Toggle Terminal
-    time.sleep(1)
+    await asyncio.sleep(1)
     _type_text(f"pip install {packages}")
     _press("enter")
     return f"✅ Installing: {packages}"
@@ -361,10 +362,10 @@ async def vscode_create_venv(env_name: str = "venv") -> str:
         return "❌ VS Code is not running."
     env_name = await translate_to_english_free(env_name)
     _hotkey("ctrl", "`")
-    time.sleep(1)
+    await asyncio.sleep(1)
     _type_text(f"python -m venv {env_name}")
     _press("enter")
-    time.sleep(2)
+    await asyncio.sleep(2)
     # Windows: Scripts\activate  (NOT bin/activate like macOS)
     _type_text(f"{env_name}\\Scripts\\activate")
     _press("enter")
@@ -507,7 +508,7 @@ async def vscode_git_commit_push(message: str) -> str:
         return "❌ VS Code is not running."
     message = await translate_to_english_free(message)
     _hotkey("ctrl", "`")
-    time.sleep(1.2)
+    await asyncio.sleep(1.2)
     cmds = [
         ("git add .", 1.0),
         (f'git commit -m "{message}"', 1.5),
@@ -516,7 +517,7 @@ async def vscode_git_commit_push(message: str) -> str:
     for cmd_text, wait in cmds:
         _type_text(cmd_text)
         _press("enter")
-        time.sleep(wait)
+        await asyncio.sleep(wait)
     return f"✅ Git commit & push done: '{message}'"
 
 
@@ -539,11 +540,11 @@ async def vscode_go_to_line(line_number: int) -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "g")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _hotkey("ctrl", "a")
-    time.sleep(0.1)
+    await asyncio.sleep(0.1)
     _type_text(str(line_number))
-    time.sleep(0.2)
+    await asyncio.sleep(0.2)
     _press("enter")
     return f"✅ Jumped to line {line_number}"
 
@@ -567,7 +568,7 @@ async def vscode_save_all() -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "k")
-    time.sleep(0.1)
+    await asyncio.sleep(0.1)
     pyautogui.press("s")
     return "✅ All files saved"
 
@@ -691,7 +692,7 @@ async def vscode_open_keybindings() -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "k")
-    time.sleep(0.2)
+    await asyncio.sleep(0.2)
     _hotkey("ctrl", "s")
     return "✅ Keyboard shortcuts opened"
 
@@ -704,7 +705,7 @@ async def vscode_zen_mode() -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "k")
-    time.sleep(0.2)
+    await asyncio.sleep(0.2)
     pyautogui.press("z")
     return "✅ Zen mode toggled"
 
@@ -729,7 +730,7 @@ async def vscode_run_terminal_command(command: str) -> str:
         return "❌ VS Code is not running."
     command = await translate_to_english_free(command)
     _hotkey("ctrl", "`")
-    time.sleep(0.8)
+    await asyncio.sleep(0.8)
     _type_text(command)
     _press("enter")
     return f"✅ Ran: {command}"
@@ -743,7 +744,7 @@ async def vscode_reveal_in_explorer() -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "shift", "p")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _type_text("Reveal in Explorer View")
     _press("enter")
     return "✅ File revealed in Explorer"
@@ -758,7 +759,7 @@ async def vscode_rename_symbol(new_name: str) -> str:
         return "❌ VS Code is not running."
     new_name = await translate_to_english_free(new_name)
     _press("f2")
-    time.sleep(0.4)
+    await asyncio.sleep(0.4)
     _type_text(new_name)
     _press("enter")
     return f"✅ Symbol renamed to '{new_name}'"
@@ -1188,14 +1189,14 @@ async def vscode_insert_snippet(language: str, snippet_type: str) -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "shift", "p")
-    time.sleep(0.6)
+    await asyncio.sleep(0.6)
     _hotkey("ctrl", "a")
     _type_text("Insert Snippet")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _press("enter")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _type_text(snippet_type)
-    time.sleep(0.4)
+    await asyncio.sleep(0.4)
     return f"✅ Snippet picker opened for: {snippet_type}"
 
 
@@ -1205,10 +1206,10 @@ async def vscode_open_live_server() -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "shift", "p")
-    time.sleep(0.6)
+    await asyncio.sleep(0.6)
     _hotkey("ctrl", "a")
     _type_text("Live Server: Open with Live Server")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _press("enter")
     return "✅ Live Server started"
 
@@ -1246,10 +1247,10 @@ async def vscode_toggle_minimap() -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "shift", "p")
-    time.sleep(0.6)
+    await asyncio.sleep(0.6)
     _hotkey("ctrl", "a")
     _type_text("View: Toggle Minimap")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _press("enter")
     return "✅ Minimap toggled"
 
@@ -1260,14 +1261,14 @@ async def vscode_change_language(language: str) -> str:
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "shift", "p")
-    time.sleep(0.6)
+    await asyncio.sleep(0.6)
     _hotkey("ctrl", "a")
     _type_text("Change Language Mode")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _press("enter")
-    time.sleep(0.5)
+    await asyncio.sleep(0.5)
     _hotkey("ctrl", "a")
     _type_text(language)
-    time.sleep(0.4)
+    await asyncio.sleep(0.4)
     _press("enter")
     return f"✅ Language changed to {language}"

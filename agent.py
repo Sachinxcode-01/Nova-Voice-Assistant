@@ -265,6 +265,37 @@ from Tools.word_to_pdf import (
     convert_image_format,
     test_converters,
 )
+from Tools.pdf_suite import (
+    merge_pdfs,
+    split_pdf,
+    compress_pdf,
+    pdf_to_word,
+    pdf_to_powerpoint,
+    pdf_to_excel,
+    office_to_pdf,
+    edit_pdf,
+    pdf_to_jpg,
+    images_to_pdf,
+    sign_pdf,
+    watermark_pdf,
+    rotate_pdf,
+    html_to_pdf,
+    unlock_pdf,
+    protect_pdf,
+    organize_pdf,
+    pdf_to_pdfa,
+    repair_pdf,
+    add_page_numbers,
+    scan_to_pdf,
+    ocr_pdf,
+    compare_pdf,
+    redact_pdf,
+    crop_pdf,
+    pdf_forms,
+    summarize_pdf,
+    translate_pdf,
+    pdf_to_markdown,
+)
 from Tools.click_on_text import (
     click_on_screen_text,
     find_all_text_on_screen,
@@ -479,7 +510,13 @@ from Tools.calendar_brief import (
     get_morning_brief,
 )
 from Tools.memory_bank import forget_fact, recall_facts, remember_fact
-from Tools.nova_store import is_own_echo, log_action, redact, remember_said
+from Tools.nova_store import (
+    archive_memory_turns,
+    is_own_echo,
+    log_action,
+    redact,
+    remember_said,
+)
 from Tools.pc_maintenance import (
     clean_temp_files,
     close_app,
@@ -679,6 +716,36 @@ class UltimateAdvancedNova(Agent):
             ppt_to_pdf,
             convert_image_format,
             test_converters,
+            # Full PDF Suite (iLovePDF-style tools)
+            merge_pdfs,
+            split_pdf,
+            compress_pdf,
+            pdf_to_word,
+            pdf_to_powerpoint,
+            pdf_to_excel,
+            office_to_pdf,
+            edit_pdf,
+            pdf_to_jpg,
+            images_to_pdf,
+            sign_pdf,
+            watermark_pdf,
+            rotate_pdf,
+            html_to_pdf,
+            unlock_pdf,
+            protect_pdf,
+            organize_pdf,
+            pdf_to_pdfa,
+            repair_pdf,
+            add_page_numbers,
+            scan_to_pdf,
+            ocr_pdf,
+            compare_pdf,
+            redact_pdf,
+            crop_pdf,
+            pdf_forms,
+            summarize_pdf,
+            translate_pdf,
+            pdf_to_markdown,
             create_here,
             # Vision & screen intelligence
             analyze_screen,
@@ -1062,8 +1129,12 @@ class UltimateAdvancedNova(Agent):
                     "timestamp": datetime.now().isoformat(),
                 }
             )
-            # Keep memory lean (last 200 turns)
+            # Keep memory.json lean (last 200 turns) while archiving older turns to SQLite.
             if len(data) > 200:
+                try:
+                    archive_memory_turns(data[:-200])
+                except Exception:
+                    pass
                 data = data[-200:]
             store["turns"] = data
             store.setdefault("app_notes", {})
@@ -2337,6 +2408,7 @@ async def entrypoint(ctx: agents.JobContext):
                     try:
                         agent._presence.record_seen()
                         agent._presence.capture_vibe_note(txt)
+                        agent._presence.capture_milestone(txt)
                     except Exception:
                         pass
                     try:
@@ -2480,6 +2552,7 @@ async def entrypoint(ctx: agents.JobContext):
                         try:
                             agent._presence.record_seen()
                             agent._presence.capture_vibe_note(clean_text)
+                            agent._presence.capture_milestone(clean_text)
                         except Exception:
                             pass
                         try:

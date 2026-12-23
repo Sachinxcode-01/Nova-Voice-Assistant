@@ -743,6 +743,11 @@ def _health_payload() -> dict[str, Any]:
         "modelName": os.environ.get("NOVA_GEMINI_MODEL", "gemini-3.5-flash-lite"),
         "deviceMode": "pc",
         "voiceprint": vp_info,
+        "liveCompanion": {
+            "emotion": HUB.last_emotion_state,
+            "careCheckin": HUB.last_care_checkin,
+            "nightMode": HUB.last_night_mode_state,
+        },
         "config": {
             "assistantName": os.environ.get("NOVA_NAME", "Nova").strip() or "Nova",
             "creatorName": creator_name,
@@ -1613,6 +1618,7 @@ class BridgeHub:
 
             _hp.record_seen()
             _hp.capture_vibe_note(text)
+            _hp.capture_milestone(text)
             if eng is not None:
                 _hp.record_daily_mood(eng.snapshot().mood)
             repair_flag = detect_repair_needed(text)
@@ -2181,7 +2187,7 @@ async def handle_open_windows_env(_request: web.Request) -> web.Response:
     if os.name != "nt":
         return web.json_response({"ok": False, "error": "Windows only"}, status=400)
     try:
-        subprocess.Popen(["rundll32.exe", "sysdm.cpl,EditEnvironmentVariables"])
+        await asyncio.to_thread(subprocess.Popen, ["rundll32.exe", "sysdm.cpl,EditEnvironmentVariables"])
         return web.json_response({"ok": True})
     except Exception as exc:
         return web.json_response({"ok": False, "error": str(exc)}, status=500)
@@ -2661,6 +2667,16 @@ async def handle_continuity_pin(_request: web.Request) -> web.Response:
     from Tools.continuity_bridge import continuity_bridge
 
     if not continuity_bridge.is_running():
+        info = continuity_bridge.pairing_info(ensure_pin=False)
+        if info.get("external"):
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": f"Bridge is running in another process (PID {info['owner_pid']}); regenerate PIN there.",
+                    **info,
+                },
+                status=409,
+            )
         return web.json_response({"ok": False, "error": "Continuity bridge is not running."}, status=409)
     continuity_bridge.generate_pin()
     return web.json_response({"ok": True, **continuity_bridge.pairing_info(ensure_pin=True)})

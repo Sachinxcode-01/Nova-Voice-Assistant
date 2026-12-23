@@ -433,7 +433,7 @@ async def get_system_info_deep() -> str:
 
         # External IP
         try:
-            external_ip = requests.get("https://api.ipify.org").text
+            external_ip = (await asyncio.to_thread(requests.get, "https://api.ipify.org", timeout=5)).text
         except Exception:
             external_ip = "N/A"
 
@@ -447,8 +447,12 @@ async def get_system_info_deep() -> str:
             "8.8.8.8",
         ]
         try:
-            ping_result = subprocess.run(
-                ping_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            ping_result = await asyncio.to_thread(
+                subprocess.run,
+                ping_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=5,
             )
             ping_status = "Online ✔️" if ping_result.returncode == 0 else "Offline ❌"
         except Exception:

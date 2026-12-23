@@ -2,6 +2,7 @@ try:
     from win32_input import safe_pyautogui as pyautogui
 except Exception:
     import pyautogui
+import asyncio
 import time
 import os
 import subprocess
@@ -46,7 +47,7 @@ async def open_telegram() -> str:
         window = _find_telegram_window()
         if window:
             window.activate()
-            time.sleep(1)
+            await asyncio.sleep(1)
             return "✅ Telegram already open, brought to foreground."
 
         # Try common exe paths (dynamic across Windows user accounts)
@@ -65,8 +66,8 @@ async def open_telegram() -> str:
 
         for exe_path in exe_paths:
             if os.path.exists(exe_path):
-                subprocess.Popen([exe_path])
-                time.sleep(5)
+                await asyncio.to_thread(subprocess.Popen, [exe_path])
+                await asyncio.sleep(5)
                 window = _find_telegram_window()
                 if window:
                     return "✅ Telegram opened successfully."
@@ -76,13 +77,13 @@ async def open_telegram() -> str:
         original_pos = pyautogui.position()
 
         pyautogui.press('win')
-        time.sleep(1)
+        await asyncio.sleep(1)
         pyautogui.typewrite("telegram", interval=0.1)
-        time.sleep(1)
+        await asyncio.sleep(1)
         pyautogui.press('enter')
 
         pyautogui.moveTo(original_pos.x, original_pos.y, duration=0.1)
-        time.sleep(5)
+        await asyncio.sleep(5)
         return "✅ Telegram opened successfully."
 
     except Exception as e:
@@ -99,21 +100,21 @@ async def telegram_search(query: str = "") -> str:
             result = await open_telegram()
             if "✅" not in result:
                 return result
-            time.sleep(3)
+            await asyncio.sleep(3)
             window = _find_telegram_window()
             if not window:
                 return "❌ Could not find Telegram window."
 
         window.activate()
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         # Ctrl+F to search
         pyautogui.hotkey('ctrl', 'f')
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         if query:
             pyautogui.typewrite(query, interval=0.05)
-            time.sleep(0.5)
+            await asyncio.sleep(0.5)
             return f"🔍 Searched Telegram for: {query}"
 
         return "🔍 Telegram search opened."
@@ -132,11 +133,11 @@ async def telegram_send_message(message: str = "") -> str:
             return "❌ Telegram is not open."
 
         window.activate()
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         if message:
             pyautogui.typewrite(message, interval=0.05)
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
             pyautogui.press('enter')
             return f"✉️ Message sent: {message}"
 
@@ -156,17 +157,17 @@ async def telegram_open_saved_messages() -> str:
             result = await open_telegram()
             if "✅" not in result:
                 return result
-            time.sleep(3)
+            await asyncio.sleep(3)
             window = _find_telegram_window()
             if not window:
                 return "❌ Could not find Telegram window."
 
         window.activate()
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         # Ctrl+0 opens Saved Messages
         pyautogui.hotkey('ctrl', '0')
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         return "📁 Telegram Saved Messages opened."
 
     except Exception as e:
@@ -183,17 +184,17 @@ async def telegram_open_archived() -> str:
             result = await open_telegram()
             if "✅" not in result:
                 return result
-            time.sleep(3)
+            await asyncio.sleep(3)
             window = _find_telegram_window()
             if not window:
                 return "❌ Could not find Telegram window."
 
         window.activate()
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         # Ctrl+9 opens Archived Chats
         pyautogui.hotkey('ctrl', '9')
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         return "📦 Telegram Archived Chats opened."
 
     except Exception as e:
@@ -210,11 +211,11 @@ async def telegram_navigate_next() -> str:
             return "❌ Telegram is not open."
 
         window.activate()
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         # Ctrl+Tab to next chat
         pyautogui.hotkey('ctrl', 'tab')
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         return "⏭️ Moved to next Telegram chat."
 
     except Exception as e:
@@ -231,11 +232,11 @@ async def telegram_navigate_prev() -> str:
             return "❌ Telegram is not open."
 
         window.activate()
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         # Ctrl+Shift+Tab to previous chat
         pyautogui.hotkey('ctrl', 'shift', 'tab')
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         return "⏮️ Moved to previous Telegram chat."
 
     except Exception as e:
@@ -252,11 +253,11 @@ async def telegram_reply_message() -> str:
             return "❌ Telegram is not open."
 
         window.activate()
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         # Ctrl+Up to reply to last message
         pyautogui.hotkey('ctrl', 'up')
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         return "💬 Reply mode activated (last message)."
 
     except Exception as e:
@@ -273,11 +274,11 @@ async def telegram_edit_last_message() -> str:
             return "❌ Telegram is not open."
 
         window.activate()
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         # Up arrow to edit last message
         pyautogui.press('up')
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         return "✏️ Editing last message in Telegram."
 
     except Exception as e:
@@ -294,11 +295,11 @@ async def telegram_attach_file() -> str:
             return "❌ Telegram is not open."
 
         window.activate()
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         # Ctrl+O to attach file
         pyautogui.hotkey('ctrl', 'o')
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         return "📎 File attachment dialog opened."
 
     except Exception as e:
@@ -315,11 +316,11 @@ async def telegram_mute_chat() -> str:
             return "❌ Telegram is not open."
 
         window.activate()
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         # Ctrl+L to lock/mute (actually opens lock dialog)
         pyautogui.hotkey('ctrl', 'l')
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         return "🔇 Telegram chat mute dialog opened."
 
     except Exception as e:
@@ -336,17 +337,17 @@ async def telegram_new_chat() -> str:
             result = await open_telegram()
             if "✅" not in result:
                 return result
-            time.sleep(3)
+            await asyncio.sleep(3)
             window = _find_telegram_window()
             if not window:
                 return "❌ Could not find Telegram window."
 
         window.activate()
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         # Ctrl+N for new chat
         pyautogui.hotkey('ctrl', 'n')
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         return "➕ New chat dialog opened in Telegram."
 
     except Exception as e:

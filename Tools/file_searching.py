@@ -504,9 +504,9 @@ async def open_folder(folder: str) -> str:
         return f"❌ Yeh folder nahi, file hai: {target}"
 
     try:
-        subprocess.Popen(["explorer", str(target)])
+        await asyncio.to_thread(subprocess.Popen, ["explorer", str(target)])
         return f"✅ Folder khul gaya:\n📁 {target}"
-    except Exception as e:
+    except Exception:
         try:
             os.startfile(str(target))
             return f"✅ Folder khul gaya:\n📁 {target}"

@@ -12,6 +12,8 @@ waiting for the voice LLM:
     switch window
     open <app or domain>      -> Tools.open_app.open_app() / browser URL
     turn on developer mode    -> Tools.developer_mode.turn_on_developer_mode()
+    start/stop continuity     -> Tools.continuity_bridge
+    check phone inbox / send screenshot to phone / open phone link
     switch to dry-run/background/drive/guide mode -> safety_gate.set_mode()
 """
 
@@ -68,6 +70,26 @@ _DATE_RE = re.compile(
 )
 _LOCK_RE = re.compile(
     r"^(?:lock\s+(?:my\s+|the\s+)?(?:pc|computer|laptop|screen|system)|pc\s+lock\s+karo)$",
+    re.I,
+)
+_CONTINUITY_START_RE = re.compile(
+    r"^(?:start|enable|turn\s+on)\s+(?:the\s+)?(?:continuity(?:\s+bridge)?|phone\s+bridge)$",
+    re.I,
+)
+_CONTINUITY_STOP_RE = re.compile(
+    r"^(?:stop|disable|turn\s+off)\s+(?:the\s+)?(?:continuity(?:\s+bridge)?|phone\s+bridge)$",
+    re.I,
+)
+_CONTINUITY_INBOX_RE = re.compile(
+    r"^(?:check|show|read|get)\s+(?:my\s+|the\s+)?phone\s+inbox$",
+    re.I,
+)
+_CONTINUITY_SHOT_RE = re.compile(
+    r"^(?:send|share|push)\s+(?:a\s+|my\s+|the\s+)?screenshot\s+to\s+(?:my\s+)?phone$",
+    re.I,
+)
+_CONTINUITY_OPEN_URL_RE = re.compile(
+    r"^open\s+(?:the\s+|my\s+)?(?:last\s+|latest\s+)?phone\s+(?:link|url)$",
     re.I,
 )
 _MEDIA_MAP = {
@@ -140,6 +162,17 @@ def match(text: str, now: Optional[float] = None) -> Optional[InstantAction]:
 
     if is_developer_mode_command(s):
         return InstantAction("developer_mode", reply="Turning on developer mode.")
+
+    if _CONTINUITY_START_RE.match(low):
+        return InstantAction("continuity_start", reply="Starting continuity bridge.")
+    if _CONTINUITY_STOP_RE.match(low):
+        return InstantAction("continuity_stop", reply="Stopping continuity bridge.")
+    if _CONTINUITY_INBOX_RE.match(low):
+        return InstantAction("continuity_inbox", reply="Checking phone inbox.")
+    if _CONTINUITY_SHOT_RE.match(low):
+        return InstantAction("continuity_screenshot", reply="Sending screenshot to phone.")
+    if _CONTINUITY_OPEN_URL_RE.match(low):
+        return InstantAction("continuity_open_url", reply="Opening latest phone link.")
 
     m = _SCROLL.match(low)
     if m:
@@ -282,6 +315,39 @@ async def execute_instant(text: str) -> tuple[bool, str]:
 
             result = await turn_on_developer_mode()
             return True, str(result)
+        if action.kind == "continuity_start":
+            from Tools.continuity_bridge import start_continuity_bridge
+
+            result = await start_continuity_bridge()
+            return True, str(result)
+        if action.kind == "continuity_stop":
+            from Tools.continuity_bridge import stop_continuity_bridge
+
+            result = await stop_continuity_bridge()
+            return True, str(result)
+        if action.kind == "continuity_inbox":
+            from Tools.continuity_bridge import get_phone_inbox
+
+            result = await get_phone_inbox(limit=5)
+            return True, str(result)
+        if action.kind == "continuity_screenshot":
+            from Tools.continuity_bridge import send_screenshot_to_phone
+
+            result = await send_screenshot_to_phone()
+            return True, str(result)
+        if action.kind == "continuity_open_url":
+            from Tools.continuity_bridge import _is_safe_http_url, list_handoff_items
+
+            items = list_handoff_items(direction="phone_to_pc", limit=20)
+            url_item = next(
+                (it for it in items if it.get("kind") == "url" and _is_safe_http_url(str(it.get("content") or ""))),
+                None,
+            )
+            if not url_item:
+                return True, "No link found in your phone inbox."
+            url = str(url_item["content"])
+            webbrowser.open_new_tab(url)
+            return True, f"Opened phone link: {url}"
         if action.kind == "mode":
             from safety_gate import set_mode
 
@@ -345,6 +411,11 @@ if __name__ == "__main__":
         "switch to drive mode": ("mode", "drive", 0),
         "dry run mode": ("mode", "dry-run", 0),
         "turn on developer mode": ("developer_mode", "", 0),
+        "start continuity": ("continuity_start", "", 0),
+        "stop continuity bridge": ("continuity_stop", "", 0),
+        "check phone inbox": ("continuity_inbox", "", 0),
+        "send screenshot to phone": ("continuity_screenshot", "", 0),
+        "open phone link": ("continuity_open_url", "", 0),
     }
     for phrase, (kind, value, amount) in checks.items():
         act = match(phrase, now=now)

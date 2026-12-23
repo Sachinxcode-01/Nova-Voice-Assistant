@@ -535,7 +535,7 @@ if __name__ == "__main__":
     assert gate.get_mode() == "background"
     assert gate.set_mode("drive") == "drive"
     assert gate.abort_event is not None
-    gate.handle_voice_reply("yes") is False
+    assert gate.handle_voice_reply("yes") is False
     assert gate.state_dict()["mode_label"] == "Drive"
     gate.mode = "background"
     assert "mode" in gate.state_dict()

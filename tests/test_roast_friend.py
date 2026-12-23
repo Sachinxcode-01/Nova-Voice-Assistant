@@ -66,6 +66,14 @@ class TestRoastFriendHelpers(unittest.TestCase):
             "teasing_comedy",
         )
         self.assertEqual(
+            roast_friend._pick_flavor("village_scold", is_interruption=False, streak=0, has_history=False),
+            "village_scold",
+        )
+        self.assertEqual(
+            roast_friend._pick_flavor("auto", is_interruption=False, streak=0, has_history=True, raw_slang=True),
+            "village_scold",
+        )
+        self.assertEqual(
             roast_friend._pick_flavor("auto", is_interruption=True, streak=1, has_history=False),
             "sarcastic_comeback",
         )
@@ -82,8 +90,11 @@ class TestRoastFriendHelpers(unittest.TestCase):
             "light_tease",
         )
         self.assertIn("taana", roast_friend._native_style_hint("Hinglish"))
+        self.assertIn("nikamme", roast_friend._native_style_hint("Bhojpuri"))
+        self.assertIn("halli", roast_friend._native_style_hint("Kannada"))
         self.assertIn("Telugu", roast_friend._native_style_hint("Telugu"))
         self.assertIn("kalai", roast_friend._native_style_hint("Tamil"))
+        self.assertIn("naadan", roast_friend._native_style_hint("Malayalam"))
         self.assertIn("translating English jokes", roast_friend._native_style_hint("Japanese"))
 
 
@@ -264,6 +275,24 @@ class TestRoastFriendTool(unittest.TestCase):
         )
         self.assertIn("SKIP_ROAST", serious)
 
+    def test_village_scold_and_raw_slang_mode_keeps_hard_limits(self) -> None:
+        self._seed_memories_and_turns()
+        res = asyncio.run(
+            roast_friend.prepare_roast(
+                "Rahul",
+                situation="showed up 2 hours late again",
+                language="Kannada",
+                style="auto",
+                explicit_request=True,
+                raw_slang=True,
+            )
+        )
+        self.assertIn("VILLAGE SCOLD", res)
+        self.assertIn("RAW NATIVE SCOLDING & SLANG", res)
+        self.assertIn("halli", res)
+        self.assertIn("NO sexual or family-directed abuse", res)
+        self.assertIn("NO hate speech", res)
+
     def test_agent_and_prompt_wiring(self) -> None:
         agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
         self.assertIn("manage_roast_friend", agent_src)
@@ -273,6 +302,8 @@ class TestRoastFriendTool(unittest.TestCase):
         instr = build_agent_instruction("")
         self.assertIn("ROASTING, TEASING COMEDY & BANTER", instr)
         self.assertIn("teasing_comedy", instr)
+        self.assertIn("village_scold", instr)
+        self.assertIn("raw_slang", instr)
         self.assertIn("prepare_roast", instr)
         self.assertIn("manage_roast_friend", instr)
         self.assertIn("mock_scold", instr)
@@ -282,6 +313,7 @@ class TestRoastFriendTool(unittest.TestCase):
 
         text_instr = build_text_chat_instruction("Nova", "Sachin", "Sachin", "Short.", "", "")
         self.assertIn("teasing comedy", text_instr)
+        self.assertIn("village/hometown-style scolding", text_instr)
         self.assertIn("mock-scold", text_instr)
 
 

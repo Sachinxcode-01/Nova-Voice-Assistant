@@ -5,6 +5,7 @@ Reliable Excel control via pyautogui + openpyxl + xlwings (where available).
 All tools work on manually-opened OR tool-created Excel files.
 """
 
+import asyncio
 import os
 import time
 import aiohttp
@@ -224,7 +225,7 @@ async def create_excel_file(
 
         current_excel_file = file_path
         os.startfile(file_path)
-        time.sleep(3)
+        await asyncio.sleep(3)
 
         headers_msg = f" with headers: {', '.join(header_list)}" if header_list else ""
         return f"✅ '{file_name}' created and opened{headers_msg}.\n📍 {file_path}"
@@ -247,7 +248,7 @@ async def open_excel_file(file_path: str) -> str:
             return f"❌ File not found: {file_path}"
         os.startfile(file_path)
         current_excel_file = file_path
-        time.sleep(3)
+        await asyncio.sleep(3)
         return f"✅ Opened: {os.path.basename(file_path)}"
     except Exception as e:
         return f"❌ Error opening file: {e}"
@@ -274,13 +275,13 @@ async def save_as_excel(new_file_name: str) -> str:
     try:
         _activate_excel()
         pyautogui.hotkey("ctrl", "shift", "s")
-        time.sleep(1.5)
+        await asyncio.sleep(1.5)
         if not new_file_name.endswith(".xlsx"):
             new_file_name += ".xlsx"
         pyautogui.write(new_file_name, interval=0.05)
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         pyautogui.press("enter")
-        time.sleep(1)
+        await asyncio.sleep(1)
         return f"✅ Saved as '{new_file_name}'."
     except Exception as e:
         return f"❌ Error in Save As: {e}"
@@ -311,7 +312,7 @@ async def enter_data(
         _activate_excel(0.3)
 
         pyautogui.write(translated, interval=0.05)
-        time.sleep(0.2)
+        await asyncio.sleep(0.2)
 
         move_after = move_after.lower().strip()
         key_map = {"down": "down", "right": "tab", "up": "up", "left": "left", "stay": "escape"}
@@ -321,7 +322,7 @@ async def enter_data(
             pyautogui.hotkey("ctrl", "enter")   # Confirm without moving
         else:
             pyautogui.press(key)
-        time.sleep(0.2)
+        await asyncio.sleep(0.2)
 
         _save()
         return f"✅ Entered: '{translated}'  |  Moved: {move_after}"
@@ -360,9 +361,9 @@ async def enter_row(
 
         for i, val in enumerate(translated):
             pyautogui.write(val, interval=0.05)
-            time.sleep(0.15)
+            await asyncio.sleep(0.15)
             pyautogui.press("tab")   # Move right
-            time.sleep(0.15)
+            await asyncio.sleep(0.15)
 
         _save()
         return f"✅ {len(translated)} values entered in a row: {', '.join(translated)}"
@@ -401,9 +402,9 @@ async def enter_column(
 
         for val in translated:
             pyautogui.write(val, interval=0.05)
-            time.sleep(0.15)
+            await asyncio.sleep(0.15)
             pyautogui.press("down")
-            time.sleep(0.15)
+            await asyncio.sleep(0.15)
 
         _save()
         return f"✅ {len(translated)} values entered in a column: {', '.join(translated)}"
@@ -449,13 +450,13 @@ async def enter_table(
 
             for col_idx, val in enumerate(translated):
                 pyautogui.write(val, interval=0.04)
-                time.sleep(0.1)
+                await asyncio.sleep(0.1)
                 pyautogui.press("tab")
-                time.sleep(0.1)
+                await asyncio.sleep(0.1)
 
             # Move to next row start
             pyautogui.press("enter")
-            time.sleep(0.15)
+            await asyncio.sleep(0.15)
             total_rows += 1
 
         # Bold header row
@@ -465,7 +466,7 @@ async def enter_table(
             for _ in range(total_cols - 1):
                 pyautogui.hotkey("shift", "right")
             pyautogui.hotkey("ctrl", "b")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
 
         _save()
         return f"✅ Table entered: {total_rows} rows × {total_cols} columns (starting {start_cell})."
@@ -529,7 +530,7 @@ async def move_cell(direction: str, steps: int = 1) -> str:
 
         for _ in range(steps):
             pyautogui.press(key)
-            time.sleep(0.05)
+            await asyncio.sleep(0.05)
 
         return f"✅ Moved {direction} × {steps}."
     except Exception as e:
@@ -553,7 +554,7 @@ async def switch_sheet(sheet_name: str = "", direction: str = "next") -> str:
             # Best: use keyboard to cycle until found (up to 20 sheets)
             for _ in range(20):
                 pyautogui.hotkey("ctrl", "pagedown")
-                time.sleep(0.3)
+                await asyncio.sleep(0.3)
                 # We can't easily read the active tab name via pyautogui
                 # so we just cycle — user should use direction for large workbooks
             return f"✅ Tried to navigate to sheet '{sheet_name}'. Verify manually."
@@ -562,7 +563,7 @@ async def switch_sheet(sheet_name: str = "", direction: str = "next") -> str:
                 pyautogui.hotkey("ctrl", "pagedown")
             else:
                 pyautogui.hotkey("ctrl", "pageup")
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
             return f"✅ Switched to {direction} sheet."
     except Exception as e:
         return f"❌ Error switching sheet: {e}"
@@ -649,19 +650,19 @@ async def delete_cell_data(
 
         elif mode == "row":
             pyautogui.hotkey("shift", "space")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             pyautogui.press("delete")
             return "✅ Entire row data cleared."
 
         elif mode == "column":
             pyautogui.hotkey("ctrl", "space")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             pyautogui.press("delete")
             return "✅ Entire column data cleared."
 
         elif mode == "all":
             pyautogui.hotkey("ctrl", "a")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             pyautogui.press("delete")
             return "✅ All data cleared."
 
@@ -701,7 +702,7 @@ async def clipboard_action(action: str) -> str:
             return "❌ Use: cut / copy / paste / paste_values."
 
         actions[action]()
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         return f"✅ {action.replace('_', ' ').title()} done."
 
     except Exception as e:
@@ -723,7 +724,7 @@ async def undo_redo(action: str = "undo", steps: int = 1) -> str:
         key = ("ctrl", "z") if action.lower() == "undo" else ("ctrl", "y")
         for _ in range(steps):
             pyautogui.hotkey(*key)
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
         return f"✅ {action.title()} × {steps} done."
     except Exception as e:
         return f"❌ Error in undo/redo: {e}"
@@ -748,25 +749,25 @@ async def find_and_replace(find_text: str, replace_text: str = "") -> str:
         else:
             pyautogui.hotkey("ctrl", "f")   # Find dialog
 
-        time.sleep(0.8)
+        await asyncio.sleep(0.8)
         pyautogui.write(find_text, interval=0.05)
 
         if replace_text:
             pyautogui.press("tab")
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
             pyautogui.write(replace_text, interval=0.05)
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
             # Replace All
             pyautogui.hotkey("alt", "a")
-            time.sleep(0.5)
+            await asyncio.sleep(0.5)
             pyautogui.press("enter")   # OK on confirmation
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
             pyautogui.press("escape")
             _save()
             return f"✅ Replaced all '{find_text}' → '{replace_text}'."
         else:
             pyautogui.press("enter")
-            time.sleep(0.5)
+            await asyncio.sleep(0.5)
             return f"✅ Searching for '{find_text}'."
 
     except Exception as e:
@@ -807,31 +808,31 @@ async def format_cells(
         applied = []
 
         if bold:
-            pyautogui.hotkey("ctrl", "b"); time.sleep(0.15); applied.append("bold")
+            pyautogui.hotkey("ctrl", "b"); await asyncio.sleep(0.15); applied.append("bold")
         if italic:
-            pyautogui.hotkey("ctrl", "i"); time.sleep(0.15); applied.append("italic")
+            pyautogui.hotkey("ctrl", "i"); await asyncio.sleep(0.15); applied.append("italic")
         if underline:
-            pyautogui.hotkey("ctrl", "u"); time.sleep(0.15); applied.append("underline")
+            pyautogui.hotkey("ctrl", "u"); await asyncio.sleep(0.15); applied.append("underline")
 
         if font_size > 0:
             # Click font size box in ribbon (Home → Font Size)
             pyautogui.hotkey("alt", "h", "f", "s")
-            time.sleep(0.4)
+            await asyncio.sleep(0.4)
             pyautogui.hotkey("ctrl", "a")
             pyautogui.write(str(font_size), interval=0.05)
             pyautogui.press("enter")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             applied.append(f"size {font_size}")
 
         if align in ("left", "center", "right"):
             align_keys = {"left": "al", "center": "ac", "right": "ar"}
             pyautogui.hotkey("alt", "h", *list(align_keys[align]))
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             applied.append(f"align {align}")
 
         if wrap_text:
             pyautogui.hotkey("alt", "h", "w")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             applied.append("wrap text")
 
         if number_format:
@@ -845,7 +846,7 @@ async def format_cells(
             keys = fmt_map.get(number_format.lower())
             if keys:
                 pyautogui.hotkey(*keys)
-                time.sleep(0.2)
+                await asyncio.sleep(0.2)
                 applied.append(f"format: {number_format}")
 
         _save()
@@ -861,9 +862,9 @@ async def auto_fit_columns() -> str:
     try:
         _activate_excel()
         pyautogui.hotkey("ctrl", "a")
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         pyautogui.hotkey("alt", "h", "o", "i")   # Home → Format → AutoFit Column Width
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         _save()
         return "✅ All columns auto-fitted to content."
     except Exception as e:
@@ -882,7 +883,7 @@ async def add_border(border_type: str = "all") -> str:
         _activate_excel(0.2)
         # Alt+H → B → border submenu
         pyautogui.hotkey("alt", "h", "b")
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         key_map = {
             "all":         "a",
@@ -892,7 +893,7 @@ async def add_border(border_type: str = "all") -> str:
         }
         key = key_map.get(border_type.lower(), "a")
         pyautogui.press(key)
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         _save()
         return f"✅ Border '{border_type}' applied."
     except Exception as e:
@@ -933,7 +934,7 @@ async def insert_formula(
 
         if formula_type == "autosum":
             pyautogui.hotkey("alt", "=")
-            time.sleep(0.4)
+            await asyncio.sleep(0.4)
             pyautogui.press("enter")
             _save()
             return "✅ AutoSum formula inserted."
@@ -960,7 +961,7 @@ async def insert_formula(
 
         pyautogui.write(formula, interval=0.04)
         pyautogui.press("enter")
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         _save()
         return f"✅ Formula inserted: {formula}"
 
@@ -989,10 +990,10 @@ async def calculate_and_write_sum(
         if selected_range.strip():
             _go_to_cell_internal(selected_range.strip())
             pyautogui.hotkey("ctrl", "c")
-            time.sleep(0.4)
+            await asyncio.sleep(0.4)
         else:
             pyautogui.hotkey("ctrl", "c")
-            time.sleep(0.4)
+            await asyncio.sleep(0.4)
 
         clipboard_data = pyperclip.paste()
         numbers = []
@@ -1056,7 +1057,7 @@ async def sort_data(
     try:
         _activate_excel(0.3)
         pyautogui.press("escape")
-        time.sleep(0.1)
+        await asyncio.sleep(0.1)
 
         is_desc = any(w in direction.lower() for w in
                       ["desc", "z to a", "descending", "large", "बड़े", "अवरोही"])
@@ -1066,14 +1067,14 @@ async def sort_data(
         else:
             pyautogui.hotkey("alt", "a", "s", "a")
 
-        time.sleep(2.0)  # Wait for potential dialog
+        await asyncio.sleep(2.0)  # Wait for potential dialog
 
         # Handle "Sort Warning" dialog if it appears
         # Press Down to select "Continue with current selection", then Enter
         pyautogui.press("down")
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         pyautogui.press("enter")
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         pyautogui.press("escape")
         _save()
@@ -1090,7 +1091,7 @@ async def toggle_filter() -> str:
     try:
         _activate_excel()
         pyautogui.hotkey("ctrl", "shift", "l")
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         _save()
         return "✅ AutoFilter toggled."
     except Exception as e:
@@ -1117,15 +1118,15 @@ async def insert_row_or_column(insert_type: str = "row", count: int = 1) -> str:
         for _ in range(count):
             if insert_type.lower() in ("row", "rows"):
                 pyautogui.hotkey("shift", "space")   # Select row
-                time.sleep(0.2)
+                await asyncio.sleep(0.2)
                 pyautogui.hotkey("ctrl", "shift", "+")  # Insert
             else:
                 pyautogui.hotkey("ctrl", "space")    # Select column
-                time.sleep(0.2)
+                await asyncio.sleep(0.2)
                 pyautogui.hotkey("ctrl", "shift", "+")
-            time.sleep(0.5)
+            await asyncio.sleep(0.5)
             pyautogui.press("enter")
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
 
         _save()
         return f"✅ {count} {insert_type}(s) inserted."
@@ -1145,16 +1146,16 @@ async def delete_row_or_column(delete_type: str = "row") -> str:
         _activate_excel(0.2)
         if delete_type.lower() in ("row", "rows"):
             pyautogui.hotkey("shift", "space")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             pyautogui.hotkey("ctrl", "-")
         else:
             pyautogui.hotkey("ctrl", "space")
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
             pyautogui.hotkey("ctrl", "-")
 
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         pyautogui.press("enter")
-        time.sleep(0.2)
+        await asyncio.sleep(0.2)
         _save()
         return f"✅ {delete_type.title()} deleted."
     except Exception as e:
@@ -1177,7 +1178,7 @@ async def freeze_panes(mode: str = "first_row") -> str:
         _activate_excel()
         # View → Freeze Panes
         pyautogui.hotkey("alt", "w", "f")
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
 
         key_map = {
             "first_row":    "r",   # Freeze Top Row
@@ -1186,7 +1187,7 @@ async def freeze_panes(mode: str = "first_row") -> str:
             "unfreeze":     "f",   # Unfreeze (same shortcut toggles)
         }
         pyautogui.press(key_map.get(mode.lower(), "r"))
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
         _save()
         return f"✅ Panes {mode.replace('_', ' ')}."
     except Exception as e:

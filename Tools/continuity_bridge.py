@@ -49,6 +49,8 @@ logger = logging.getLogger("nova.continuity")
 _LOCK = threading.Lock()
 _TOKEN_KV_KEY = "continuity_token_v1"
 _DEVICES_KV_KEY = "continuity_devices_v1"
+_RUNTIME_KV_KEY = "continuity_runtime_v1"
+_UI_HTML_PATH = Path(__file__).with_name("continuity_ui.html")
 _COOKIE_NAME = "nova_continuity"
 _MAX_BODY_BYTES = 22 * 1024 * 1024  # ~15 MB file after base64 overhead
 _MAX_FILE_BYTES = 15 * 1024 * 1024
@@ -99,6 +101,76 @@ class _EventBus:
 
 
 _EVENTS = _EventBus()
+
+
+def _load_companion_html() -> str:
+    """Load the offline mobile companion UI HTML from disk."""
+    try:
+        return _UI_HTML_PATH.read_text(encoding="utf-8")
+    except OSError as exc:
+        logger.error("Could not load %s: %s", _UI_HTML_PATH, exc)
+        return "<!DOCTYPE html><title>Nova Continuity</title><body><p>Missing continuity_ui.html</p></body>"
+
+
+def _write_runtime_state(*, url: str, port: int, use_tls: bool, pin: str, pin_expires: float) -> None:
+    payload = {
+        "pid": os.getpid(),
+        "url": url,
+        "port": int(port),
+        "tls": bool(use_tls),
+        "pin": pin,
+        "pin_expires": float(pin_expires),
+        "updated_at": time.time(),
+    }
+    try:
+        kv_set(_RUNTIME_KV_KEY, json.dumps(payload))
+    except Exception as exc:
+        logger.debug("Could not persist continuity runtime state: %s", exc)
+
+
+def _clear_runtime_state(only_if_owner: bool = True) -> None:
+    try:
+        if only_if_owner:
+            raw = kv_get(_RUNTIME_KV_KEY, "") or ""
+            if raw:
+                data = json.loads(raw)
+                if isinstance(data, dict) and int(data.get("pid") or 0) not in (0, os.getpid()):
+                    return
+        kv_set(_RUNTIME_KV_KEY, "")
+    except Exception as exc:
+        logger.debug("Could not clear continuity runtime state: %s", exc)
+
+
+def _load_remote_runtime() -> Optional[Dict[str, Any]]:
+    """Return runtime metadata if another live process currently runs the continuity bridge."""
+    raw = kv_get(_RUNTIME_KV_KEY, "") or ""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    pid = int(data.get("pid") or 0)
+    if pid <= 0 or pid == os.getpid():
+        return None
+    try:
+        if not psutil.pid_exists(pid):
+            _clear_runtime_state(only_if_owner=False)
+            return None
+    except Exception:
+        return None
+    pin = str(data.get("pin") or "")
+    if pin and time.time() >= float(data.get("pin_expires") or 0.0):
+        pin = ""
+    return {
+        "pid": pid,
+        "url": str(data.get("url") or ""),
+        "port": int(data.get("port") or 8790),
+        "tls": bool(data.get("tls")),
+        "pin": pin,
+    }
 
 
 def _hash_token(token: str) -> str:
@@ -763,503 +835,6 @@ def _handle_control_action(payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]
 # MOBILE-FIRST COMPANION WEB UI (100% offline, zero external CDNs)
 # =============================================================================
 
-_COMPANION_HTML = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<meta name="theme-color" content="#0f1117">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<title>Nova Continuity</title>
-<style>
-  :root {
-    --bg: #0f1117; --card: #181b25; --line: #282d3d; --text: #eef1f7;
-    --muted: #9aa4b8; --accent: #7c8cff; --ok: #34d399; --warn: #fbbf24; --danger: #f87171;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); padding-bottom: 72px; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: rgba(15,17,23,.95); backdrop-filter: blur(8px); z-index: 5; }
-  header h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .2px; }
-  .pill { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
-  .pill.ok { color: var(--ok); border-color: rgba(52,211,153,.35); }
-  main { max-width: 640px; margin: 0 auto; padding: 14px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-  .card h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
-  .grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
-  .stat { background: #12151e; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-  .stat .k { font-size: 11px; color: var(--muted); }
-  .stat .v { font-size: 18px; font-weight: 600; margin-top: 2px; word-break: break-word; }
-  button, .btn { background: #232838; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 500; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-  button:active { transform: scale(.98); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #0c0e14; font-weight: 600; }
-  button.danger { background: rgba(248,113,113,.15); border-color: rgba(248,113,113,.4); color: var(--danger); }
-  button.warn { background: rgba(251,191,36,.12); border-color: rgba(251,191,36,.35); color: var(--warn); }
-  input[type=text], input[type=password], textarea, select { width: 100%; background: #10131b; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 14px; font-family: inherit; }
-  textarea { min-height: 78px; resize: vertical; }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .row > * { flex: 1; min-width: 90px; }
-  .list-item { border-top: 1px solid var(--line); padding: 10px 0; font-size: 13px; }
-  .list-item:first-child { border-top: none; padding-top: 0; }
-  .meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .toast { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); background: #222738; border: 1px solid var(--accent); color: var(--text); padding: 8px 14px; border-radius: 999px; font-size: 13px; z-index: 20; display: none; max-width: 92vw; text-align: center; }
-  nav { position: fixed; bottom: 0; left: 0; right: 0; background: #131620; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); z-index: 10; }
-  nav button { border: none; border-radius: 0; background: transparent; color: var(--muted); padding: 14px 4px; font-size: 12px; }
-  nav button.active { color: var(--accent); font-weight: 600; border-top: 2px solid var(--accent); }
-  .hidden { display: none !important; }
-  .err-box { background: rgba(248,113,113,.1); border: 1px solid rgba(248,113,113,.35); border-radius: 10px; padding: 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
-</style>
-</head>
-<body>
-<header>
-  <h1>Nova Continuity</h1>
-  <div class="row" style="flex:0;gap:6px">
-    <span id="connPill" class="pill">Unpaired</span>
-    <button id="unpairBtn" class="hidden" style="padding:4px 8px;font-size:11px">Unpair</button>
-  </div>
-</header>
-<div id="toast" class="toast"></div>
-
-<main>
-  <section id="pairView" class="card">
-    <h2>Pair This Device</h2>
-    <p style="font-size:13px;color:var(--muted);margin-top:0">Ask Nova to start continuity or read the 6-digit PIN from your PC.</p>
-    <div style="display:grid;gap:10px">
-      <input id="deviceName" type="text" placeholder="Device name (e.g. My Phone)" maxlength="40">
-      <input id="pinInput" type="text" inputmode="numeric" placeholder="6-digit pairing PIN" maxlength="8">
-      <button id="pairPinBtn" class="primary">Pair with PIN</button>
-      <details>
-        <summary style="font-size:12px;color:var(--muted);cursor:pointer">Use pairing token instead</summary>
-        <div style="display:grid;gap:8px;margin-top:8px">
-          <input id="tokenInput" type="password" placeholder="Paste pairing token">
-          <button id="pairTokenBtn">Pair with Token</button>
-        </div>
-      </details>
-    </div>
-  </section>
-
-  <div id="appView" class="hidden">
-    <section data-tab="status">
-      <div class="card">
-        <h2 id="hostTitle">PC Status</h2>
-        <div class="grid">
-          <div class="stat"><div class="k">Battery</div><div id="stBatt" class="v">--</div></div>
-          <div class="stat"><div class="k">CPU / RAM</div><div id="stCpu" class="v">--</div></div>
-          <div class="stat"><div class="k">Volume / Bright</div><div id="stVol" class="v">--</div></div>
-          <div class="stat"><div class="k">Safety Mode</div><div id="stMode" class="v">--</div></div>
-        </div>
-        <div style="margin-top:10px" class="stat"><div class="k">Active Window</div><div id="stWin" style="font-size:13px;margin-top:3px;word-break:break-word">--</div></div>
-        <div class="row" style="margin-top:10px">
-          <button id="refreshBtn">Refresh</button>
-          <button id="abortBtn" class="danger">Emergency Stop</button>
-        </div>
-      </div>
-      <div id="errorCard" class="card hidden">
-        <h2>IDE Error Watcher Alert</h2>
-        <div id="stErr" class="err-box"></div>
-      </div>
-      <div class="card">
-        <h2>PC Notifications</h2>
-        <div id="notifList" class="meta">No active notifications.</div>
-      </div>
-      <div class="card">
-        <h2>Paired Devices</h2>
-        <div id="deviceList" class="meta">No paired devices.</div>
-      </div>
-    </section>
-
-    <section data-tab="control" class="hidden">
-      <div class="card">
-        <h2>Audio &amp; Display</h2>
-        <label class="meta">Volume: <span id="volVal">--</span>%</label>
-        <input id="volSlider" type="range" min="0" max="100" value="50">
-        <div style="height:10px"></div>
-        <label class="meta">Brightness: <span id="brVal">--</span>%</label>
-        <input id="brSlider" type="range" min="0" max="100" value="70">
-      </div>
-      <div class="card">
-        <h2>Media</h2>
-        <div class="row">
-          <button data-media="prev">Prev</button>
-          <button data-media="playpause" class="primary">Play / Pause</button>
-          <button data-media="next">Next</button>
-          <button data-media="mute">Mute</button>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Routines</h2>
-        <div id="routineList" class="row"><span class="meta">No saved routines.</span></div>
-      </div>
-      <div class="card">
-        <h2>Power</h2>
-        <div class="row">
-          <button id="lockBtn" class="warn">Lock PC</button>
-          <button data-power="sleep">Sleep</button>
-          <button data-power="restart" class="danger">Restart</button>
-          <button data-power="shutdown" class="danger">Shutdown</button>
-        </div>
-      </div>
-    </section>
-
-    <section data-tab="clipboard" class="hidden">
-      <div class="card">
-        <h2>Push to PC Clipboard</h2>
-        <textarea id="clipInput" placeholder="Paste text or link (secrets/OTPs are blocked automatically)"></textarea>
-        <div style="height:8px"></div>
-        <button id="pushClipBtn" class="primary" style="width:100%">Send to PC Clipboard</button>
-      </div>
-      <div class="card">
-        <h2>PC Clipboard History (Redacted)</h2>
-        <div id="clipList" class="meta">No clipboard entries yet.</div>
-      </div>
-    </section>
-
-    <section data-tab="handoff" class="hidden">
-      <div class="card">
-        <h2>Send URL / Note to PC</h2>
-        <textarea id="handoffText" placeholder="https://... or a quick note"></textarea>
-        <div class="row" style="margin-top:8px">
-          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px">
-            <input id="openUrlChk" type="checkbox" checked> Open URL on PC
-          </label>
-          <button id="sendUrlBtn" class="primary">Send URL</button>
-          <button id="sendNoteBtn">Send Note</button>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Files &amp; Screenshot</h2>
-        <div style="display:grid;gap:8px">
-          <input id="fileInput" type="file">
-          <div class="row">
-            <button id="uploadBtn" class="primary">Upload File to PC</button>
-            <button id="shotBtn">Grab PC Screenshot</button>
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Recent Handoff Items</h2>
-        <div id="handoffList" class="meta">No items yet.</div>
-      </div>
-    </section>
-  </div>
-</main>
-
-<nav id="navBar" class="hidden">
-  <button data-nav="status" class="active">Status</button>
-  <button data-nav="control">Control</button>
-  <button data-nav="clipboard">Clipboard</button>
-  <button data-nav="handoff">Handoff</button>
-</nav>
-
-<script>
-const $ = id => document.getElementById(id);
-let activeTab = "status";
-let pollTimer = null;
-let sse = null;
-
-function showToast(msg) {
-  const el = $("toast");
-  el.textContent = msg;
-  el.style.display = "block";
-  clearTimeout(window._t);
-  window._t = setTimeout(() => { el.style.display = "none"; }, 2600);
-}
-
-async function api(path, opts = {}) {
-  const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
-  const res = await fetch(path, Object.assign({}, opts, { headers, credentials: "same-origin" }));
-  if (res.status === 401) {
-    setPaired(false);
-    throw new Error("Pairing required");
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-function setPaired(ok) {
-  $("pairView").classList.toggle("hidden", ok);
-  $("appView").classList.toggle("hidden", !ok);
-  $("navBar").classList.toggle("hidden", !ok);
-  $("unpairBtn").classList.toggle("hidden", !ok);
-  $("connPill").textContent = ok ? "Connected" : "Unpaired";
-  $("connPill").classList.toggle("ok", ok);
-  clearInterval(pollTimer);
-  if (sse) { try { sse.close(); } catch {} sse = null; }
-  if (ok) {
-    refreshAll();
-    if (window.EventSource) {
-      try {
-        sse = new EventSource("/api/events", { withCredentials: true });
-        sse.addEventListener("update", ev => {
-          const msg = JSON.parse(ev.data || "{}");
-          if (msg.topic === "clipboard" && activeTab === "clipboard") refreshClipboard().catch(() => {});
-          else if (msg.topic === "handoff" && activeTab === "handoff") refreshHandoff().catch(() => {});
-          else if (msg.topic === "devices") refreshDevices().catch(() => {});
-          else refreshAll();
-        });
-        sse.onerror = () => { if (!pollTimer) pollTimer = setInterval(() => { if (!document.hidden) refreshAll(); }, 5000); };
-      } catch {}
-    }
-    pollTimer = setInterval(() => { if (!document.hidden) refreshAll(); }, sse ? 20000 : 5000);
-  }
-}
-
-async function refreshDevices() {
-  const data = await api("/api/devices");
-  const list = $("deviceList");
-  list.innerHTML = "";
-  if (!data.devices || !data.devices.length) { list.textContent = "No paired devices."; return; }
-  data.devices.forEach(d => {
-    const row = el("div", "list-item");
-    const bar = el("div", "row");
-    bar.appendChild(el("div", "", `${d.name} (${d.id})`));
-    const btn = el("button", "danger", "Revoke");
-    btn.style.flex = "0"; btn.style.padding = "4px 8px"; btn.style.fontSize = "11px";
-    btn.onclick = async () => {
-      if (!confirm(`Revoke ${d.name}?`)) return;
-      try { await api("/api/devices/revoke", { method: "POST", body: JSON.stringify({ id: d.id }) }); refreshDevices(); }
-      catch (e) { showToast(e.message); }
-    };
-    bar.appendChild(btn);
-    row.appendChild(bar);
-    list.appendChild(row);
-  });
-}
-
-function el(tag, cls, text) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-async function doPair(body) {
-  try {
-    const dev = $("deviceName").value.trim() || "Phone";
-    const data = await fetch("/api/pair", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify(Object.assign({ device_name: dev }, body))
-    }).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Pair failed"); return d; });
-    if (data.ok) {
-      setPaired(true);
-      showToast("Paired with PC!");
-    }
-  } catch (e) { showToast(e.message); }
-}
-
-$("pairPinBtn").onclick = () => doPair({ pin: $("pinInput").value.trim() });
-$("pairTokenBtn").onclick = () => doPair({ token: $("tokenInput").value.trim() });
-$("unpairBtn").onclick = async () => {
-  await fetch("/api/unpair", { method: "POST", credentials: "same-origin" }).catch(() => {});
-  setPaired(false);
-};
-
-document.querySelectorAll("nav button").forEach(btn => {
-  btn.onclick = () => {
-    activeTab = btn.dataset.nav;
-    document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b === btn));
-    document.querySelectorAll("[data-tab]").forEach(sec => sec.classList.toggle("hidden", sec.dataset.tab !== activeTab));
-    refreshAll();
-  };
-});
-
-async function refreshStatus() {
-  const s = await api("/api/status");
-  $("hostTitle").textContent = `${s.host} (${s.platform}) · ${s.time}`;
-  const batt = s.battery && s.battery.available ? `${s.battery.percent}%${s.battery.plugged ? " ⚡" : ""}` : "AC / N/A";
-  $("stBatt").textContent = batt;
-  $("stCpu").textContent = `${s.cpu_percent ?? "--"}% / ${s.ram_percent ?? "--"}%`;
-  $("stVol").textContent = `${s.volume ?? "--"}% / ${s.brightness ?? "--"}%`;
-  $("stMode").textContent = s.safety_mode || "background";
-  $("stWin").textContent = s.active_window || "None";
-  if (s.volume !== null && s.volume !== undefined) { $("volSlider").value = s.volume; $("volVal").textContent = s.volume; }
-  if (s.brightness !== null && s.brightness !== undefined) { $("brSlider").value = s.brightness; $("brVal").textContent = s.brightness; }
-
-  const errCard = $("errorCard");
-  if (s.last_error && s.last_error.snippet) {
-    errCard.classList.remove("hidden");
-    $("stErr").textContent = `${s.last_error.window || ""}\n${s.last_error.snippet}`.trim();
-  } else {
-    errCard.classList.add("hidden");
-  }
-
-  const nList = $("notifList");
-  nList.innerHTML = "";
-  if (!s.notifications || !s.notifications.length) {
-    nList.textContent = "No active notifications.";
-  } else {
-    s.notifications.forEach(n => {
-      const row = el("div", "list-item");
-      row.appendChild(el("div", "", `${n.app}: ${n.title}`));
-      if (n.body) row.appendChild(el("div", "meta", n.body));
-      nList.appendChild(row);
-    });
-  }
-
-  const rList = $("routineList");
-  rList.innerHTML = "";
-  if (!s.routines || !s.routines.length) {
-    rList.appendChild(el("span", "meta", "No saved routines."));
-  } else {
-    s.routines.forEach(name => {
-      const b = el("button", "", name);
-      b.onclick = () => control({ action: "routine_run", value: name });
-      rList.appendChild(b);
-    });
-  }
-}
-
-async function refreshClipboard() {
-  const data = await api("/api/clipboard");
-  const list = $("clipList");
-  list.innerHTML = "";
-  if (!data.items || !data.items.length) {
-    list.textContent = "No clipboard entries yet.";
-    return;
-  }
-  data.items.forEach(item => {
-    const row = el("div", "list-item");
-    row.appendChild(el("div", "", item.content));
-    const btn = el("button", "", "Copy on Phone");
-    btn.style.marginTop = "6px"; btn.style.padding = "5px 10px"; btn.style.fontSize = "12px";
-    btn.onclick = async () => {
-      try { await navigator.clipboard.writeText(item.content); showToast("Copied!"); }
-      catch { showToast("Copy blocked by browser."); }
-    };
-    row.appendChild(btn);
-    list.appendChild(row);
-  });
-}
-
-async function refreshHandoff() {
-  const data = await api("/api/handoff");
-  const list = $("handoffList");
-  list.innerHTML = "";
-  if (!data.items || !data.items.length) {
-    list.textContent = "No items yet.";
-    return;
-  }
-  data.items.forEach(item => {
-    const row = el("div", "list-item");
-    const label = `[${item.direction === "pc_to_phone" ? "PC → Phone" : "Phone → PC"}] ${item.kind}`;
-    row.appendChild(el("div", "meta", label));
-    row.appendChild(el("div", "", item.content));
-    if (item.kind === "file" && item.download_url) {
-      const a = el("a", "btn", `Download (${Math.max(1, Math.round(item.size/1024))} KB)`);
-      a.href = item.download_url; a.style.marginTop = "6px"; a.style.padding = "5px 10px"; a.style.fontSize = "12px";
-      row.appendChild(a);
-    } else if (item.kind === "url" && /^https?:\/\//i.test(item.content)) {
-      const a = el("a", "btn", "Open Link");
-      a.href = item.content; a.target = "_blank"; a.rel = "noopener noreferrer";
-      a.style.marginTop = "6px"; a.style.padding = "5px 10px"; a.style.fontSize = "12px";
-      row.appendChild(a);
-    }
-    list.appendChild(row);
-  });
-}
-
-async function refreshAll() {
-  try {
-    await refreshStatus();
-    if (activeTab === "status") await refreshDevices();
-    if (activeTab === "clipboard") await refreshClipboard();
-    if (activeTab === "handoff") await refreshHandoff();
-  } catch (e) { /* handled in api() */ }
-}
-
-async function control(body) {
-  try {
-    const d = await api("/api/control", { method: "POST", body: JSON.stringify(body) });
-    showToast(d.message || "Done");
-    refreshStatus().catch(() => {});
-  } catch (e) { showToast(e.message); }
-}
-
-$("refreshBtn").onclick = () => refreshAll();
-$("abortBtn").onclick = () => control({ action: "abort" });
-$("volSlider").oninput = e => { $("volVal").textContent = e.target.value; };
-$("volSlider").onchange = e => control({ action: "volume", value: Number(e.target.value) });
-$("brSlider").oninput = e => { $("brVal").textContent = e.target.value; };
-$("brSlider").onchange = e => control({ action: "brightness", value: Number(e.target.value) });
-document.querySelectorAll("[data-media]").forEach(b => { b.onclick = () => control({ action: "media", value: b.dataset.media }); });
-$("lockBtn").onclick = () => control({ action: "lock" });
-document.querySelectorAll("[data-power]").forEach(b => {
-  b.onclick = () => {
-    const act = b.dataset.power;
-    if (confirm(`Really ${act} your PC?`)) control({ action: "power", value: act, confirm: true });
-  };
-});
-
-$("pushClipBtn").onclick = async () => {
-  const txt = $("clipInput").value;
-  if (!txt.trim()) return;
-  try {
-    await api("/api/clipboard", { method: "POST", body: JSON.stringify({ text: txt }) });
-    $("clipInput").value = "";
-    showToast("Synced to PC clipboard!");
-    refreshClipboard();
-  } catch (e) { showToast(e.message); }
-};
-
-async function sendHandoff(kind) {
-  const content = $("handoffText").value.trim();
-  if (!content) return;
-  try {
-    await api("/api/handoff", {
-      method: "POST",
-      body: JSON.stringify({ kind, content, open_now: kind === "url" && $("openUrlChk").checked })
-    });
-    $("handoffText").value = "";
-    showToast(`Sent ${kind} to PC!`);
-    refreshHandoff();
-  } catch (e) { showToast(e.message); }
-}
-$("sendUrlBtn").onclick = () => sendHandoff("url");
-$("sendNoteBtn").onclick = () => sendHandoff("text");
-
-$("shotBtn").onclick = async () => {
-  try {
-    await api("/api/screenshot", { method: "POST", body: "{}" });
-    showToast("Screenshot captured!");
-    refreshHandoff();
-  } catch (e) { showToast(e.message); }
-};
-
-$("uploadBtn").onclick = async () => {
-  const file = $("fileInput").files && $("fileInput").files[0];
-  if (!file) return showToast("Pick a file first.");
-  if (file.size > 15 * 1024 * 1024) return showToast("File exceeds 15 MB limit.");
-  const reader = new FileReader();
-  reader.onload = async () => {
-    try {
-      const b64 = String(reader.result || "").split(",")[1] || "";
-      await api("/api/handoff/file", {
-        method: "POST",
-        body: JSON.stringify({ filename: file.name, mime: file.type || "", data_b64: b64 })
-      });
-      $("fileInput").value = "";
-      showToast("Uploaded to PC!");
-      refreshHandoff();
-    } catch (e) { showToast(e.message); }
-  };
-  reader.readAsDataURL(file);
-};
-
-// Auto-fill 6-digit PIN from scanned QR URL (?pin=123456)
-const qp = new URLSearchParams(location.search).get("pin");
-if (qp && /^\d{6}$/.test(qp)) { $("pinInput").value = qp; }
-
-// Check existing cookie session on load
-api("/api/status").then(() => setPaired(true)).catch(() => setPaired(false));
-</script>
-</body>
-</html>
-"""
 
 
 # =============================================================================
@@ -1295,10 +870,26 @@ class ContinuityBridge:
 
     def pairing_info(self, ensure_pin: bool = False) -> Dict[str, Any]:
         running = self.is_running()
-        pin = self.active_pin()
+        external = False
+        owner_pid = os.getpid() if running else 0
+        tls = self.use_tls
+        port = self.port
+        pin = self.active_pin() if running else ""
+        url = self.lan_url() if running else ""
+
         if running and ensure_pin and not pin:
             pin = self.generate_pin()
-        url = self.lan_url() if running else ""
+        elif not running:
+            remote = _load_remote_runtime()
+            if remote is not None:
+                running = True
+                external = True
+                owner_pid = remote["pid"]
+                url = remote["url"]
+                port = remote["port"]
+                tls = remote["tls"]
+                pin = remote["pin"]
+
         pair_url = f"{url}/?pin={pin}" if (url and pin) else url
         qr = ""
         if pair_url:
@@ -1310,9 +901,11 @@ class ContinuityBridge:
                 logger.debug("QR generation skipped: %s", exc)
         return {
             "running": running,
+            "external": external,
+            "owner_pid": owner_pid,
             "url": url,
-            "tls": self.use_tls,
-            "port": self.port,
+            "tls": tls,
+            "port": port,
             "pin": pin,
             "pair_url": pair_url,
             "qr_svg": qr,
@@ -1324,9 +917,18 @@ class ContinuityBridge:
             self._pin = f"{secrets.randbelow(1_000_000):06d}"
             self._pin_expires = time.time() + max(30.0, ttl_s)
             self._pin_attempts = 0
-            return self._pin
+            pin = self._pin
+            expires = self._pin_expires
+            running = self.is_running()
+            url = self.lan_url() if running else ""
+            port = self.port
+            use_tls = self.use_tls
+        if running:
+            _write_runtime_state(url=url, port=port, use_tls=use_tls, pin=pin, pin_expires=expires)
+        return pin
 
     def verify_pin(self, candidate: str) -> bool:
+        consumed = False
         with self._lock:
             if not self._pin or time.time() > self._pin_expires:
                 return False
@@ -1337,11 +939,19 @@ class ContinuityBridge:
             if ok:
                 self._pin = ""
                 self._pin_attempts = 0
+                consumed = True
             else:
                 self._pin_attempts += 1
                 if self._pin_attempts >= _PIN_MAX_ATTEMPTS:
                     self._pin = ""
-            return ok
+                    consumed = True
+            running = self.is_running()
+            url = self.lan_url() if running else ""
+            port = self.port
+            use_tls = self.use_tls
+        if consumed and running:
+            _write_runtime_state(url=url, port=port, use_tls=use_tls, pin="", pin_expires=0.0)
+        return ok
 
     def start(self, host: Optional[str] = None, port: Optional[int] = None, use_tls: Optional[bool] = None) -> Dict[str, Any]:
         with self._lock:
@@ -1353,6 +963,18 @@ class ContinuityBridge:
                     "port": self.port,
                     "tls": self.use_tls,
                     "pin": self._pin if time.time() < self._pin_expires else "",
+                }
+            remote = _load_remote_runtime()
+            if remote is not None:
+                return {
+                    "ok": True,
+                    "already_running": True,
+                    "external": True,
+                    "owner_pid": remote["pid"],
+                    "url": remote["url"],
+                    "port": remote["port"],
+                    "tls": remote["tls"],
+                    "pin": remote["pin"],
                 }
             bind_host = (host if host is not None else os.getenv("NOVA_CONTINUITY_HOST", "0.0.0.0")).strip() or "0.0.0.0"
             bind_port = int(port if port is not None else os.getenv("NOVA_CONTINUITY_PORT", "8790"))
@@ -1447,7 +1069,7 @@ class ContinuityBridge:
                 def do_GET(self) -> None:  # noqa: N802
                     path = urllib.parse.urlsplit(self.path).path
                     if path == "/":
-                        self._send_html(_COMPANION_HTML)
+                        self._send_html(_load_companion_html())
                         return
                     if path == "/manifest.webmanifest":
                         raw = _PWA_MANIFEST.encode("utf-8")
@@ -1700,6 +1322,7 @@ class ContinuityBridge:
 
         pin = self.generate_pin()
         url = self.lan_url()
+        _write_runtime_state(url=url, port=self.port, use_tls=self.use_tls, pin=pin, pin_expires=self._pin_expires)
         log_action("continuity", "bridge_start", {"host": self.host, "port": self.port, "tls": self.use_tls}, url)
         return {"ok": True, "already_running": False, "url": url, "port": self.port, "tls": self.use_tls, "pin": pin}
 
@@ -1718,8 +1341,12 @@ class ContinuityBridge:
                 srv.server_close()
             except Exception:
                 pass
+            _clear_runtime_state(only_if_owner=True)
             log_action("continuity", "bridge_stop", {}, "stopped")
             return "Continuity bridge stopped."
+        remote = _load_remote_runtime()
+        if remote is not None:
+            return f"Continuity bridge is running in another process (PID {remote['pid']}) at {remote['url']}; stop it from that window."
         return "Continuity bridge is not running."
 
 
@@ -1753,13 +1380,14 @@ async def stop_continuity_bridge() -> str:
 @function_tool()
 async def continuity_bridge_status() -> str:
     """Report status of the LAN continuity bridge, paired devices, and phone inbox count."""
-    running = continuity_bridge.is_running()
-    devices = _load_devices()
+    info = continuity_bridge.pairing_info(ensure_pin=False)
+    devices = info.get("devices") or []
     inbox = _list_handoff_items(direction="phone_to_pc", limit=100)
-    if not running:
+    if not info.get("running"):
         return f"Continuity bridge is stopped. Paired devices: {len(devices)}. Phone inbox items: {len(inbox)}."
+    ext = f" (PID {info['owner_pid']})" if info.get("external") else ""
     return (
-        f"Continuity bridge is running at {continuity_bridge.lan_url()}. "
+        f"Continuity bridge is running at {info['url']}{ext}. "
         f"Paired devices: {len(devices)}. Phone inbox items: {len(inbox)}."
     )
 

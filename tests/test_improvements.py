@@ -119,6 +119,29 @@ class TestReminderHistoryAndImprovements(unittest.TestCase):
         self.assertIn('elif etype == "night_mode_state":', token_src)
         self.assertIn("self.last_emotion_state", token_src)
 
+    def test_memory_archive_saves_and_searches_evicted_turns(self) -> None:
+        from Tools.nova_store import archive_memory_turns, search_memory_archive
+
+        count = archive_memory_turns(
+            [
+                {
+                    "role": "user",
+                    "content": "My favorite hackathon project used password: TopSecretPassword1",
+                    "timestamp": "2026-12-01T10:00:00",
+                },
+                {
+                    "role": "assistant",
+                    "content": "Sounds awesome!",
+                    "timestamp": "2026-12-01T10:00:05",
+                },
+            ]
+        )
+        self.assertEqual(count, 2)
+        hits = search_memory_archive("hackathon")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("[hidden]", hits[0]["content"])
+        self.assertNotIn("TopSecretPassword1", hits[0]["content"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

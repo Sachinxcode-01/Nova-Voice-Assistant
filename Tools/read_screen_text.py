@@ -1,3 +1,4 @@
+import asyncio
 import pyperclip
 import pyautogui
 import time
@@ -17,11 +18,11 @@ async def read_screen_text() -> str:
         
         # Select all text on screen (Ctrl+A)
         pyautogui.hotkey('ctrl', 'a')
-        time.sleep(1)
+        await asyncio.sleep(1)
         
         # Copy selected text (Ctrl+C)
         pyautogui.hotkey('ctrl', 'c')
-        time.sleep(1)
+        await asyncio.sleep(1)
         
         # Get text from clipboard
         copied_text = pyperclip.paste()

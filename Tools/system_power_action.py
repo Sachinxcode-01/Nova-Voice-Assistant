@@ -79,7 +79,7 @@ async def system_power_action(action: Literal["shutdown", "restart", "lock", "sl
                     # Method 1: Direct Windows API
                     await asyncio.to_thread(ctypes.windll.user32.LockWorkStation)
                     return f"✅ {action_messages['lock']}"
-                except Exception as e:
+                except Exception:
                     # Method 2: Fallback using rundll32
                     await asyncio.to_thread(os.system, "rundll32.exe user32.dll,LockWorkStation")
                     return f"✅ {action_messages['lock']}"
