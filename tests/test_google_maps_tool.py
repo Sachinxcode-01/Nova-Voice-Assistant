@@ -1,3 +1,4 @@
+# ruff: noqa: E402 — sys.path must include repo root before importing Tools
 """Unit tests for Tools/google_maps_tool.py, token_server Maps handlers, and voice rules."""
 
 from __future__ import annotations

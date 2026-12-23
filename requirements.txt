@@ -41,3 +41,4 @@ python-pptx
 pdf2docx
 fonttools
 yt-dlp
+beautifulsoup4

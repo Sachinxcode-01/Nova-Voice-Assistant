@@ -1399,7 +1399,6 @@ async def check_price_watches_once() -> list[dict[str, Any]]:
                 continue
 
             now = time.time()
-            old_price = w.get("lastPrice")
             old_stock = bool(w.get("inStock", True))
             target = int(w["targetPrice"])
             reason = ""
