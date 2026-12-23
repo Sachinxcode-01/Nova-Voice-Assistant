@@ -439,6 +439,74 @@ def _find_cached_bgm_sync(title: str, artist: str = "") -> Optional[Path]:
     return None
 
 
+def _bgm_max_cache_mb() -> float:
+    raw = os.getenv("NOVA_BGM_CACHE_MAX_MB", "500").strip() or "500"
+    try:
+        return max(50.0, float(raw))
+    except ValueError:
+        return 500.0
+
+
+def _prune_bgm_cache_sync(max_mb: Optional[float] = None) -> int:
+    """LRU-prune cached karaoke BGM files (keeping small mood_*.wav loops) above max_mb."""
+    if not _BGM_DIR.is_dir():
+        return 0
+    limit_bytes = int((_bgm_max_cache_mb() if max_mb is None else max(1.0, float(max_mb))) * 1024 * 1024)
+    files = [
+        p
+        for p in _BGM_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() in (".wav", ".m4a", ".mp3") and not p.name.startswith("mood_")
+    ]
+    total = sum(p.stat().st_size for p in files)
+    if total <= limit_bytes:
+        return 0
+    files.sort(key=lambda p: p.stat().st_mtime)  # oldest first
+    removed = 0
+    for p in files:
+        if total <= limit_bytes:
+            break
+        try:
+            sz = p.stat().st_size
+            p.unlink()
+            total -= sz
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def get_bgm_cache_status_sync() -> Dict[str, Any]:
+    if not _BGM_DIR.is_dir():
+        return {"tracks": 0, "size_mb": 0.0, "max_mb": _bgm_max_cache_mb()}
+    files = [
+        p
+        for p in _BGM_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() in (".wav", ".m4a", ".mp3") and not p.name.startswith("mood_")
+    ]
+    total = sum(p.stat().st_size for p in files)
+    return {
+        "tracks": len(files),
+        "size_mb": round(total / (1024 * 1024), 1),
+        "max_mb": _bgm_max_cache_mb(),
+    }
+
+
+def clear_bgm_cache_sync() -> int:
+    """Remove all cached karaoke BGM files (stops active BGM first)."""
+    _player.stop_bgm()
+    if not _BGM_DIR.is_dir():
+        return 0
+    removed = 0
+    for p in list(_BGM_DIR.iterdir()):
+        if p.is_file() and p.suffix.lower() in (".wav", ".m4a", ".mp3") and not p.name.startswith("mood_"):
+            try:
+                p.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def _download_karaoke_bgm_sync(title: str, artist: str = "") -> Optional[Path]:
     """Fetch a real karaoke/instrumental BGM track via yt-dlp + FFmpeg (no GPU needed)."""
     try:
@@ -489,9 +557,13 @@ def _download_karaoke_bgm_sync(title: str, artist: str = "") -> Optional[Path]:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             ydl.download([url])
         if out_wav.is_file() and out_wav.stat().st_size > 2000:
+            _prune_bgm_cache_sync()
             return out_wav
         matches = sorted(_BGM_DIR.glob(f"{_bgm_slug(title)}_{key}.*"))
-        return matches[0] if matches else None
+        if matches:
+            _prune_bgm_cache_sync()
+            return matches[0]
+        return None
     except Exception as exc:
         logger.debug("Karaoke BGM download skipped for '%s': %s", title, exc)
         return None
@@ -763,7 +835,13 @@ async def control_song_playback(action: str = "pause") -> str:
         return await asyncio.to_thread(_player.duck, 0.25)
     if act in ("restore", "unduck"):
         return await asyncio.to_thread(_player.unduck)
-    return "Supported actions: pause, resume, stop, bgm_stop, louder, softer, next, duck, restore."
+    if act in ("cache_status", "cache_info"):
+        st = await asyncio.to_thread(get_bgm_cache_status_sync)
+        return f"BGM cache has {st['tracks']} track(s), {st['size_mb']} MB / {int(st['max_mb'])} MB max."
+    if act in ("clear_cache", "clean_cache"):
+        removed = await asyncio.to_thread(clear_bgm_cache_sync)
+        return f"Cleared {removed} cached BGM track(s)."
+    return "Supported actions: pause, resume, stop, bgm_stop, louder, softer, next, duck, restore, cache_status, clear_cache."
 
 
 # =============================================================================

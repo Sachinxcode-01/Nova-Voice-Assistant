@@ -382,7 +382,8 @@ def evaluate_auto_roast(
     global _last_auto_roast_ts, _last_interruption_roast_ts, _backoff_until_ts, _active_auto_roast
 
     ts = time.time() if now is None else float(now)
-    if os.getenv("NOVA_AUTO_ROAST", "1").strip().lower() in ("0", "false", "no"):
+    mode = get_auto_roast_mode()
+    if mode == "off":
         _active_auto_roast = None
         return None
 
@@ -404,7 +405,13 @@ def evaluate_auto_roast(
         return None
 
     # Cooldown prevents spam — Nova picks moments like a real friend.
-    cooldown_s = _INTERRUPTION_COOLDOWN_S if is_interruption else _auto_roast_cooldown_s()
+    env_cooldown = os.getenv("NOVA_AUTO_ROAST_COOLDOWN_SEC", "").strip()
+    default_cd = _AUTO_ROAST_MODE_COOLDOWNS.get(mode, _AUTO_ROAST_DEFAULT_COOLDOWN_S)
+    cooldown_s = (
+        _INTERRUPTION_COOLDOWN_S
+        if is_interruption
+        else (_auto_roast_cooldown_s() if env_cooldown else default_cd)
+    )
     last_ts = _last_interruption_roast_ts if is_interruption else _last_auto_roast_ts
     if last_ts > 0 and (ts - last_ts) < cooldown_s:
         return None
@@ -443,8 +450,12 @@ def evaluate_auto_roast(
     if not trigger:
         return None
 
-    # Keep Boss banter playful & affectionate unless a friend is being mentioned.
-    if is_boss and not mentioned and flavor_key == "mock_scold":
+    # Adjust flavor by active runtime mode while keeping Boss banter affectionate.
+    if mode == "chill" and flavor_key in ("mock_scold", "village_scold"):
+        flavor_key = "light_tease"
+    elif mode == "savage" and not (is_boss and not mentioned):
+        flavor_key = "village_scold" if trigger in ("excuse_or_late", "self_own_fail", "interruption") else flavor_key
+    elif is_boss and not mentioned and flavor_key == "mock_scold":
         flavor_key = "teasing_comedy"
 
     target_label = raw_target or "the speaker"
@@ -543,16 +554,32 @@ def recent_interruption_count(now: float | None = None) -> int:
 # ---------------------------------------------------------------------------
 
 
+_AUTO_ROAST_MODES = frozenset({"on", "off", "chill", "savage"})
+_AUTO_ROAST_MODE_COOLDOWNS = {
+    "on": _AUTO_ROAST_DEFAULT_COOLDOWN_S,
+    "chill": 120.0,
+    "savage": 20.0,
+}
+
+
 def _load_profiles() -> dict[str, Any]:
     raw = kv_get(_PROFILES_KV_KEY, "")
+    base: dict[str, Any] = {
+        "aliases": {},
+        "opt_out": [],
+        "moments": {},
+        "recent_roasts": {},
+        "auto_mode": "on",
+    }
     if not raw:
-        return {"aliases": {}, "opt_out": [], "moments": {}, "recent_roasts": {}}
+        return base
     try:
         data = json.loads(raw)
     except ValueError:
-        return {"aliases": {}, "opt_out": [], "moments": {}, "recent_roasts": {}}
+        return base
     if not isinstance(data, dict):
-        return {"aliases": {}, "opt_out": [], "moments": {}, "recent_roasts": {}}
+        return base
+    mode = str(data.get("auto_mode") or "on").strip().lower()
     return {
         "aliases": data.get("aliases") if isinstance(data.get("aliases"), dict) else {},
         "opt_out": data.get("opt_out") if isinstance(data.get("opt_out"), list) else [],
@@ -562,7 +589,15 @@ def _load_profiles() -> dict[str, Any]:
             if isinstance(data.get("recent_roasts"), dict)
             else {}
         ),
+        "auto_mode": mode if mode in _AUTO_ROAST_MODES else "on",
     }
+
+
+def get_auto_roast_mode() -> str:
+    """Return active runtime auto-roast mode: 'on' | 'off' | 'chill' | 'savage'."""
+    if os.getenv("NOVA_AUTO_ROAST", "1").strip().lower() in ("0", "false", "no"):
+        return "off"
+    return str(_load_profiles().get("auto_mode") or "on")
 
 
 def _save_profiles(profiles: dict[str, Any]) -> None:
@@ -813,22 +848,47 @@ async def manage_roast_friend(
     person_name: str = "",
     value: str = "",
 ) -> str:
-    """Manage friend roast profiles: add_alias, save_moment, opt_out, opt_in, log_roast, status."""
+    """Manage friend roast profiles & auto-roast mode: add_alias, save_moment, opt_out, opt_in, log_roast, auto_on, auto_off, chill, savage, status."""
     act = (action or "").strip().lower()
     clean_name = " ".join((person_name or "").split()).strip()
     clean_val = redact(" ".join((value or "").split()).strip())[:240]
 
     profiles = _load_profiles()
 
+    mode_map = {
+        "auto_on": "on",
+        "on": "on",
+        "normal": "on",
+        "auto_off": "off",
+        "off": "off",
+        "chill": "chill",
+        "savage": "savage",
+    }
+    if act in mode_map:
+        new_mode = mode_map[act]
+        profiles["auto_mode"] = new_mode
+        _save_profiles(profiles)
+        if new_mode == "off":
+            clear_auto_roast()
+        log_action("voice", "manage_roast_friend", {"action": act, "mode": new_mode}, "ok")
+        labels = {
+            "on": "Auto-roast mode is ON (normal 45s cooldown, adapts to the conversation).",
+            "off": "Auto-roast mode is OFF for now. Explicit 'roast <name>' requests still work.",
+            "chill": "Auto-roast mode set to CHILL (lighter teasing, 2-minute cooldown).",
+            "savage": "Auto-roast mode set to SAVAGE (fiercer native scolding, 20s cooldown; hard safety limits still active).",
+        }
+        return labels[new_mode]
+
     if act == "status" and not clean_name:
         opted = profiles["opt_out"]
         friends = sorted(
             set(profiles["aliases"]) | set(profiles["moments"]) | set(opted)
         )
+        mode = get_auto_roast_mode()
         if not friends:
-            return "No friend roast profiles saved yet."
+            return f"Auto-roast mode: {mode}. No friend roast profiles saved yet."
         return (
-            f"Tracked friends: {', '.join(friends)}. "
+            f"Auto-roast mode: {mode}. Tracked friends: {', '.join(friends)}. "
             f"Opted out: {', '.join(opted) if opted else 'none'}."
         )
 

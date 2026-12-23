@@ -158,6 +158,32 @@ class TestSongBgmEngine(unittest.TestCase):
             self.assertIn("Stopped", stopped)
             self.assertFalse(audio_studio._player.is_bgm_playing())
 
+    def test_bgm_cache_lru_prune_status_and_clear(self) -> None:
+        import os
+
+        audio_studio._BGM_DIR.mkdir(parents=True, exist_ok=True)
+        mood = audio_studio._BGM_DIR / "mood_romantic_soft.wav"
+        mood.write_bytes(b"\x00" * 50_000)
+        old_f = audio_studio._BGM_DIR / "old_aaa.wav"
+        new_f = audio_studio._BGM_DIR / "new_bbb.wav"
+        old_f.write_bytes(b"\x00" * 700_000)
+        new_f.write_bytes(b"\x00" * 700_000)
+        os.utime(old_f, (1000, 1000))
+        os.utime(new_f, (2000, 2000))
+
+        removed = audio_studio._prune_bgm_cache_sync(max_mb=1.0)
+        self.assertEqual(removed, 1)
+        self.assertFalse(old_f.exists())
+        self.assertTrue(new_f.exists())
+        self.assertTrue(mood.exists())
+
+        status = asyncio.run(audio_studio.control_song_playback("cache_status"))
+        self.assertIn("1 track(s)", status)
+        with mock.patch.object(audio_studio, "_mci_send"):
+            cleared = asyncio.run(audio_studio.control_song_playback("clear_cache"))
+        self.assertIn("Cleared 1", cleared)
+        self.assertTrue(mood.exists())
+
 
 class TestSingSongTools(unittest.TestCase):
     def setUp(self) -> None:

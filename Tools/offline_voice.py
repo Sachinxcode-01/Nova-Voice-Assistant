@@ -112,11 +112,18 @@ def _speak_sapi_blocking(text: str, stop_flag: threading.Event, voice_ref: dict[
         pythoncom.CoInitialize()
         speaker = win32com.client.Dispatch("SAPI.SpVoice")
         voice_ref["speaker"] = speaker
-        # Optional speaking rate (-10..10); -1 is slightly slower and calmer than SAPI5 default 0.
+        # Optional speaking rate (-10..10); follows persisted speaking pace unless env overrides.
         try:
-            rate = max(-5, min(5, int(os.getenv("NOVA_OFFLINE_TTS_RATE", "-1") or "-1")))
+            env_rate = os.getenv("NOVA_OFFLINE_TTS_RATE", "").strip()
+            if env_rate:
+                raw_rate = int(env_rate)
+            else:
+                from prompts import SPEAKING_PACE_RULES, get_speaking_pace
+
+                raw_rate = SPEAKING_PACE_RULES.get(get_speaking_pace(), ("", -1))[1]
+            rate = max(-5, min(5, raw_rate))
             speaker.Rate = rate
-        except ValueError:
+        except (ValueError, ImportError):
             pass
         # SVSFlagsAsync = 1, SVSFPurgeBeforeSpeak = 2
         speaker.Speak(text, 1 | 2)

@@ -192,15 +192,30 @@ if os.environ.get("NOVA_BUNDLE_LIVEKIT_ENV", "0").strip().lower() in ("1", "true
 else:
     print("nova.spec: livekit.env NOT bundled (configure LIVEKIT_TOKEN_ENDPOINT or user LiveKit keys)")
 
-# Guard against bundling personal secrets, profiles, memories, logs, or unused dev bloat.
+# Guard against bundling personal secrets, profiles, memories, logs, or unused dev/GPU bloat.
 _FORBIDDEN_DATA_NAMES = frozenset({".env", "voice.json", "memory.json", "vault.dpapi", "user_preferences.json"})
 _BLOAT_EXTS = (".pyi", ".lib", ".c", ".h", ".md", ".map", ".pdb")
-def _keep_data_entry(src, dst):
+_OPTIONAL_ML_DIRS = frozenset({
+    "torch", "torchaudio", "torchvision", "transformers",
+    "huggingface_hub", "safetensors", "numba", "llvmlite",
+    "librosa", "sklearn", "rotary_embedding_torch",
+})
+_OPTIONAL_GPU_DLLS = frozenset({
+    "onnxruntime_providers_cuda.dll",
+    "onnxruntime_providers_tensorrt.dll",
+})
+def _keep_bundle_entry(src, dst):
     norm = src.replace("/", "\\").lower()
+    dst_norm = dst.replace("/", "\\").lower()
     base = os.path.basename(norm)
-    if base in _FORBIDDEN_DATA_NAMES or base.endswith(".log"):
+    if base in _FORBIDDEN_DATA_NAMES or base.endswith(".log") or base in _OPTIONAL_GPU_DLLS:
         return False
-    if "voiceprint" in norm.split("\\") or "__pycache__" in norm.split("\\"):
+    parts = norm.split("\\")
+    dst_parts = dst_norm.split("\\")
+    if "voiceprint" in parts or "__pycache__" in parts:
+        return False
+    # Keep singing_engine's optional GPU/ML stack out of the core desktop bundle (CPU onnxruntime stays).
+    if any(p in _OPTIONAL_ML_DIRS or p.startswith(("torch-", "torchaudio-", "torchvision-")) for p in dst_parts):
         return False
     if base.endswith(_BLOAT_EXTS):
         return False
@@ -209,7 +224,7 @@ def _keep_data_entry(src, dst):
         return False
     return True
 
-datas = [(src, dst) for (src, dst) in datas if _keep_data_entry(src, dst)]
+datas = [(src, dst) for (src, dst) in datas if _keep_bundle_entry(src, dst)]
 
 block_cipher = None
 
@@ -225,7 +240,10 @@ a = Analysis(
     excludes=[
         "PyQt5", "PyQt6", "PySide2", "PySide6",
         "matplotlib", "scipy", "IPython", "jupyter", "notebook",
-        "torch", "tensorflow", "pytest", "ruff", "sphinx",
+        "torch", "torchaudio", "torchvision", "transformers",
+        "huggingface_hub", "safetensors", "numba", "llvmlite",
+        "librosa", "sklearn", "rotary_embedding_torch",
+        "tensorflow", "pytest", "ruff", "sphinx",
         # Keep doctest: pyrect (imported by pygetwindow / Tools.manage_windows) imports it at top level.
         "pydoc", "lib2to3", "test", "unittest.test",
         "pandas.tests", "numpy.tests", "numpy.f2py.tests", "google.genai.tests",
@@ -236,10 +254,11 @@ a = Analysis(
     noarchive=False,
 )
 
-# Re-filter a.datas after Analysis so files added by PyInstaller hooks (e.g.
-# Playwright's trace-viewer vite/ bundle ~3.8 MB, .pyi stubs) are dropped too.
+# Re-filter a.datas and a.binaries after Analysis so hook-added bloat and
+# optional GPU/ML wheels (e.g. torch CUDA DLLs, onnxruntime CUDA provider) are dropped.
 # Analysis TOC tuples are (dest_name, src_path, typecode).
-a.datas = [entry for entry in a.datas if _keep_data_entry(entry[1], entry[0])]
+a.datas = [entry for entry in a.datas if _keep_bundle_entry(entry[1], entry[0])]
+a.binaries = [entry for entry in a.binaries if _keep_bundle_entry(entry[1], entry[0])]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

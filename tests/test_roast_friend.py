@@ -410,6 +410,41 @@ class TestRoastFriendTool(unittest.TestCase):
         with mock.patch.dict(os.environ, {"NOVA_AUTO_ROAST": "0"}):
             self.assertIsNone(roast_friend.evaluate_auto_roast("I'm a pro watch me!", speaker_name="Karan", now=1600.0))
 
+    def test_auto_roast_runtime_modes_off_chill_savage_on(self) -> None:
+        self.assertIn("OFF", asyncio.run(roast_friend.manage_roast_friend("auto_off")))
+        self.assertEqual(roast_friend.get_auto_roast_mode(), "off")
+        self.assertIsNone(roast_friend.evaluate_auto_roast("I'm a pro watch me!", speaker_name="Karan", now=1000.0))
+
+        self.assertIn("CHILL", asyncio.run(roast_friend.manage_roast_friend("chill")))
+        cue_chill = roast_friend.evaluate_auto_roast("I forgot again", speaker_name="Karan", now=1010.0)
+        self.assertIsNotNone(cue_chill)
+        assert cue_chill is not None
+        self.assertEqual(cue_chill["flavor"], "light_tease")
+        # Chill cooldown is 120s
+        self.assertIsNone(roast_friend.evaluate_auto_roast("I burned dinner again", speaker_name="Karan", now=1060.0))
+
+        self.assertIn("SAVAGE", asyncio.run(roast_friend.manage_roast_friend("savage")))
+        cue_savage = roast_friend.evaluate_auto_roast("I burned dinner again", speaker_name="Karan", now=1040.0)
+        self.assertIsNotNone(cue_savage)
+        assert cue_savage is not None
+        self.assertEqual(cue_savage["flavor"], "village_scold")
+
+        self.assertIn("ON", asyncio.run(roast_friend.manage_roast_friend("auto_on")))
+        self.assertIn("auto-roast mode: on", asyncio.run(roast_friend.manage_roast_friend("status")).lower())
+
+    def test_speaking_pace_persistence_and_prompt(self) -> None:
+        import prompts
+
+        self.assertEqual(prompts.normalize_speaking_pace("dheere"), "slow")
+        self.assertEqual(prompts.normalize_speaking_pace("normal"), "natural")
+        self.assertEqual(prompts.normalize_speaking_pace("faster"), "brisk")
+        self.assertEqual(prompts.set_speaking_pace_value("brisk"), "brisk")
+        self.assertEqual(prompts.get_speaking_pace(), "brisk")
+        self.assertIn("upbeat, crisp", prompts.build_agent_instruction(""))
+        self.assertEqual(prompts.set_speaking_pace_value("slow"), "slow")
+        self.assertIn("25–30% slower", prompts.build_agent_instruction(""))
+        self.assertIsNone(prompts.set_speaking_pace_value("warp_speed"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

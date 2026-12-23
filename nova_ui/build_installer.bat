@@ -72,7 +72,7 @@ if not exist "%SETUP_EXE%" (
 )
 
 if defined SIGNTOOL (
-    "%SIGNTOOL%" verify /pa "%SETUP_EXE%" >nul 2>nul && echo [OK] Authenticode signature verified. || echo [WARN] Signature verification did not pass (self-signed or missing root?).
+    "%SIGNTOOL%" verify /pa "%SETUP_EXE%" >nul 2>nul && echo [OK] Authenticode signature verified. || echo [WARN] Signature verification did not pass ^(self-signed or missing root?^).
 )
 
 REM Generate SHA-256 verification manifest and setup release manifest (.txt)

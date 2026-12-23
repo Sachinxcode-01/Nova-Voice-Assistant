@@ -117,7 +117,7 @@ async def _speak_instruction(session: Any, instruction: str) -> None:
 # =========================
 from google.genai import types as genai_types
 from livekit import agents, rtc
-from livekit.agents import Agent, AgentSession
+from livekit.agents import Agent, AgentSession, function_tool
 from livekit.agents.types import APIConnectOptions
 from livekit.agents.voice import room_io
 
@@ -142,7 +142,9 @@ from prompts import (
     build_agent_instruction,
     build_session_instruction,
     get_memory_path,
+    get_speaking_pace,
     sanitize_spoken_reply,
+    set_speaking_pace_value,
 )
 import instant_router
 from safety_gate import safety_gate, handle_voice_reply as safety_voice_reply
@@ -664,6 +666,27 @@ def _resolve_gemini_voice() -> str:
     return _LOCKED_GEMINI_VOICE
 
 
+@function_tool()
+async def set_speaking_pace(pace: str) -> str:
+    """Switch Nova's speaking pace live: 'slow', 'natural', or 'brisk' (persists across restarts)."""
+    saved = set_speaking_pace_value(pace)
+    if not saved:
+        cur = get_speaking_pace()
+        return (
+            f"Speaking pace is currently '{cur}'. Choose 'slow', 'natural', or 'brisk'."
+        )
+    try:
+        import tools as _tools_mod
+
+        inst = getattr(_tools_mod, "assistant_instance", None)
+        if inst is not None and hasattr(inst, "update_instructions"):
+            await inst.update_instructions(build_agent_instruction())
+    except Exception as exc:
+        logger.debug("Live pace instruction refresh skipped: %s", exc)
+    log_action("voice", "set_speaking_pace", {"pace": saved}, "ok")
+    return f"Got it, speaking pace is now set to '{saved}'."
+
+
 class UltimateAdvancedNova(Agent):
     def __init__(self):
         import tools
@@ -946,6 +969,7 @@ class UltimateAdvancedNova(Agent):
             telegram_new_chat,
             set_wallpaper,
             # Preferences & student progress
+            set_speaking_pace,
             set_user_preference,
             add_user_instruction,
             update_instruction_usage,
@@ -2955,10 +2979,15 @@ async def entrypoint(ctx: agents.JobContext):
                         try:
                             import numpy as _np
 
-                            _pcm = _np.frombuffer(
-                                frame.data.tobytes(), dtype=_np.int16
-                            ).astype(_np.float32) / 32768.0
-                            push_live_mic_pcm(_pcm, int(getattr(frame, "sample_rate", 16000) or 16000))
+                            _pcm = (
+                                _np.frombuffer(
+                                    frame.data.tobytes(), dtype=_np.int16
+                                ).astype(_np.float32)
+                                / 32768.0
+                            )
+                            push_live_mic_pcm(
+                                _pcm, int(getattr(frame, "sample_rate", 16000) or 16000)
+                            )
                         except Exception:
                             pass
                         try:
@@ -3213,10 +3242,7 @@ async def entrypoint(ctx: agents.JobContext):
             if room_closed.is_set():
                 break
             restart_count += 1
-            if (
-                is_offline_fallback_enabled()
-                and restart_count >= offline_after_fails
-            ):
+            if is_offline_fallback_enabled() and restart_count >= offline_after_fails:
                 print(
                     f"⚠️ [OFFLINE] {restart_count} consecutive Gemini Live failures — switching to offline voice fallback.",
                     flush=True,
