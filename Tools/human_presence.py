@@ -212,6 +212,33 @@ def detect_repair_needed(text: str) -> bool:
     return bool(_REPAIR_RE.search(text or ""))
 
 
+# #4b Self-correction cues: user pivots mid-conversation ("no, the other one").
+_CORRECTION_RE = re.compile(
+    r"(?:\b(?:no[,\s]+the\s+other\s+(?:one|tab|window|file|song|option)|"
+    r"not\s+that\s+(?:one|tab|window|file|song)|i\s+meant\s+(?:the\s+)?\w+|"
+    r"no[,\s]+not\s+that|wrong\s+(?:one|tab|file|window)|other\s+one|"
+    r"nahi\s+(?:wo|woh|ye|yeh)\s+nahi|dusra\s+wala|doosra\s+wala|"
+    r"maine\s+(?:wo|woh)\s+nahi\s+bola|"
+    r"adu\s+alla|bere\s+ondu|naanu\s+adu\s+helilla)\b|"
+    r"(?:नहीं\s*वो\s*नहीं|दूसरा\s*वाला|मेरा\s*मतलब|ಅದು\s*ಅಲ್ಲ|ಬೇರೆ\s*ಒಂದು))",
+    re.I,
+)
+
+
+def detect_correction(text: str) -> bool:
+    """True when the user corrects Nova's previous pick or intent."""
+    return bool(_CORRECTION_RE.search(text or ""))
+
+
+def format_correction_guidance() -> str:
+    """Immediate natural human pivot when corrected mid-flow."""
+    return (
+        "SELF-CORRECTION PIVOT (the user corrected which item/meaning they wanted):\n"
+        "- React in one quick natural beat like a person (e.g. 'Oh, my bad—you meant the second tab.').\n"
+        "- Pivot straight to the right target; never restart a full robotic explanation or repeat what got cut off."
+    )
+
+
 def format_repair_guidance() -> str:
     """Immediate human repair stance: no excuses, one sincere apology, fix it."""
     return (
@@ -673,11 +700,14 @@ class HumanPresence:
         *,
         dt: Optional[datetime] = None,
         repair_needed: bool = False,
+        correction_needed: bool = False,
     ) -> str:
         """Render a compact prompt block for day rhythm, vibe notes, listening cue, and repair stance."""
         lines: List[str] = []
         if repair_needed:
             lines.append(format_repair_guidance())
+        elif correction_needed:
+            lines.append(format_correction_guidance())
         _, rhythm_line = get_day_rhythm(dt)
         if rhythm_line:
             lines.append(rhythm_line)

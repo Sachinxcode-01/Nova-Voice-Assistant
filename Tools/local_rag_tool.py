@@ -749,6 +749,9 @@ def validate_open_path(file_path: str) -> Optional[Path]:
 @function_tool()
 async def index_folder(folder_path: str) -> str:
     """Recursively index supported documents and code files in a local folder for hybrid RAG search."""
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("rag")
     res = await asyncio.to_thread(index_folder_sync, folder_path)
     if not res.get("ok"):
         return str(res.get("error") or "Could not index folder.")
@@ -762,6 +765,9 @@ async def index_folder(folder_path: str) -> str:
 @function_tool()
 async def search_my_files(query: str, top_k: int = 5, file_filter: str = "") -> str:
     """Run hybrid semantic + BM25 search across locally indexed PDFs, docs, and source code."""
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("rag")
     citations = await asyncio.to_thread(search_my_files_sync, query, top_k, file_filter)
     return _format_citations_for_agent(query, citations)
 
@@ -769,4 +775,7 @@ async def search_my_files(query: str, top_k: int = 5, file_filter: str = "") -> 
 @function_tool()
 async def summarize_local_document(file_name: str) -> str:
     """Find a locally indexed document by name and return a structured summary of its key sections."""
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("rag")
     return await asyncio.to_thread(summarize_local_document_sync, file_name)

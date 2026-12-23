@@ -544,6 +544,9 @@ async def search_places(
         return "Google Maps isn't configured yet — set GOOGLE_MAPS_API_KEY (or enable Places API on GOOGLE_API_KEY)."
 
     full_query = f"{clean_query} near {location_bias.strip()}" if location_bias.strip() else clean_query
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("maps")
     try:
         places = await _fetch_places(full_query, api_key, open_now=open_now, max_results=max_results)
     except Exception as exc:
@@ -610,6 +613,9 @@ async def preview_place_3d(place_query: str) -> str:
     if not api_key:
         return "Google Maps isn't configured yet — set GOOGLE_MAPS_API_KEY (or enable Places API on GOOGLE_API_KEY)."
 
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("maps")
     try:
         places = await _fetch_places(clean, api_key, max_results=1)
     except Exception as exc:
@@ -669,6 +675,9 @@ async def get_route_briefing(
         return "Google Maps isn't configured yet — set GOOGLE_MAPS_API_KEY (or enable Routes API on GOOGLE_API_KEY)."
 
     mode = _normalize_travel_mode(travel_mode)
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("maps")
     try:
         primary = await _fetch_route(orig, dest, api_key, travel_mode=mode, label=f"{_mode_label(mode)} (Fastest)")
     except Exception as exc:
@@ -751,6 +760,9 @@ async def find_along_route(
         return "Google Maps isn't configured yet — set GOOGLE_MAPS_API_KEY (or enable Places & Routes APIs)."
 
     max_detour = max(1, min(int(max_detour_minutes or 5), 30))
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("maps")
     try:
         base_route = await _fetch_route(orig, dest, api_key, travel_mode="DRIVE", label="Base route")
         if not base_route:

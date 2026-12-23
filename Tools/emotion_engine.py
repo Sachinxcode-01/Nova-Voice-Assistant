@@ -282,6 +282,23 @@ _VOICE_MOOD_MAP: Dict[str, str] = {
 
 _ELONGATED_RE = re.compile(r"([a-zA-Z])\1{2,}")
 
+# Dynamic speech pacing directives hooked directly into Gemini Live delivery.
+DYNAMIC_PACING_RULES: Dict[str, str] = {
+    "excited": "faster, upbeat, energetic pace with crisp punchy phrasing",
+    "proud": "slightly brisk, bright, confident pace with buoyant energy",
+    "happy": "lightly upbeat, warm, lively natural pace",
+    "playful": "lively expressive rhythm with a brief playful beat before punchlines",
+    "stressed": "slower, softer, gentler pace with very short simple sentences",
+    "anxious": "slower, steady, softer pace with short calming sentences and breathing room",
+    "sad": "noticeably slower, softer, quieter pace with very short gentle sentences",
+    "heartbreak": "very slow, hushed, soft pace with short tender lines and unhurried pauses",
+    "lonely": "slower, softer, warm close pace with short gentle sentences",
+    "angry": "calm, measured, lower-energy pace with short grounded sentences",
+    "confused": "patient, unhurried pace with one short clear idea per sentence",
+    "warm": "relaxed, gentle, unhurried warm pace",
+    "calm": "easygoing, relaxed everyday pace with gentle pauses",
+}
+
 # Voice delivery and empathy guidance per mood (NEVER spoken aloud as tags).
 EMOTION_PROFILES: Dict[str, Dict[str, str]] = {
     "heartbreak": {
@@ -771,6 +788,12 @@ class EmotionEngine:
         profile = EMOTION_PROFILES.get(mood, EMOTION_PROFILES["neutral"])
         return profile["idle"]
 
+    def delivery_pacing(self) -> str:
+        """Return dynamic Gemini Live speech pacing cue for the current mood."""
+        with self._lock:
+            snap = self._current
+        return DYNAMIC_PACING_RULES.get(snap.mood, "")
+
     def format_prompt_block(self) -> str:
         """Render a compact live steering block (kept short to avoid WS stalls)."""
         with self._lock:
@@ -792,6 +815,9 @@ class EmotionEngine:
             traj_note = f", trajectory: {snap.trajectory}" if snap.trajectory != "steady" else ""
             lines.append(f"- User seems {snap.mood} ({snap.intensity}{traj_note}, source: {snap.source}).")
             lines.append(f"- Voice delivery: {profile['voice']}.")
+            pacing = DYNAMIC_PACING_RULES.get(snap.mood, "")
+            if pacing:
+                lines.append(f"- Pacing: {pacing}.")
             lines.append(f"- How to respond: {profile['style']}")
         if snap.honesty_requested:
             lines.append(

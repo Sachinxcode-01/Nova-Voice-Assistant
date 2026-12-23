@@ -982,6 +982,9 @@ async def search_products(
         max_price: Optional maximum price filter in INR.
         sort_by: "relevance", "price_asc" (lowest price), "price_desc", or "rating" (top rated).
     """
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("ecommerce")
     res = await search_products_impl(query, stores=stores, max_price=max_price, sort_by=sort_by)
     if not res.get("ok"):
         return str(res.get("error") or "Search failed.")
@@ -1515,7 +1518,9 @@ async def shop_from_screen(stores: Optional[list[str]] = None) -> str:
         stores: Subset of ["flipkart", "amazon", "ajio"]. Defaults to all three.
     """
     from Tools.screen_analyzer import _analyzer
+    from Tools.thinking_filler import play_thinking_filler
 
+    play_thinking_filler("ecommerce")
     prompt = (
         "Identify the main purchasable product visible on screen right now. "
         "Respond ONLY with a compact JSON object with keys: "
@@ -1642,6 +1647,9 @@ async def check_order_status(store: str = "all") -> str:
     Args:
         store: "all", "flipkart", "amazon", or "ajio".
     """
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("ecommerce")
     try:
         orders = await asyncio.to_thread(fetch_order_status_emails, store, 8)
     except Exception as exc:

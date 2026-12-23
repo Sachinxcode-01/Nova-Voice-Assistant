@@ -157,11 +157,13 @@ from Tools.context_aware import (
 )
 from Tools.emotion_engine import EmotionEngine
 from Tools.human_presence import (
+    detect_correction,
     detect_repair_needed,
     human_presence,
     is_day_recap_request,
     is_resume_command,
 )
+from Tools.thinking_filler import stop_thinking_filler
 from Tools.night_mode import night_mode, parse_night_mode_command
 from Tools.proactive_presence import is_proactive_enabled, proactive_presence
 from win32_polling import get_active_window_info
@@ -1771,6 +1773,7 @@ async def entrypoint(ctx: agents.JobContext):
     current_session: Dict[str, Any] = {"session": None}
 
     async def _stop_playback() -> None:
+        stop_thinking_filler()
         stop_all_audio()
         s = current_session.get("session")
         if s is None:
@@ -2422,6 +2425,8 @@ async def entrypoint(ctx: agents.JobContext):
         def _on_state_changed(ev):
             try:
                 st = str(getattr(ev, "new_state", "") or "").lower()
+                if st == "speaking":
+                    stop_thinking_filler()
                 if st in ("listening", "thinking", "speaking", "idle"):
                     asyncio.create_task(
                         agent._emit_bridge_event({"type": "agent_state", "state": st})
@@ -2687,6 +2692,22 @@ async def entrypoint(ctx: agents.JobContext):
                             asyncio.create_task(
                                 _queue_instruction_update(rep_instr, force=True)
                             )
+                        elif detect_correction(txt):
+                            print(
+                                "↩️ [REPAIR] Detected mid-flow correction — pivoting naturally.",
+                                flush=True,
+                            )
+                            corr_instr = build_agent_instruction(
+                                app_notes_state.get("title") or "",
+                                emotion_context=agent._emotion.format_prompt_block(),
+                                night_context=agent._night_mode.format_prompt_block(),
+                                presence_context=agent._presence.format_presence_block(
+                                    correction_needed=True
+                                ),
+                            )
+                            asyncio.create_task(
+                                _queue_instruction_update(corr_instr, force=True)
+                            )
                         try:
                             capture_care_note(txt)
                         except Exception:
@@ -2715,6 +2736,7 @@ async def entrypoint(ctx: agents.JobContext):
                     _INSTANT_STOP_RE.match(txt.lower())
                 )
                 if is_stop_cmd:
+                    stop_thinking_filler()
                     stop_all_audio()
                     state = str(getattr(session, "agent_state", "") or "").lower()
                     if state in ("thinking", "speaking"):
