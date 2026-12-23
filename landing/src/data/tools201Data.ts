@@ -1,4 +1,4 @@
-// Auto-verified registry of all 242 Python function tools registered in Extracted/agent.py
+// Auto-verified registry of all 375 Python function tools registered in agent.py
 
 export type ToolCategoryIconKey =
   | 'code'
@@ -10,7 +10,11 @@ export type ToolCategoryIconKey =
   | 'file'
   | 'music'
   | 'brain'
-  | 'radio';
+  | 'radio'
+  | 'smartphone'
+  | 'search'
+  | 'map'
+  | 'shield';
 
 export interface AssistantToolCategory {
   id: string;
@@ -47,14 +51,14 @@ export const TOOL_SUITE_CATEGORIES: AssistantToolCategory[] = [
   },
   {
     "id": "vscode-git-dev",
-    "label": "Git, Terminal & Web",
+    "label": "Git, Terminal & Dev Mode",
     "shortLabel": "Git & DevOps",
     "icon": "git",
     "accent": "#2f9bff",
-    "command": "Run pytest in the integrated terminal, check git status, and commit the voice patch.",
-    "toolCall": "vscode_run_tests -> vscode_git_status -> vscode_git_commit_push",
-    "response": "Executed test suite (all passing), verified clean index, and pushed commit to origin.",
-    "description": "Integrated terminal execution, virtual environments, Git branching/pushing, extensions, and AI web scaffolding."
+    "command": "Turn on developer mode, run pytest in the integrated terminal, and check git status.",
+    "toolCall": "turn_on_developer_mode -> vscode_run_tests -> vscode_git_status",
+    "response": "Launched coding workspace apps, ran tests (all passing), and verified clean git index.",
+    "description": "One-command developer mode, integrated terminal, venvs, Git branching/pushing, extensions, and web scaffolding."
   },
   {
     "id": "excel-automation",
@@ -75,19 +79,19 @@ export const TOOL_SUITE_CATEGORIES: AssistantToolCategory[] = [
     "accent": "#ffc247",
     "command": "Inspect the active window for TypeScript errors and click the Restart Server text.",
     "toolCall": "check_for_errors -> find_all_text_on_screen -> click_on_screen_text",
-    "response": "Identified line 84 error via Gemini Vision and clicked the target OCR coordinate.",
-    "description": "DPI-aware mss screen capture, webcam analysis, Tesseract OCR text clicking, and local Ollama vision fallback."
+    "response": "Identified line 84 error via OpenRouter/Gemini Vision and clicked the target OCR coordinate.",
+    "description": "DPI-aware mss screen capture, webcam analysis, Tesseract OCR clicking, and OpenRouter/Ollama vision fallback."
   },
   {
     "id": "windows-control",
-    "label": "Windows & Input",
+    "label": "Windows UI & Pilot",
     "shortLabel": "Windows UI",
     "icon": "monitor",
     "accent": "#b388ff",
-    "command": "Focus VS Code on the left half, open Terminal, and paste the latest clipboard entry.",
-    "toolCall": "manage_window -> open_app -> use_smart_clipboard",
-    "response": "Positioned VS Code via Win32 API, launched Terminal, and pasted clipboard slot 1.",
-    "description": "Native Win32 window positioning, mouse and keyboard automation, clipboard history, Notepad drafting, and power states."
+    "command": "Inspect the active window, drag the divider left, and run the pilot task safely.",
+    "toolCall": "inspect_active_window -> drag_mouse -> run_pilot_task",
+    "response": "Verified target coordinates via Win32 UIA, moved element with pointer ripple, and halted cleanly.",
+    "description": "Low-level mouse/keyboard/UIA hooks, pointer ripple overlay, closed-loop verification, Pilot Mode, and power controls."
   },
   {
     "id": "files-explorer",
@@ -102,51 +106,95 @@ export const TOOL_SUITE_CATEGORIES: AssistantToolCategory[] = [
   },
   {
     "id": "documents-pdf",
-    "label": "PDF & Converters",
-    "shortLabel": "Documents",
+    "label": "Complete PDF Suite (31+ Tools)",
+    "shortLabel": "PDF Suite",
     "icon": "file",
     "accent": "#ff4d5e",
-    "command": "Convert the quarterly Word brief to PDF and solve section four questions from the spec.",
-    "toolCall": "word_to_pdf -> solve_pdf_questions",
-    "response": "Exported clean PDF document and rendered structured answers in the PDF reader.",
-    "description": "Instant Word, Excel, PowerPoint, and image-to-PDF conversion plus AI-powered PDF question solving."
+    "command": "Merge the quarterly reports, run OCR, redact account numbers, and summarize key takeaways.",
+    "toolCall": "merge_pdfs -> ocr_pdf -> redact_pdf -> summarize_pdf",
+    "response": "Combined PDFs, extracted searchable text, redacted sensitive fields, and saved summary.",
+    "description": "iLovePDF-style local suite: merge, split, compress, Office conversion, sign, watermark, OCR, redact, forms, translate, and AI summary."
   },
   {
     "id": "media-creative",
-    "label": "Media & Creative AI",
-    "shortLabel": "Media & Art",
+    "label": "Media, Video & Singing Studio",
+    "shortLabel": "Media & Audio",
     "icon": "music",
     "accent": "#3dffa8",
-    "command": "Play Focus Synthwave on Spotify and generate a dark isometric desktop concept art.",
-    "toolCall": "spotify_search_play_quick -> generate_ai_image",
-    "response": "Queued Spotify playback via quick search and saved generated artwork to disk.",
-    "description": "Hands-free Spotify, ByTune, and VLC transport, YouTube playback, Loggy3 screen recording, AI image generation, and wallpapers."
+    "command": "Convert the demo recording to MP3, sing a custom chorus, and toggle a rain soundscape.",
+    "toolCall": "video_to_audio -> sing_custom_song -> toggle_soundscape",
+    "response": "Exported audio via ffmpeg, queued SingingEngine WAV with karaoke sync, and started focus rain.",
+    "description": "FFmpeg video/audio suite, YouTube downloads, SingingEngine + live karaoke, Spotify/ByTune/VLC, translator, meeting recap & soundscapes."
   },
   {
     "id": "memory-learning",
-    "label": "Memory & Study",
-    "shortLabel": "Memory & Study",
+    "label": "Memory, Presence & Companion",
+    "shortLabel": "Memory & Mood",
     "icon": "brain",
     "accent": "#ffc247",
-    "command": "Remember I prefer concise replies and generate Aarav's Python progress report.",
-    "toolCall": "add_user_instruction -> get_student_progress_summary -> generate_progress_report",
-    "response": "Saved persistent preference rule and exported Word progress report.",
-    "description": "Persistent behavioral instructions, preference serialization, and structured student topic tracking with Word reports."
+    "command": "Remember I drink coffee at 9 AM, run my morning routine, and check in on my interview.",
+    "toolCall": "remember_fact -> run_routine -> check_in_status",
+    "response": "Stored persistent fact in nova.db, triggered morning routine, and checked relational continuity.",
+    "description": "Human emotion engine, routines, interview coach, situational friend roasting, persistent facts, preferences, and student progress."
+  },
+  {
+    "id": "continuity-remote",
+    "label": "Continuity & Remote Control",
+    "shortLabel": "Phone & Remote",
+    "icon": "smartphone",
+    "accent": "#3ee6ff",
+    "command": "Start the continuity bridge, send this screenshot to my phone, and check Telegram remote status.",
+    "toolCall": "start_continuity_bridge -> send_screenshot_to_phone -> telegram_bridge_status",
+    "response": "Started TLS/QR LAN companion PWA, pushed redacted screenshot, and confirmed owner-only bot.",
+    "description": "Local LAN QR/TLS/SSE phone companion PWA, Telegram & WhatsApp remote PC control with OTP/approval gates, clipboard history & error watcher."
+  },
+  {
+    "id": "local-rag",
+    "label": "Local RAG Search",
+    "shortLabel": "Local RAG",
+    "icon": "search",
+    "accent": "#b388ff",
+    "command": "Index my notes folder, search across all PDFs for billing rules, and summarize offline.",
+    "toolCall": "index_folder -> search_my_files -> summarize_local_document",
+    "response": "Indexed with FastEmbed ONNX + LanceDB hybrid vector/BM25 search and returned grounded citations.",
+    "description": "Chat with your PC using PyMuPDF, FastEmbed ONNX, LanceDB vector + BM25 hybrid search, watchdog auto-indexing, and Ollama offline summaries."
+  },
+  {
+    "id": "maps-shopping",
+    "label": "Maps & Shopping Co-Pilot",
+    "shortLabel": "Maps & Shop",
+    "icon": "map",
+    "accent": "#ff4d5e",
+    "command": "Preview a 3D flyover to the cafe along my route and compare headphone prices on Flipkart and Amazon.",
+    "toolCall": "get_route_briefing -> preview_place_3d -> search_products",
+    "response": "Loaded traffic-aware route briefing, triggered 3D map preview, and opened ShoppingDrawer results.",
+    "description": "Google Maps Places/Routes v2, photorealistic 3D previews, WhatsApp handoff, plus Flipkart/Amazon.in/AJIO search with strict checkout blocks."
+  },
+  {
+    "id": "security-maint",
+    "label": "Security, Voice ID & PC Care",
+    "shortLabel": "Security & PC",
+    "icon": "shield",
+    "accent": "#3dffa8",
+    "command": "Check Voice ID enrollment, run a system health check, and clean temporary files.",
+    "toolCall": "voice_id_status -> system_health_check -> clean_temp_files",
+    "response": "Confirmed ResNet34 speaker verification, inspected startup/RAM health, and cleaned temp cache.",
+    "description": "WeSpeaker ResNet34 Voice ID, strictly scoped security recon, Playwright browser automation, startup manager, and PC maintenance."
   },
   {
     "id": "comms-telemetry",
-    "label": "Comms, Tasks & System",
+    "label": "Comms, Tasks & Telemetry",
     "shortLabel": "Comms & System",
     "icon": "radio",
     "accent": "#2f9bff",
-    "command": "Set a 20-minute build reminder, check system volume, and send the update on WhatsApp.",
-    "toolCall": "set_reminder -> get_system_status -> send_whatsapp_message",
-    "response": "Armed 20-minute timer, verified audio/battery telemetry, and dispatched WhatsApp message.",
-    "description": "WhatsApp, Telegram, Discord, Gmail SMTP, web search, RSS news, Defender scan, hardware telemetry, volume, brightness, and schedulers."
+    "command": "Read my morning brief, view reminder history, and draft a reply via Gmail.",
+    "toolCall": "get_morning_brief -> view_reminder_history -> draft_email",
+    "response": "Compiled calendar/weather brief, listed past reminders, and saved a draft-confirm email.",
+    "description": "WhatsApp, Telegram, Discord, Gmail IMAP/SMTP drafts, calendar brief, reminder history, RSS news, Defender scan, volume & brightness."
   }
 ];
 
-export const ALL_242_TOOLS: AssistantToolItem[] = [
+export const ALL_375_TOOLS: AssistantToolItem[] = [
   {
     "id": 1,
     "name": "search_web",
@@ -179,6 +227,14 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
   },
   {
     "id": 4,
+    "name": "turn_on_developer_mode",
+    "module": "Tools/developer_mode.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Turn on Developer Mode by directly opening Antigravity, ByTune, Google Chrome, VS Code, WhatsApp, ChatGPT, and Claude AI.",
+    "args": []
+  },
+  {
+    "id": 5,
     "name": "get_system_info_deep",
     "module": "Tools/time_volume_bright.py",
     "categoryId": "comms-telemetry",
@@ -186,7 +242,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 5,
+    "id": 6,
     "name": "get_weather",
     "module": "Tools/time_volume_bright.py",
     "categoryId": "comms-telemetry",
@@ -196,7 +252,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 6,
+    "id": 7,
     "name": "manage_window",
     "module": "Tools/manage_windows.py",
     "categoryId": "windows-control",
@@ -207,7 +263,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 7,
+    "id": 8,
     "name": "list_windows",
     "module": "Tools/manage_windows.py",
     "categoryId": "windows-control",
@@ -218,7 +274,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 8,
+    "id": 9,
     "name": "play_media",
     "module": "Tools/youtube_videos.py",
     "categoryId": "media-creative",
@@ -229,7 +285,31 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 9,
+    "id": 10,
+    "name": "download_youtube",
+    "module": "Tools/youtube_videos.py",
+    "categoryId": "media-creative",
+    "description": "Download a YouTube video/audio (or search query) to Downloads/YouTube.",
+    "args": [
+      "url_or_query",
+      "quality",
+      "output_format",
+      "playlist",
+      "subtitles"
+    ]
+  },
+  {
+    "id": 11,
+    "name": "get_youtube_info",
+    "module": "Tools/youtube_videos.py",
+    "categoryId": "media-creative",
+    "description": "Fetch YouTube video title, channel, duration, views, and available resolutions without downloading.",
+    "args": [
+      "url_or_query"
+    ]
+  },
+  {
+    "id": 12,
     "name": "press_key",
     "module": "Tools/press_key.py",
     "categoryId": "windows-control",
@@ -239,7 +319,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 10,
+    "id": 13,
     "name": "write_in_notepad",
     "module": "Tools/write_in_notepad.py",
     "categoryId": "windows-control",
@@ -251,7 +331,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 11,
+    "id": 14,
     "name": "desktop_control",
     "module": "Tools/desktop_control.py",
     "categoryId": "windows-control",
@@ -261,7 +341,99 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 12,
+    "id": 15,
+    "name": "press_element",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Press a numbered control (#N) of the active foreground window found by the Windows UI Automation scanner. In background mode it uses accessibility (Invoke/Select) without moving the mouse.",
+    "args": [
+      "index"
+    ]
+  },
+  {
+    "id": 16,
+    "name": "type_element",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Focus a numbered control (#N) of the active foreground window and type text. In background mode it sets the edit value through Windows UI Automation without moving the mouse.",
+    "args": [
+      "index",
+      "text"
+    ]
+  },
+  {
+    "id": 17,
+    "name": "click_at",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Click at exact coordinates (physical screen pixels or 0-1000 normalized grid).",
+    "args": [
+      "x",
+      "y",
+      "button",
+      "double_click",
+      "count"
+    ]
+  },
+  {
+    "id": 18,
+    "name": "move_cursor",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Move the mouse cursor to (x, y) in screen pixels or 0-1000 normalized grid.",
+    "args": [
+      "x",
+      "y",
+      "smooth",
+      "coordinate_space"
+    ]
+  },
+  {
+    "id": 19,
+    "name": "drag_mouse",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Drag from (x1, y1) to (x2, y2). Releases safely back to start if aborted.",
+    "args": [
+      "x1",
+      "y1",
+      "x2",
+      "y2",
+      "button"
+    ]
+  },
+  {
+    "id": 20,
+    "name": "type_text",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Type full Unicode text into the focused control using paced Win32 SendInput",
+    "args": [
+      "text",
+      "clear_first",
+      "press_enter"
+    ]
+  },
+  {
+    "id": 21,
+    "name": "inspect_active_window",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Scan the active window's UI Automation tree and return numbered controls",
+    "args": [
+      "max_elements"
+    ]
+  },
+  {
+    "id": 22,
+    "name": "get_cursor_and_displays",
+    "module": "Tools/desktop_control.py",
+    "categoryId": "windows-control",
+    "description": "Return current DPI-aware cursor position, foreground window, and monitor rects.",
+    "args": []
+  },
+  {
+    "id": 23,
     "name": "scroll_content",
     "module": "Tools/scroll_content.py",
     "categoryId": "windows-control",
@@ -272,7 +444,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 13,
+    "id": 24,
     "name": "send_whatsapp_message",
     "module": "Tools/send_whatsapp_message.py",
     "categoryId": "comms-telemetry",
@@ -284,7 +456,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 14,
+    "id": 25,
     "name": "send_email",
     "module": "Tools/send_email.py",
     "categoryId": "comms-telemetry",
@@ -297,7 +469,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 15,
+    "id": 26,
     "name": "use_smart_clipboard",
     "module": "Tools/press_key.py",
     "categoryId": "windows-control",
@@ -309,7 +481,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 16,
+    "id": 27,
     "name": "list_folder",
     "module": "Tools/file_searching.py",
     "categoryId": "files-explorer",
@@ -320,7 +492,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 17,
+    "id": 28,
     "name": "open_folder",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -330,7 +502,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 18,
+    "id": 29,
     "name": "find_and_open",
     "module": "Tools/file_searching.py",
     "categoryId": "files-explorer",
@@ -343,7 +515,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 19,
+    "id": 30,
     "name": "system_power_action",
     "module": "Tools/system_power_action.py",
     "categoryId": "windows-control",
@@ -353,7 +525,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 20,
+    "id": 31,
     "name": "get_top_news",
     "module": "Tools/news_provider.py",
     "categoryId": "comms-telemetry",
@@ -363,7 +535,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 21,
+    "id": 32,
     "name": "execute_multi_task",
     "module": "Tools/multi_task.py",
     "categoryId": "windows-control",
@@ -373,7 +545,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 22,
+    "id": 33,
     "name": "generate_ai_image",
     "module": "Tools/generate_ai_image.py",
     "categoryId": "media-creative",
@@ -386,7 +558,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 23,
+    "id": 34,
     "name": "generate_and_type_code",
     "module": "Tools/code_generator.py",
     "categoryId": "vscode-editor",
@@ -398,7 +570,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 24,
+    "id": 35,
     "name": "run_file_in_vscode",
     "module": "Tools/code_generator.py",
     "categoryId": "vscode-git-dev",
@@ -408,7 +580,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 25,
+    "id": 36,
     "name": "screen_short",
     "module": "Tools/screen_short.py",
     "categoryId": "vision-ocr",
@@ -416,7 +588,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 26,
+    "id": 37,
     "name": "type_user_message_auto",
     "module": "Tools/type_user_message_auto.py",
     "categoryId": "windows-control",
@@ -426,7 +598,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 27,
+    "id": 38,
     "name": "scan_system_for_viruses",
     "module": "Tools/scan_system_for_viruses.py",
     "categoryId": "comms-telemetry",
@@ -434,7 +606,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 28,
+    "id": 39,
     "name": "control_system_volume",
     "module": "Tools/time_volume_bright.py",
     "categoryId": "comms-telemetry",
@@ -445,7 +617,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 29,
+    "id": 40,
     "name": "get_current_volume",
     "module": "Tools/time_volume_bright.py",
     "categoryId": "comms-telemetry",
@@ -453,7 +625,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 30,
+    "id": 41,
     "name": "control_screen_brightness",
     "module": "Tools/time_volume_bright.py",
     "categoryId": "comms-telemetry",
@@ -465,7 +637,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 31,
+    "id": 42,
     "name": "get_system_status",
     "module": "Tools/time_volume_bright.py",
     "categoryId": "comms-telemetry",
@@ -473,7 +645,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 32,
+    "id": 43,
     "name": "fix_code_error",
     "module": "Tools/code_handler.py",
     "categoryId": "vscode-editor",
@@ -481,7 +653,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 33,
+    "id": 44,
     "name": "set_reminder",
     "module": "Tools/reminder.py",
     "categoryId": "comms-telemetry",
@@ -493,7 +665,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 34,
+    "id": 45,
     "name": "view_reminders",
     "module": "Tools/reminder.py",
     "categoryId": "comms-telemetry",
@@ -501,7 +673,18 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 35,
+    "id": 46,
+    "name": "view_reminder_history",
+    "module": "Tools/reminder.py",
+    "categoryId": "comms-telemetry",
+    "description": "Recall past, completed/triggered, cancelled, and scheduled reminder history from memory.",
+    "args": [
+      "limit",
+      "status"
+    ]
+  },
+  {
+    "id": 47,
     "name": "cancel_reminder",
     "module": "Tools/reminder.py",
     "categoryId": "comms-telemetry",
@@ -511,7 +694,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 36,
+    "id": 48,
     "name": "schedule_task",
     "module": "Tools/schedule_task.py",
     "categoryId": "comms-telemetry",
@@ -524,7 +707,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 37,
+    "id": 49,
     "name": "view_scheduled_tasks",
     "module": "Tools/schedule_task.py",
     "categoryId": "comms-telemetry",
@@ -532,7 +715,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 38,
+    "id": 50,
     "name": "cancel_scheduled_task",
     "module": "Tools/schedule_task.py",
     "categoryId": "comms-telemetry",
@@ -542,7 +725,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 39,
+    "id": 51,
     "name": "solve_pdf_questions",
     "module": "Tools/pdf_reader.py",
     "categoryId": "documents-pdf",
@@ -552,7 +735,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 40,
+    "id": 52,
     "name": "send_media_to_whatsapp",
     "module": "Tools/send_media_whatsapp.py",
     "categoryId": "comms-telemetry",
@@ -562,7 +745,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 41,
+    "id": 53,
     "name": "create_excel_file",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -574,7 +757,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 42,
+    "id": 54,
     "name": "open_excel_file",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -584,7 +767,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 43,
+    "id": 55,
     "name": "save_excel_changes",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -592,7 +775,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 44,
+    "id": 56,
     "name": "save_as_excel",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -602,7 +785,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 45,
+    "id": 57,
     "name": "enter_data",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -613,7 +796,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 46,
+    "id": 58,
     "name": "enter_row",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -624,7 +807,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 47,
+    "id": 59,
     "name": "enter_column",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -635,7 +818,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 48,
+    "id": 60,
     "name": "enter_table",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -647,7 +830,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 49,
+    "id": 61,
     "name": "go_to_cell",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -657,7 +840,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 50,
+    "id": 62,
     "name": "move_cell",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -668,7 +851,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 51,
+    "id": 63,
     "name": "switch_sheet",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -679,7 +862,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 52,
+    "id": 64,
     "name": "select_range",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -689,7 +872,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 53,
+    "id": 65,
     "name": "select_entire",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -699,7 +882,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 54,
+    "id": 66,
     "name": "delete_cell_data",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -710,7 +893,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 55,
+    "id": 67,
     "name": "clipboard_action",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -720,7 +903,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 56,
+    "id": 68,
     "name": "undo_redo",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -731,7 +914,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 57,
+    "id": 69,
     "name": "find_and_replace",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -742,7 +925,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 58,
+    "id": 70,
     "name": "format_cells",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -755,7 +938,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 59,
+    "id": 71,
     "name": "auto_fit_columns",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -763,7 +946,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 60,
+    "id": 72,
     "name": "add_border",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -773,7 +956,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 61,
+    "id": 73,
     "name": "insert_formula",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -785,7 +968,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 62,
+    "id": 74,
     "name": "calculate_and_write_sum",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -796,7 +979,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 63,
+    "id": 75,
     "name": "sort_data",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -807,7 +990,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 64,
+    "id": 76,
     "name": "toggle_filter",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -815,7 +998,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 65,
+    "id": 77,
     "name": "insert_row_or_column",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -826,7 +1009,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 66,
+    "id": 78,
     "name": "delete_row_or_column",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -836,7 +1019,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 67,
+    "id": 79,
     "name": "freeze_panes",
     "module": "Tools/excel_data_entery.py",
     "categoryId": "excel-automation",
@@ -846,7 +1029,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 68,
+    "id": 80,
     "name": "word_to_pdf",
     "module": "Tools/word_to_pdf.py",
     "categoryId": "documents-pdf",
@@ -854,7 +1037,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 69,
+    "id": 81,
     "name": "image_to_pdf",
     "module": "Tools/word_to_pdf.py",
     "categoryId": "documents-pdf",
@@ -862,7 +1045,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 70,
+    "id": 82,
     "name": "excel_to_pdf",
     "module": "Tools/word_to_pdf.py",
     "categoryId": "documents-pdf",
@@ -870,7 +1053,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 71,
+    "id": 83,
     "name": "ppt_to_pdf",
     "module": "Tools/word_to_pdf.py",
     "categoryId": "documents-pdf",
@@ -878,7 +1061,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 72,
+    "id": 84,
     "name": "convert_image_format",
     "module": "Tools/word_to_pdf.py",
     "categoryId": "documents-pdf",
@@ -886,7 +1069,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 73,
+    "id": 85,
     "name": "test_converters",
     "module": "Tools/word_to_pdf.py",
     "categoryId": "documents-pdf",
@@ -894,7 +1077,569 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 74,
+    "id": 86,
+    "name": "merge_pdfs",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Merge multiple PDF files in the exact order given into one PDF.",
+    "args": [
+      "input_paths",
+      "output_path"
+    ]
+  },
+  {
+    "id": 87,
+    "name": "split_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Split a PDF by page ranges ('1-3,5'), 'every_page', or 'every_n' pages.",
+    "args": [
+      "input_path",
+      "pages",
+      "mode",
+      "every_n",
+      "output_dir"
+    ]
+  },
+  {
+    "id": 88,
+    "name": "compress_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Compress a PDF file size (level: 'low', 'medium', 'high', or 'extreme').",
+    "args": [
+      "input_path",
+      "level",
+      "output_path"
+    ]
+  },
+  {
+    "id": 89,
+    "name": "pdf_to_word",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert a PDF file into an editable Word (.docx) document.",
+    "args": [
+      "input_path",
+      "output_path",
+      "pages"
+    ]
+  },
+  {
+    "id": 90,
+    "name": "pdf_to_powerpoint",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert a PDF into an editable PowerPoint (.pptx) slideshow.",
+    "args": [
+      "input_path",
+      "output_path",
+      "as_images",
+      "pages"
+    ]
+  },
+  {
+    "id": 91,
+    "name": "pdf_to_excel",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Extract tables and data from a PDF into an Excel (.xlsx) spreadsheet.",
+    "args": [
+      "input_path",
+      "output_path",
+      "pages"
+    ]
+  },
+  {
+    "id": 92,
+    "name": "office_to_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert Word (.doc/.docx), Excel (.xls/.xlsx), or PowerPoint (.ppt/.pptx) file directly to PDF.",
+    "args": [
+      "input_path",
+      "output_path"
+    ]
+  },
+  {
+    "id": 93,
+    "name": "edit_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Edit a PDF: add text, images, rectangles, circles, lines, highlights, or freehand ink strokes.",
+    "args": [
+      "input_path",
+      "operations_json",
+      "output_path"
+    ]
+  },
+  {
+    "id": 94,
+    "name": "pdf_to_jpg",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert PDF pages to JPG images (mode='pages') or extract all embedded images (mode='images').",
+    "args": [
+      "input_path",
+      "mode",
+      "dpi",
+      "output_dir"
+    ]
+  },
+  {
+    "id": 95,
+    "name": "images_to_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert one or multiple JPG/PNG/WebP images to PDF with orientation, page size, and margin options.",
+    "args": [
+      "image_paths",
+      "output_path",
+      "orientation",
+      "page_size",
+      "margin"
+    ]
+  },
+  {
+    "id": 96,
+    "name": "sign_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Add a typed or image electronic signature onto a PDF page.",
+    "args": [
+      "input_path",
+      "page",
+      "signature_text",
+      "signature_image",
+      "x"
+    ]
+  },
+  {
+    "id": 97,
+    "name": "watermark_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Stamp a text or image watermark onto a PDF with custom opacity, rotation, position, and typography.",
+    "args": [
+      "input_path",
+      "text",
+      "image_path",
+      "opacity",
+      "rotation"
+    ]
+  },
+  {
+    "id": 98,
+    "name": "rotate_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Rotate one or multiple PDF files (all pages or specific ranges) by 90, 180, or 270 degrees.",
+    "args": [
+      "input_paths",
+      "angle",
+      "pages",
+      "output_path"
+    ]
+  },
+  {
+    "id": 99,
+    "name": "html_to_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert a webpage URL (http/https), local HTML file, or raw HTML markup to PDF.",
+    "args": [
+      "source",
+      "output_path",
+      "page_size",
+      "landscape"
+    ]
+  },
+  {
+    "id": 100,
+    "name": "unlock_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Remove password protection from an encrypted PDF (requires the valid password).",
+    "args": [
+      "input_path",
+      "password",
+      "output_path"
+    ]
+  },
+  {
+    "id": 101,
+    "name": "protect_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Encrypt and password-protect a PDF using AES-256.",
+    "args": [
+      "input_path",
+      "user_password",
+      "owner_password",
+      "permissions",
+      "output_path"
+    ]
+  },
+  {
+    "id": 102,
+    "name": "organize_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Reorder, delete, or insert pages in a PDF document.",
+    "args": [
+      "input_path",
+      "order",
+      "delete_pages",
+      "insert_pdf",
+      "insert_at"
+    ]
+  },
+  {
+    "id": 103,
+    "name": "pdf_to_pdfa",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert a PDF to archival PDF/A format (1b, 2b, or 3b) with XMP metadata and OutputIntent.",
+    "args": [
+      "input_path",
+      "level",
+      "output_path"
+    ]
+  },
+  {
+    "id": 104,
+    "name": "repair_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Repair a damaged or corrupt PDF and recover its pages.",
+    "args": [
+      "input_path",
+      "output_path"
+    ]
+  },
+  {
+    "id": 105,
+    "name": "add_page_numbers",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Add formatted page numbers (e.g. '{n}' or 'Page {n} of {total}') to a PDF.",
+    "args": [
+      "input_path",
+      "position",
+      "format_str",
+      "start_number",
+      "font_size"
+    ]
+  },
+  {
+    "id": 106,
+    "name": "scan_to_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Scan documents from webcam, phone inbox (Continuity Bridge), or image files into a deskewed PDF.",
+    "args": [
+      "output_path",
+      "source",
+      "image_paths",
+      "pages",
+      "enhance"
+    ]
+  },
+  {
+    "id": 107,
+    "name": "ocr_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert a scanned PDF into a searchable, selectable PDF (Tesseract or AI Vision OCR).",
+    "args": [
+      "input_path",
+      "language",
+      "mode",
+      "output_path"
+    ]
+  },
+  {
+    "id": 108,
+    "name": "compare_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Compare two PDF versions side-by-side with highlighted visual differences and text diff summary.",
+    "args": [
+      "pdf_a",
+      "pdf_b",
+      "output_path"
+    ]
+  },
+  {
+    "id": 109,
+    "name": "redact_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Permanently redact sensitive text, patterns ('email,phone,ssn,card'), or regions from a PDF.",
+    "args": [
+      "input_path",
+      "terms",
+      "patterns",
+      "rects_json",
+      "fill_color"
+    ]
+  },
+  {
+    "id": 110,
+    "name": "crop_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Crop margins or select a specific box area on one page, ranges, or the entire PDF.",
+    "args": [
+      "input_path",
+      "margins",
+      "box",
+      "pages",
+      "output_path"
+    ]
+  },
+  {
+    "id": 111,
+    "name": "pdf_forms",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Detect, fill, or create interactive fillable PDF form fields (text, checkbox, radio, dropdown, list).",
+    "args": [
+      "action",
+      "input_path",
+      "fields_json",
+      "flatten",
+      "output_path"
+    ]
+  },
+  {
+    "id": 112,
+    "name": "summarize_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Summarize a PDF using AI (style: 'concise', 'detailed', 'bullets', or 'executive').",
+    "args": [
+      "input_path",
+      "style",
+      "output_path"
+    ]
+  },
+  {
+    "id": 113,
+    "name": "translate_pdf",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Translate a PDF into another language using AI while preserving positions, font sizes, and layout.",
+    "args": [
+      "input_path",
+      "target_language",
+      "pages",
+      "output_path"
+    ]
+  },
+  {
+    "id": 114,
+    "name": "pdf_to_markdown",
+    "module": "Tools/pdf_suite.py",
+    "categoryId": "documents-pdf",
+    "description": "Convert a PDF into clean Markdown preserving headings, bold/italic, lists, tables, and hyperlinks.",
+    "args": [
+      "input_path",
+      "output_path",
+      "pages"
+    ]
+  },
+  {
+    "id": 115,
+    "name": "video_to_audio",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Extract/convert audio from a video to MP3, WAV, M4A, AAC, FLAC, OGG, OPUS, WMA, AIFF, AC3, or ALAC.",
+    "args": [
+      "input_path",
+      "output_format",
+      "bitrate",
+      "sample_rate",
+      "channels"
+    ]
+  },
+  {
+    "id": 116,
+    "name": "convert_video",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Convert a video to MP4, MKV, AVI, MOV, WebM, FLV, WMV, MPEG, 3GP, TS, M4V, OGV, GIF, WebP, or any audio format.",
+    "args": [
+      "input_path",
+      "output_format",
+      "quality",
+      "codec",
+      "resolution"
+    ]
+  },
+  {
+    "id": 117,
+    "name": "convert_audio",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Convert an audio file between MP3, WAV, M4A, AAC, FLAC, OGG, OPUS, WMA, AIFF, AC3, AMR, and ALAC.",
+    "args": [
+      "input_path",
+      "output_format",
+      "bitrate",
+      "sample_rate",
+      "channels"
+    ]
+  },
+  {
+    "id": 118,
+    "name": "video_to_gif",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Convert a video or clip range into an animated GIF (palette-optimized) or animated WebP.",
+    "args": [
+      "input_path",
+      "output_format",
+      "start",
+      "duration",
+      "fps"
+    ]
+  },
+  {
+    "id": 119,
+    "name": "compress_video",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Compress a video file size (level: 'low', 'medium', 'high', 'extreme', or target_mb).",
+    "args": [
+      "input_path",
+      "level",
+      "target_mb",
+      "codec",
+      "output_path"
+    ]
+  },
+  {
+    "id": 120,
+    "name": "trim_media",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Trim/cut any video or audio file between start and end (or start + duration seconds).",
+    "args": [
+      "input_path",
+      "start",
+      "end",
+      "duration",
+      "accurate"
+    ]
+  },
+  {
+    "id": 121,
+    "name": "merge_media",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Merge/concatenate multiple video or audio files in order (auto re-encodes if formats differ).",
+    "args": [
+      "input_paths",
+      "output_format",
+      "output_path"
+    ]
+  },
+  {
+    "id": 122,
+    "name": "edit_video_audio",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Mute a video ('mute'), replace its audio track ('replace'), or mix background audio ('mix').",
+    "args": [
+      "video_path",
+      "action",
+      "audio_path",
+      "audio_volume",
+      "output_path"
+    ]
+  },
+  {
+    "id": 123,
+    "name": "extract_video_frames",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Extract frame screenshots from a video (by interval, exact timestamp, or N evenly spaced snapshots).",
+    "args": [
+      "input_path",
+      "mode",
+      "every_n_sec",
+      "at_time",
+      "count"
+    ]
+  },
+  {
+    "id": 124,
+    "name": "images_to_video",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Create an MP4 slideshow video from images with optional background audio.",
+    "args": [
+      "image_paths",
+      "audio_path",
+      "seconds_per_image",
+      "resolution",
+      "fps"
+    ]
+  },
+  {
+    "id": 125,
+    "name": "transform_video",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Resize, rotate (90/180/270), flip ('h'/'v'), or change playback speed (0.1x-10x) of a video.",
+    "args": [
+      "input_path",
+      "resolution",
+      "rotate",
+      "flip",
+      "speed"
+    ]
+  },
+  {
+    "id": 126,
+    "name": "add_subtitles",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Add .srt/.vtt/.ass subtitles to a video as soft muxed track ('soft') or burned-in ('burn').",
+    "args": [
+      "video_path",
+      "subtitle_path",
+      "mode",
+      "output_path"
+    ]
+  },
+  {
+    "id": 127,
+    "name": "get_media_info",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Inspect duration, resolution, FPS, codecs, bitrate, sample rate, and file size of a video/audio file.",
+    "args": [
+      "input_path"
+    ]
+  },
+  {
+    "id": 128,
+    "name": "batch_convert_media",
+    "module": "Tools/media_suite.py",
+    "categoryId": "media-creative",
+    "description": "Batch-convert all media files in a folder (or list of paths) to MP3, MP4, WAV, MKV, WebM, GIF, etc.",
+    "args": [
+      "input_dir_or_paths",
+      "output_format",
+      "output_dir",
+      "quality",
+      "bitrate"
+    ]
+  },
+  {
+    "id": 129,
     "name": "create_here",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -906,7 +1651,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 75,
+    "id": 130,
     "name": "analyze_screen",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -916,7 +1661,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 76,
+    "id": 131,
     "name": "read_screen_text",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -926,7 +1671,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 77,
+    "id": 132,
     "name": "describe_screen",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -934,7 +1679,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 78,
+    "id": 133,
     "name": "check_for_errors",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -942,7 +1687,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 79,
+    "id": 134,
     "name": "list_available_models",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -950,7 +1695,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 80,
+    "id": 135,
     "name": "switch_vision_model",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -960,7 +1705,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 81,
+    "id": 136,
     "name": "set_capture_region",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -973,7 +1718,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 82,
+    "id": 137,
     "name": "clear_capture_region",
     "module": "Tools/screen_analyzer.py",
     "categoryId": "vision-ocr",
@@ -981,7 +1726,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 83,
+    "id": 138,
     "name": "camera_analysis",
     "module": "Tools/camera_analysis.py",
     "categoryId": "vision-ocr",
@@ -991,7 +1736,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 84,
+    "id": 139,
     "name": "analyze_local_image",
     "module": "Tools/image_analysis.py",
     "categoryId": "vision-ocr",
@@ -1001,7 +1746,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 85,
+    "id": 140,
     "name": "extract_text_from_image",
     "module": "Tools/image_analysis.py",
     "categoryId": "vision-ocr",
@@ -1009,7 +1754,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 86,
+    "id": 141,
     "name": "describe_image_for_accessibility",
     "module": "Tools/image_analysis.py",
     "categoryId": "vision-ocr",
@@ -1017,7 +1762,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 87,
+    "id": 142,
     "name": "identify_objects_in_image",
     "module": "Tools/image_analysis.py",
     "categoryId": "vision-ocr",
@@ -1025,7 +1770,399 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 88,
+    "id": 143,
+    "name": "search_song_lyrics",
+    "module": "Tools/sing_song.py",
+    "categoryId": "media-creative",
+    "description": "Search lyrics for ANY song before singing it (LRCLIB -> lyrics.ovh -> web fallback).",
+    "args": [
+      "song_name",
+      "artist"
+    ]
+  },
+  {
+    "id": 144,
+    "name": "suggest_song_for_mood",
+    "module": "Tools/sing_song.py",
+    "categoryId": "media-creative",
+    "description": "Suggest mood-matched songs for the user's situation so Nova asks to sing or play one.",
+    "args": [
+      "situation",
+      "language"
+    ]
+  },
+  {
+    "id": 145,
+    "name": "play_generated_song",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Generate/load a song via SingingEngine (cache-first) and play it with optional live karaoke overlay.",
+    "args": [
+      "query",
+      "karaoke",
+      "pitch_shift"
+    ]
+  },
+  {
+    "id": 146,
+    "name": "sing_custom_song",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Generate original singing vocals + music from custom lyrics (ACE-Step -> Bark) and play it.",
+    "args": [
+      "lyrics",
+      "style_prompt",
+      "duration_s"
+    ]
+  },
+  {
+    "id": 147,
+    "name": "queue_song",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Add a song request to Nova's singing playback queue.",
+    "args": [
+      "query",
+      "karaoke"
+    ]
+  },
+  {
+    "id": 148,
+    "name": "control_song_playback",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Control Nova's singing/karaoke playback: pause, resume, stop, next, duck, or restore.",
+    "args": [
+      "action"
+    ]
+  },
+  {
+    "id": 149,
+    "name": "translate_text_or_audio",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Translate text or an audio file across Hindi, Kannada, Tamil, Telugu, English, and global languages.",
+    "args": [
+      "text_or_audio_path",
+      "target_lang"
+    ]
+  },
+  {
+    "id": 150,
+    "name": "summarize_meeting",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Transcribe (optional) and summarize a meeting/lecture recording, saving action items as reminders.",
+    "args": [
+      "audio_path_or_transcript",
+      "save_actions"
+    ]
+  },
+  {
+    "id": 151,
+    "name": "narrate_story_or_pdf",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Narrate text or a PDF/TXT file offline, cache audio, and remember your bookmark chapter.",
+    "args": [
+      "text_or_path",
+      "title",
+      "chunk_index"
+    ]
+  },
+  {
+    "id": 152,
+    "name": "toggle_soundscape",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Start or stop offline focus soundscapes: rain, brown_noise, cafe, or lofi.",
+    "args": [
+      "kind",
+      "action"
+    ]
+  },
+  {
+    "id": 153,
+    "name": "check_in_status",
+    "module": "Tools/companion_tools.py",
+    "categoryId": "memory-learning",
+    "description": "Check whether the user could use a gentle break, hydration, meal, care-note, or calming song check-in.",
+    "args": [
+      "session_minutes",
+      "reset_timer"
+    ]
+  },
+  {
+    "id": 154,
+    "name": "save_routine",
+    "module": "Tools/companion_tools.py",
+    "categoryId": "memory-learning",
+    "description": "Save a named voice macro/routine.",
+    "args": [
+      "name",
+      "steps_json"
+    ]
+  },
+  {
+    "id": 155,
+    "name": "list_routines",
+    "module": "Tools/companion_tools.py",
+    "categoryId": "memory-learning",
+    "description": "List all saved voice routines/macros.",
+    "args": []
+  },
+  {
+    "id": 156,
+    "name": "delete_routine",
+    "module": "Tools/companion_tools.py",
+    "categoryId": "memory-learning",
+    "description": "Delete a saved voice routine by name.",
+    "args": [
+      "name"
+    ]
+  },
+  {
+    "id": 157,
+    "name": "run_routine",
+    "module": "Tools/companion_tools.py",
+    "categoryId": "memory-learning",
+    "description": "Run a saved voice routine/macro sequentially.",
+    "args": [
+      "name"
+    ]
+  },
+  {
+    "id": 158,
+    "name": "start_coach_session",
+    "module": "Tools/companion_tools.py",
+    "categoryId": "memory-learning",
+    "description": "Start an interactive mock interview, pronunciation, or language coaching session.",
+    "args": [
+      "mode",
+      "topic",
+      "learner_name"
+    ]
+  },
+  {
+    "id": 159,
+    "name": "record_coach_score",
+    "module": "Tools/companion_tools.py",
+    "categoryId": "memory-learning",
+    "description": "Record a coaching score (1-10) and feedback note into student progress tracking.",
+    "args": [
+      "learner_name",
+      "topic",
+      "score",
+      "note"
+    ]
+  },
+  {
+    "id": 160,
+    "name": "search_clipboard_history",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Search recent redacted clipboard history stored locally on this PC.",
+    "args": [
+      "query",
+      "limit"
+    ]
+  },
+  {
+    "id": 161,
+    "name": "paste_clipboard_entry",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Restore a saved clipboard entry (by 1-based number or keyword) and paste it.",
+    "args": [
+      "index_or_query"
+    ]
+  },
+  {
+    "id": 162,
+    "name": "start_error_watcher",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Start local watch-on-change error monitoring for VS Code and terminal windows.",
+    "args": []
+  },
+  {
+    "id": 163,
+    "name": "stop_error_watcher",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Stop local IDE/terminal error monitoring.",
+    "args": []
+  },
+  {
+    "id": 164,
+    "name": "get_last_detected_error",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Return the latest error detected by the local watch-on-change error assistant.",
+    "args": []
+  },
+  {
+    "id": 165,
+    "name": "start_telegram_bridge",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Start the allowlisted Telegram phone-to-PC command bridge.",
+    "args": []
+  },
+  {
+    "id": 166,
+    "name": "stop_telegram_bridge",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Stop the Telegram phone-to-PC command bridge.",
+    "args": []
+  },
+  {
+    "id": 167,
+    "name": "telegram_bridge_status",
+    "module": "Tools/power_tools.py",
+    "categoryId": "continuity-remote",
+    "description": "Check whether the Telegram phone-to-PC bridge is running and configured.",
+    "args": []
+  },
+  {
+    "id": 168,
+    "name": "start_continuity_bridge",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "Start the local LAN cross-device continuity bridge and return URL + 6-digit pairing PIN.",
+    "args": [
+      "port",
+      "use_tls"
+    ]
+  },
+  {
+    "id": 169,
+    "name": "stop_continuity_bridge",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "Stop the local LAN cross-device continuity bridge.",
+    "args": []
+  },
+  {
+    "id": 170,
+    "name": "continuity_bridge_status",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "Report status of the LAN continuity bridge, paired devices, and phone inbox count.",
+    "args": []
+  },
+  {
+    "id": 171,
+    "name": "pair_continuity_device",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "Generate a fresh 6-digit pairing PIN; set rotate=True to revoke old tokens/devices.",
+    "args": [
+      "rotate"
+    ]
+  },
+  {
+    "id": 172,
+    "name": "revoke_continuity_device",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "Revoke one paired phone/tablet token by ID or name, or revoke all devices.",
+    "args": [
+      "device_id_or_name",
+      "revoke_all"
+    ]
+  },
+  {
+    "id": 173,
+    "name": "send_to_phone",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "Queue a URL, text note, clipboard snippet, or local PC file for your paired phone.",
+    "args": [
+      "kind",
+      "content",
+      "file_path"
+    ]
+  },
+  {
+    "id": 174,
+    "name": "get_phone_inbox",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "List recent URLs, notes, and files sent from your paired phone to this PC.",
+    "args": [
+      "limit"
+    ]
+  },
+  {
+    "id": 175,
+    "name": "send_screenshot_to_phone",
+    "module": "Tools/continuity_bridge.py",
+    "categoryId": "continuity-remote",
+    "description": "Capture a PC screenshot (Privacy Shield gated) and send it to the paired phone.",
+    "args": []
+  },
+  {
+    "id": 176,
+    "name": "index_folder",
+    "module": "Tools/local_rag_tool.py",
+    "categoryId": "local-rag",
+    "description": "Recursively index supported documents and code files in a local folder for hybrid RAG search.",
+    "args": [
+      "folder_path"
+    ]
+  },
+  {
+    "id": 177,
+    "name": "search_my_files",
+    "module": "Tools/local_rag_tool.py",
+    "categoryId": "local-rag",
+    "description": "Run hybrid semantic + BM25 search across locally indexed PDFs, docs, and source code.",
+    "args": [
+      "query",
+      "top_k",
+      "file_filter"
+    ]
+  },
+  {
+    "id": 178,
+    "name": "summarize_local_document",
+    "module": "Tools/local_rag_tool.py",
+    "categoryId": "local-rag",
+    "description": "Find a locally indexed document by name and return a structured summary of its key sections.",
+    "args": [
+      "file_name"
+    ]
+  },
+  {
+    "id": 179,
+    "name": "prepare_roast",
+    "module": "Tools/roast_friend.py",
+    "categoryId": "memory-learning",
+    "description": "Gather memories, aliases, opt-out state, and native humor rules before roasting.",
+    "args": [
+      "person_name",
+      "situation",
+      "language",
+      "style",
+      "is_interruption"
+    ]
+  },
+  {
+    "id": 180,
+    "name": "manage_roast_friend",
+    "module": "Tools/roast_friend.py",
+    "categoryId": "memory-learning",
+    "description": "Manage friend roast profiles: add_alias, save_moment, opt_out, opt_in, log_roast, status.",
+    "args": [
+      "action",
+      "person_name",
+      "value"
+    ]
+  },
+  {
+    "id": 181,
     "name": "open_spotify",
     "module": "Tools/spotify.py",
     "categoryId": "media-creative",
@@ -1033,7 +2170,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 89,
+    "id": 182,
     "name": "spotify_next",
     "module": "Tools/spotify.py",
     "categoryId": "media-creative",
@@ -1041,7 +2178,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 90,
+    "id": 183,
     "name": "spotify_previous",
     "module": "Tools/spotify.py",
     "categoryId": "media-creative",
@@ -1049,7 +2186,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 91,
+    "id": 184,
     "name": "spotify_play_song",
     "module": "Tools/spotify.py",
     "categoryId": "media-creative",
@@ -1059,7 +2196,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 92,
+    "id": 185,
     "name": "spotify_play_liked",
     "module": "Tools/spotify.py",
     "categoryId": "media-creative",
@@ -1067,7 +2204,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 93,
+    "id": 186,
     "name": "spotify_pause",
     "module": "Tools/spotify.py",
     "categoryId": "media-creative",
@@ -1075,7 +2212,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 94,
+    "id": 187,
     "name": "spotify_search_play_quick",
     "module": "Tools/spotify.py",
     "categoryId": "media-creative",
@@ -1085,7 +2222,385 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 95,
+    "id": 188,
+    "name": "open_bytune",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Open ByTune application.",
+    "args": []
+  },
+  {
+    "id": 189,
+    "name": "bytune_play",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Play or resume ByTune music.",
+    "args": []
+  },
+  {
+    "id": 190,
+    "name": "bytune_pause",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Pause ByTune music.",
+    "args": []
+  },
+  {
+    "id": 191,
+    "name": "bytune_next",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Next track in ByTune.",
+    "args": []
+  },
+  {
+    "id": 192,
+    "name": "bytune_previous",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Previous track in ByTune.",
+    "args": []
+  },
+  {
+    "id": 193,
+    "name": "bytune_play_song",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Search and play a specific song on ByTune.",
+    "args": [
+      "song_name"
+    ]
+  },
+  {
+    "id": 194,
+    "name": "bytune_play_liked",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Play Liked Songs playlist on ByTune.",
+    "args": []
+  },
+  {
+    "id": 195,
+    "name": "bytune_search_play_quick",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Search song on ByTune using Ctrl+K and play first result.",
+    "args": [
+      "song_name"
+    ]
+  },
+  {
+    "id": 196,
+    "name": "bytune_like_song",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Like or unlike (toggle heart) the currently playing song in ByTune.",
+    "args": []
+  },
+  {
+    "id": 197,
+    "name": "bytune_lyrics",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Open or close the Lyrics view for the current song in ByTune (presses L or clicks Lyrics).",
+    "args": []
+  },
+  {
+    "id": 198,
+    "name": "bytune_toggle_shuffle",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Toggle Shuffle mode in ByTune (S).",
+    "args": []
+  },
+  {
+    "id": 199,
+    "name": "bytune_toggle_repeat",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Cycle Repeat mode (off / all / one) in ByTune (R).",
+    "args": []
+  },
+  {
+    "id": 200,
+    "name": "bytune_open_queue",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Open or close the Queue panel in ByTune (Q).",
+    "args": []
+  },
+  {
+    "id": 201,
+    "name": "bytune_mute",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Mute or unmute ByTune audio (M).",
+    "args": []
+  },
+  {
+    "id": 202,
+    "name": "bytune_seek",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Seek forward (positive seconds) or backward (negative seconds) in ByTune (in 5s steps).",
+    "args": [
+      "seconds"
+    ]
+  },
+  {
+    "id": 203,
+    "name": "open_vlc",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Open VLC media player.",
+    "args": []
+  },
+  {
+    "id": 204,
+    "name": "vlc_play",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Play or resume VLC video/audio.",
+    "args": []
+  },
+  {
+    "id": 205,
+    "name": "vlc_pause",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Pause VLC video/audio.",
+    "args": []
+  },
+  {
+    "id": 206,
+    "name": "vlc_next",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Next track in VLC.",
+    "args": []
+  },
+  {
+    "id": 207,
+    "name": "vlc_previous",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Previous track in VLC.",
+    "args": []
+  },
+  {
+    "id": 208,
+    "name": "vlc_volume_up",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Increase VLC volume.",
+    "args": []
+  },
+  {
+    "id": 209,
+    "name": "vlc_volume_down",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Decrease VLC volume.",
+    "args": []
+  },
+  {
+    "id": 210,
+    "name": "vlc_fullscreen",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Toggle VLC fullscreen.",
+    "args": []
+  },
+  {
+    "id": 211,
+    "name": "vlc_stop",
+    "module": "Tools/vlc.py",
+    "categoryId": "media-creative",
+    "description": "Stop VLC playback.",
+    "args": []
+  },
+  {
+    "id": 212,
+    "name": "open_discord",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Discord application.",
+    "args": []
+  },
+  {
+    "id": 213,
+    "name": "discord_mute",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle mute in Discord (Ctrl+Shift+M).",
+    "args": []
+  },
+  {
+    "id": 214,
+    "name": "discord_deafen",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle deafen in Discord (Ctrl+Shift+D).",
+    "args": []
+  },
+  {
+    "id": 215,
+    "name": "discord_push_to_talk",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle push-to-talk in Discord.",
+    "args": []
+  },
+  {
+    "id": 216,
+    "name": "discord_toggle_screen_share",
+    "module": "Tools/discord.py",
+    "categoryId": "comms-telemetry",
+    "description": "Toggle screen share in Discord.",
+    "args": []
+  },
+  {
+    "id": 217,
+    "name": "open_loggy3",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Open Loggy3 application.",
+    "args": []
+  },
+  {
+    "id": 218,
+    "name": "loggy3_start",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Start recording in Loggy3 using image recognition first, then keyboard shortcut.",
+    "args": []
+  },
+  {
+    "id": 219,
+    "name": "loggy3_stop",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Stop recording in Loggy3 using image recognition first, then keyboard shortcut.",
+    "args": []
+  },
+  {
+    "id": 220,
+    "name": "loggy3_open_sessions",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Open Sessions view in Loggy3.",
+    "args": []
+  },
+  {
+    "id": 221,
+    "name": "loggy3_open_account",
+    "module": "Tools/loggy3.py",
+    "categoryId": "media-creative",
+    "description": "Open Account settings in Loggy3.",
+    "args": []
+  },
+  {
+    "id": 222,
+    "name": "open_telegram",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Telegram Desktop application.",
+    "args": []
+  },
+  {
+    "id": 223,
+    "name": "telegram_search",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Search for chats, contacts, or messages in Telegram.",
+    "args": [
+      "query"
+    ]
+  },
+  {
+    "id": 224,
+    "name": "telegram_send_message",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Send a message in the currently open Telegram chat.",
+    "args": [
+      "message"
+    ]
+  },
+  {
+    "id": 225,
+    "name": "telegram_open_saved_messages",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Saved Messages (personal storage) in Telegram.",
+    "args": []
+  },
+  {
+    "id": 226,
+    "name": "telegram_open_archived",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Archived Chats in Telegram.",
+    "args": []
+  },
+  {
+    "id": 227,
+    "name": "telegram_navigate_next",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Navigate to next chat in Telegram (Ctrl+Tab or Alt+Down).",
+    "args": []
+  },
+  {
+    "id": 228,
+    "name": "telegram_navigate_prev",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Navigate to previous chat in Telegram (Ctrl+Shift+Tab or Alt+Up).",
+    "args": []
+  },
+  {
+    "id": 229,
+    "name": "telegram_reply_message",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Reply to the last message in Telegram (Ctrl+Up).",
+    "args": []
+  },
+  {
+    "id": 230,
+    "name": "telegram_edit_last_message",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Edit your last sent message in Telegram (Up arrow).",
+    "args": []
+  },
+  {
+    "id": 231,
+    "name": "telegram_attach_file",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Attach a file in Telegram (Ctrl+O).",
+    "args": []
+  },
+  {
+    "id": 232,
+    "name": "telegram_mute_chat",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Mute/unmute current Telegram chat (Ctrl+L).",
+    "args": []
+  },
+  {
+    "id": 233,
+    "name": "telegram_new_chat",
+    "module": "Tools/telegram.py",
+    "categoryId": "comms-telemetry",
+    "description": "Start a new chat in Telegram (Ctrl+N).",
+    "args": []
+  },
+  {
+    "id": 234,
     "name": "set_wallpaper",
     "module": "Tools/set_wallpaper.py",
     "categoryId": "windows-control",
@@ -1095,7 +2610,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 96,
+    "id": 235,
     "name": "set_user_preference",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1107,7 +2622,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 97,
+    "id": 236,
     "name": "add_user_instruction",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1119,7 +2634,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 98,
+    "id": 237,
     "name": "update_instruction_usage",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1129,7 +2644,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 99,
+    "id": 238,
     "name": "save_user_instructions",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1139,7 +2654,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 100,
+    "id": 239,
     "name": "save_user_preferences",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1149,7 +2664,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 101,
+    "id": 240,
     "name": "load_user_instructions",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1157,7 +2672,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 102,
+    "id": 241,
     "name": "load_user_preferences",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1165,7 +2680,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 103,
+    "id": 242,
     "name": "generate_instructions_report",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1173,7 +2688,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 104,
+    "id": 243,
     "name": "get_current_preferences",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1181,7 +2696,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 105,
+    "id": 244,
     "name": "clear_all_preferences",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1191,7 +2706,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 106,
+    "id": 245,
     "name": "deactivate_instruction",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -1202,7 +2717,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 107,
+    "id": 246,
     "name": "track_topic",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -1214,7 +2729,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 108,
+    "id": 247,
     "name": "mark_topic_complete",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -1225,7 +2740,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 109,
+    "id": 248,
     "name": "add_topic_note",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -1237,7 +2752,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 110,
+    "id": 249,
     "name": "get_student_progress_summary",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -1247,7 +2762,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 111,
+    "id": 250,
     "name": "get_all_students",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -1255,7 +2770,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 112,
+    "id": 251,
     "name": "generate_progress_report",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -1265,7 +2780,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 113,
+    "id": 252,
     "name": "vscode_open_folder_new_window",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1275,7 +2790,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 114,
+    "id": 253,
     "name": "vscode_open_file_quick",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1285,7 +2800,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 115,
+    "id": 254,
     "name": "vscode_explain_current_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1293,7 +2808,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 116,
+    "id": 255,
     "name": "vscode_get_current_file_path",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1301,7 +2816,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 117,
+    "id": 256,
     "name": "vscode_replace_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1312,7 +2827,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 118,
+    "id": 257,
     "name": "vscode_append_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1323,7 +2838,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 119,
+    "id": 258,
     "name": "vscode_search_project",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1333,7 +2848,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 120,
+    "id": 259,
     "name": "vscode_go_to_symbol",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1343,7 +2858,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 121,
+    "id": 260,
     "name": "vscode_format_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1351,7 +2866,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 122,
+    "id": 261,
     "name": "vscode_install_python_packages",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1361,7 +2876,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 123,
+    "id": 262,
     "name": "vscode_create_venv",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1371,7 +2886,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 124,
+    "id": 263,
     "name": "vscode_comment_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1383,7 +2898,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 125,
+    "id": 264,
     "name": "vscode_uncomment_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1395,7 +2910,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 126,
+    "id": 265,
     "name": "vscode_copy_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1407,7 +2922,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 127,
+    "id": 266,
     "name": "vscode_duplicate_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1419,7 +2934,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 128,
+    "id": 267,
     "name": "vscode_find_replace",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1431,7 +2946,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 129,
+    "id": 268,
     "name": "vscode_git_commit_push",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1441,7 +2956,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 130,
+    "id": 269,
     "name": "vscode_open_recent",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1449,7 +2964,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 131,
+    "id": 270,
     "name": "vscode_go_to_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1459,7 +2974,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 132,
+    "id": 271,
     "name": "vscode_save_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1467,7 +2982,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 133,
+    "id": 272,
     "name": "vscode_save_all",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1475,7 +2990,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 134,
+    "id": 273,
     "name": "vscode_close_tab",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1483,7 +2998,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 135,
+    "id": 274,
     "name": "vscode_split_editor",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1491,7 +3006,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 136,
+    "id": 275,
     "name": "vscode_toggle_sidebar",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1499,7 +3014,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 137,
+    "id": 276,
     "name": "vscode_toggle_terminal",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1507,7 +3022,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 138,
+    "id": 277,
     "name": "vscode_run_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1515,7 +3030,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 139,
+    "id": 278,
     "name": "vscode_debug_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1523,7 +3038,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 140,
+    "id": 279,
     "name": "vscode_open_extensions",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1531,7 +3046,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 141,
+    "id": 280,
     "name": "vscode_install_extension",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1541,7 +3056,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 142,
+    "id": 281,
     "name": "vscode_list_extensions",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1549,7 +3064,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 143,
+    "id": 282,
     "name": "vscode_open_settings",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1557,7 +3072,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 144,
+    "id": 283,
     "name": "vscode_open_keybindings",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1565,7 +3080,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 145,
+    "id": 284,
     "name": "vscode_zen_mode",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1573,7 +3088,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 146,
+    "id": 285,
     "name": "vscode_new_terminal",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1581,7 +3096,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 147,
+    "id": 286,
     "name": "vscode_run_terminal_command",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1591,7 +3106,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 148,
+    "id": 287,
     "name": "vscode_reveal_in_explorer",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1599,7 +3114,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 149,
+    "id": 288,
     "name": "vscode_rename_symbol",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1609,7 +3124,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 150,
+    "id": 289,
     "name": "vscode_insert_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1619,7 +3134,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 151,
+    "id": 290,
     "name": "vscode_move_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1629,7 +3144,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 152,
+    "id": 291,
     "name": "vscode_select_all_occurrences",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1637,7 +3152,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 153,
+    "id": 292,
     "name": "vscode_fold_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1647,7 +3162,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 154,
+    "id": 293,
     "name": "vscode_toggle_line_comment",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1655,7 +3170,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 155,
+    "id": 294,
     "name": "vscode_toggle_block_comment",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1663,7 +3178,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 156,
+    "id": 295,
     "name": "vscode_undo",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1671,7 +3186,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 157,
+    "id": 296,
     "name": "vscode_redo",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1679,7 +3194,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 158,
+    "id": 297,
     "name": "vscode_git_status",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1687,7 +3202,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 159,
+    "id": 298,
     "name": "vscode_git_pull",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1695,7 +3210,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 160,
+    "id": 299,
     "name": "vscode_git_log",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1703,7 +3218,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 161,
+    "id": 300,
     "name": "vscode_new_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1711,7 +3226,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 162,
+    "id": 301,
     "name": "vscode_open_file_by_path",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1721,7 +3236,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 163,
+    "id": 302,
     "name": "vscode_read_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1733,7 +3248,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 164,
+    "id": 303,
     "name": "vscode_insert_code_at_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1745,7 +3260,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 165,
+    "id": 304,
     "name": "vscode_file_stats",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1755,7 +3270,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 166,
+    "id": 305,
     "name": "vscode_search_in_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1766,7 +3281,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 167,
+    "id": 306,
     "name": "vscode_list_symbols",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1776,7 +3291,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 168,
+    "id": 307,
     "name": "vscode_rename_variable",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1788,7 +3303,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 169,
+    "id": 308,
     "name": "vscode_add_import",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1799,7 +3314,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 170,
+    "id": 309,
     "name": "vscode_diff_files",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1810,7 +3325,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 171,
+    "id": 310,
     "name": "vscode_run_python_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1820,7 +3335,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 172,
+    "id": 311,
     "name": "vscode_create_file_with_content",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1832,7 +3347,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 173,
+    "id": 312,
     "name": "vscode_zoom",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1842,7 +3357,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 174,
+    "id": 313,
     "name": "vscode_toggle_word_wrap",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1850,7 +3365,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 175,
+    "id": 314,
     "name": "vscode_run_tests",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1860,7 +3375,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 176,
+    "id": 315,
     "name": "vscode_show_problems",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1868,7 +3383,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 177,
+    "id": 316,
     "name": "vscode_show_output",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1876,7 +3391,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 178,
+    "id": 317,
     "name": "vscode_add_cursor_above",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1884,7 +3399,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 179,
+    "id": 318,
     "name": "vscode_add_cursor_below",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1892,7 +3407,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 180,
+    "id": 319,
     "name": "vscode_git_new_branch",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1902,7 +3417,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 181,
+    "id": 320,
     "name": "vscode_git_switch_branch",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1912,7 +3427,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 182,
+    "id": 321,
     "name": "vscode_git_branches",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1920,7 +3435,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 183,
+    "id": 322,
     "name": "vscode_insert_snippet",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1931,7 +3446,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 184,
+    "id": 323,
     "name": "vscode_open_live_server",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -1939,7 +3454,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 185,
+    "id": 324,
     "name": "vscode_peek_definition",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1947,7 +3462,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 186,
+    "id": 325,
     "name": "vscode_go_to_definition",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1955,7 +3470,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 187,
+    "id": 326,
     "name": "vscode_trigger_intellisense",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1963,7 +3478,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 188,
+    "id": 327,
     "name": "vscode_toggle_minimap",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1971,7 +3486,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 189,
+    "id": 328,
     "name": "vscode_change_language",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -1981,7 +3496,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 190,
+    "id": 329,
     "name": "create_website",
     "module": "Tools/website_maker.py",
     "categoryId": "vscode-git-dev",
@@ -1994,7 +3509,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 191,
+    "id": 330,
     "name": "web_scraper",
     "module": "Tools/webScrping.py",
     "categoryId": "vscode-git-dev",
@@ -2004,7 +3519,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 192,
+    "id": 331,
     "name": "click_on_screen_text",
     "module": "Tools/click_on_text.py",
     "categoryId": "vision-ocr",
@@ -2017,7 +3532,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 193,
+    "id": 332,
     "name": "find_all_text_on_screen",
     "module": "Tools/click_on_text.py",
     "categoryId": "vision-ocr",
@@ -2030,7 +3545,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 194,
+    "id": 333,
     "name": "verify_ocr_setup",
     "module": "Tools/click_on_text.py",
     "categoryId": "vision-ocr",
@@ -2038,7 +3553,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 195,
+    "id": 334,
     "name": "create_batch",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -2050,7 +3565,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 196,
+    "id": 335,
     "name": "delete_item",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -2062,7 +3577,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 197,
+    "id": 336,
     "name": "move_item",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -2075,7 +3590,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 198,
+    "id": 337,
     "name": "search_files",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -2088,7 +3603,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 199,
+    "id": 338,
     "name": "open_common_folder",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -2098,7 +3613,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 200,
+    "id": 339,
     "name": "open_path_in_explorer",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -2108,7 +3623,7 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 201,
+    "id": 340,
     "name": "rename_item",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -2118,347 +3633,371 @@ export const ALL_242_TOOLS: AssistantToolItem[] = [
       "new_name",
       "base_path"
     ]
-  }
-,
+  },
   {
-    "id": 202,
-    "name": "press_element",
-    "module": "Tools/desktop_control.py",
-    "categoryId": "windows-control",
-    "description": "Press a numbered control (#N) of the active foreground window found by the Windows UI Automation scanner. In background mode it uses accessibility (Invoke/Select) without moving the mouse.",
+    "id": 341,
+    "name": "remember_fact",
+    "module": "Tools/memory_bank.py",
+    "categoryId": "memory-learning",
+    "description": "Save a personal fact or preference the user explicitly asked Nova to remember.",
     "args": [
-      "index"
+      "fact"
     ]
   },
   {
-    "id": 203,
-    "name": "type_element",
-    "module": "Tools/desktop_control.py",
-    "categoryId": "windows-control",
-    "description": "Focus a numbered control (#N) of the active foreground window and type text. In background mode it sets the edit value through Windows UI Automation without moving the mouse.",
+    "id": 342,
+    "name": "forget_fact",
+    "module": "Tools/memory_bank.py",
+    "categoryId": "memory-learning",
+    "description": "Delete remembered facts matching the given keyword or phrase.",
     "args": [
-      "index",
-      "text"
+      "keyword"
     ]
   },
   {
-    "id": 204,
-    "name": "open_bytune",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Open ByTune application.",
-    "args": []
-  },
-  {
-    "id": 205,
-    "name": "bytune_play",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Play or resume ByTune music.",
-    "args": []
-  },
-  {
-    "id": 206,
-    "name": "bytune_pause",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Pause ByTune music.",
-    "args": []
-  },
-  {
-    "id": 207,
-    "name": "bytune_next",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Next track in ByTune.",
-    "args": []
-  },
-  {
-    "id": 208,
-    "name": "bytune_previous",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Previous track in ByTune.",
-    "args": []
-  },
-  {
-    "id": 209,
-    "name": "bytune_play_song",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Search and play a specific song on ByTune.",
+    "id": 343,
+    "name": "recall_facts",
+    "module": "Tools/memory_bank.py",
+    "categoryId": "memory-learning",
+    "description": "List the facts Nova has saved in long-term memory.",
     "args": [
-      "song_name"
+      "limit"
     ]
   },
   {
-    "id": 210,
-    "name": "bytune_play_liked",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Play Liked Songs playlist on ByTune.",
-    "args": []
-  },
-  {
-    "id": 211,
-    "name": "bytune_search_play_quick",
-    "module": "Tools/bytune.py",
-    "categoryId": "media-creative",
-    "description": "Search song on ByTune using Ctrl+K and play first result.",
+    "id": 344,
+    "name": "get_calendar_events",
+    "module": "Tools/calendar_brief.py",
+    "categoryId": "comms-telemetry",
+    "description": "Fetch Google Calendar events (supports recurring events) for 'today', 'kal', or YYYY-MM-DD.",
     "args": [
-      "song_name"
+      "day",
+      "days"
     ]
   },
   {
-    "id": 212,
-    "name": "open_vlc",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Open VLC media player.",
-    "args": []
-  },
-  {
-    "id": 213,
-    "name": "vlc_play",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Play or resume VLC video/audio.",
-    "args": []
-  },
-  {
-    "id": 214,
-    "name": "vlc_pause",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Pause VLC video/audio.",
-    "args": []
-  },
-  {
-    "id": 215,
-    "name": "vlc_next",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Next track in VLC.",
-    "args": []
-  },
-  {
-    "id": 216,
-    "name": "vlc_previous",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Previous track in VLC.",
-    "args": []
-  },
-  {
-    "id": 217,
-    "name": "vlc_volume_up",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Increase VLC volume.",
-    "args": []
-  },
-  {
-    "id": 218,
-    "name": "vlc_volume_down",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Decrease VLC volume.",
-    "args": []
-  },
-  {
-    "id": 219,
-    "name": "vlc_fullscreen",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Toggle VLC fullscreen.",
-    "args": []
-  },
-  {
-    "id": 220,
-    "name": "vlc_stop",
-    "module": "Tools/vlc.py",
-    "categoryId": "media-creative",
-    "description": "Stop VLC playback.",
-    "args": []
-  },
-  {
-    "id": 221,
-    "name": "open_discord",
-    "module": "Tools/discord.py",
+    "id": 345,
+    "name": "add_calendar_event",
+    "module": "Tools/calendar_brief.py",
     "categoryId": "comms-telemetry",
-    "description": "Open Discord application.",
-    "args": []
-  },
-  {
-    "id": 222,
-    "name": "discord_mute",
-    "module": "Tools/discord.py",
-    "categoryId": "comms-telemetry",
-    "description": "Toggle mute in Discord (Ctrl+Shift+M).",
-    "args": []
-  },
-  {
-    "id": 223,
-    "name": "discord_deafen",
-    "module": "Tools/discord.py",
-    "categoryId": "comms-telemetry",
-    "description": "Toggle deafen in Discord (Ctrl+Shift+D).",
-    "args": []
-  },
-  {
-    "id": 224,
-    "name": "discord_push_to_talk",
-    "module": "Tools/discord.py",
-    "categoryId": "comms-telemetry",
-    "description": "Toggle push-to-talk in Discord.",
-    "args": []
-  },
-  {
-    "id": 225,
-    "name": "discord_toggle_screen_share",
-    "module": "Tools/discord.py",
-    "categoryId": "comms-telemetry",
-    "description": "Toggle screen share in Discord.",
-    "args": []
-  },
-  {
-    "id": 226,
-    "name": "open_loggy3",
-    "module": "Tools/loggy3.py",
-    "categoryId": "media-creative",
-    "description": "Open Loggy3 application.",
-    "args": []
-  },
-  {
-    "id": 227,
-    "name": "loggy3_start",
-    "module": "Tools/loggy3.py",
-    "categoryId": "media-creative",
-    "description": "Start recording in Loggy3 using image recognition first, then keyboard shortcut.",
-    "args": []
-  },
-  {
-    "id": 228,
-    "name": "loggy3_stop",
-    "module": "Tools/loggy3.py",
-    "categoryId": "media-creative",
-    "description": "Stop recording in Loggy3 using image recognition first, then keyboard shortcut.",
-    "args": []
-  },
-  {
-    "id": 229,
-    "name": "loggy3_open_sessions",
-    "module": "Tools/loggy3.py",
-    "categoryId": "media-creative",
-    "description": "Open Sessions view in Loggy3.",
-    "args": []
-  },
-  {
-    "id": 230,
-    "name": "loggy3_open_account",
-    "module": "Tools/loggy3.py",
-    "categoryId": "media-creative",
-    "description": "Open Account settings in Loggy3.",
-    "args": []
-  },
-  {
-    "id": 231,
-    "name": "open_telegram",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Open Telegram Desktop application.",
-    "args": []
-  },
-  {
-    "id": 232,
-    "name": "telegram_search",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Search for chats, contacts, or messages in Telegram.",
+    "description": "Open Google Calendar pre-filled with a new event so the user can review and save.",
     "args": [
-      "query"
+      "title",
+      "start",
+      "minutes"
     ]
   },
   {
-    "id": 233,
-    "name": "telegram_send_message",
-    "module": "Tools/telegram.py",
+    "id": 346,
+    "name": "get_morning_brief",
+    "module": "Tools/calendar_brief.py",
     "categoryId": "comms-telemetry",
-    "description": "Send a message in the currently open Telegram chat.",
+    "description": "Get a complete morning briefing: weather, calendar, reminders, unread email, and top news.",
     "args": [
+      "city"
+    ]
+  },
+  {
+    "id": 347,
+    "name": "search_places",
+    "module": "Tools/google_maps_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Search places with Google Places API (New), summarize top reviews, and show them in the HUD Maps drawer.",
+    "args": [
+      "query",
+      "location_bias",
+      "open_now",
+      "max_results"
+    ]
+  },
+  {
+    "id": 348,
+    "name": "preview_place_3d",
+    "module": "Tools/google_maps_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Open an interactive photorealistic 3D destination fly-over and Street View card in the HUD Maps drawer.",
+    "args": [
+      "place_query"
+    ]
+  },
+  {
+    "id": 349,
+    "name": "get_route_briefing",
+    "module": "Tools/google_maps_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Compute a live-traffic route, compare toll/vehicle trade-offs, push the HUD map + QR code, and return a spoken briefing.",
+    "args": [
+      "destination",
+      "origin",
+      "travel_mode",
+      "compare_options"
+    ]
+  },
+  {
+    "id": 350,
+    "name": "find_along_route",
+    "module": "Tools/google_maps_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Find places along the route between origin and destination that add at most max_detour_minutes.",
+    "args": [
+      "query",
+      "destination",
+      "origin",
+      "max_detour_minutes"
+    ]
+  },
+  {
+    "id": 351,
+    "name": "send_route_via_whatsapp",
+    "module": "Tools/google_maps_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Send the active or most recent Google Maps route/place link to a contact via WhatsApp.",
+    "args": [
+      "contact_name",
+      "note"
+    ]
+  },
+  {
+    "id": 352,
+    "name": "check_email",
+    "module": "Tools/send_email.py",
+    "categoryId": "comms-telemetry",
+    "description": "Read latest unread Gmail messages (read-only, nothing marked as read).",
+    "args": [
+      "limit"
+    ]
+  },
+  {
+    "id": 353,
+    "name": "draft_email",
+    "module": "Tools/send_email.py",
+    "categoryId": "comms-telemetry",
+    "description": "Prepare an email draft without sending it. User must say yes/confirm first.",
+    "args": [
+      "to_email",
+      "subject",
       "message"
     ]
   },
   {
-    "id": 234,
-    "name": "telegram_open_saved_messages",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Open Saved Messages (personal storage) in Telegram.",
+    "id": 354,
+    "name": "get_app_usage",
+    "module": "Tools/pc_maintenance.py",
+    "categoryId": "security-maint",
+    "description": "Show how much time was spent in each Windows app ('today', 'aaj', 'yesterday', 'kal', or YYYY-MM-DD).",
+    "args": [
+      "day"
+    ]
+  },
+  {
+    "id": 355,
+    "name": "close_app",
+    "module": "Tools/pc_maintenance.py",
+    "categoryId": "security-maint",
+    "description": "Safely close a running user app (asks confirmation first; protected Windows apps blocked).",
+    "args": [
+      "app_name"
+    ]
+  },
+  {
+    "id": 356,
+    "name": "clean_temp_files",
+    "module": "Tools/pc_maintenance.py",
+    "categoryId": "security-maint",
+    "description": "Clean Windows temp files older than 24 hours (shows size and asks confirmation first).",
     "args": []
   },
   {
-    "id": 235,
-    "name": "telegram_open_archived",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Open Archived Chats in Telegram.",
+    "id": 357,
+    "name": "list_startup_apps",
+    "module": "Tools/pc_maintenance.py",
+    "categoryId": "security-maint",
+    "description": "List apps configured to start automatically with Windows (current user Run key).",
     "args": []
   },
   {
-    "id": 236,
-    "name": "telegram_navigate_next",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Navigate to next chat in Telegram (Ctrl+Tab or Alt+Down).",
+    "id": 358,
+    "name": "set_startup_app",
+    "module": "Tools/pc_maintenance.py",
+    "categoryId": "security-maint",
+    "description": "Disable (remove) a Windows user startup app entry after confirmation.",
+    "args": [
+      "name",
+      "enabled"
+    ]
+  },
+  {
+    "id": 359,
+    "name": "lock_pc",
+    "module": "Tools/pc_maintenance.py",
+    "categoryId": "security-maint",
+    "description": "Lock the Windows PC screen immediately.",
     "args": []
   },
   {
-    "id": 237,
-    "name": "telegram_navigate_prev",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Navigate to previous chat in Telegram (Ctrl+Shift+Tab or Alt+Up).",
+    "id": 360,
+    "name": "system_health_check",
+    "module": "Tools/pc_maintenance.py",
+    "categoryId": "security-maint",
+    "description": "Check PC health (CPU, RAM, disk), .env API key readiness, DB, and locked voice.",
     "args": []
   },
   {
-    "id": 238,
-    "name": "telegram_reply_message",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Reply to the last message in Telegram (Ctrl+Up).",
+    "id": 361,
+    "name": "run_pilot_task",
+    "module": "Tools/pilot_runner.py",
+    "categoryId": "windows-control",
+    "description": "Run a multi-step Windows desktop task step-by-step via voice.",
+    "args": [
+      "task"
+    ]
+  },
+  {
+    "id": 362,
+    "name": "recon_scope",
+    "module": "Tools/security_recon.py",
+    "categoryId": "security-maint",
+    "description": "Manage authorized recon scope (action: 'set', 'show', 'list').",
+    "args": [
+      "action",
+      "program",
+      "in_scope",
+      "out_of_scope"
+    ]
+  },
+  {
+    "id": 363,
+    "name": "recon_scan",
+    "module": "Tools/security_recon.py",
+    "categoryId": "security-maint",
+    "description": "Run light authorized recon (DNS + security headers) on ONE in-scope host.",
+    "args": [
+      "target",
+      "deep"
+    ]
+  },
+  {
+    "id": 364,
+    "name": "recon_report",
+    "module": "Tools/security_recon.py",
+    "categoryId": "security-maint",
+    "description": "Write a local Markdown report for the active recon session (not submitted).",
     "args": []
   },
   {
-    "id": 239,
-    "name": "telegram_edit_last_message",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Edit your last sent message in Telegram (Up arrow).",
+    "id": 365,
+    "name": "nova_browser_open",
+    "module": "Tools/browser_control.py",
+    "categoryId": "security-maint",
+    "description": "Open a URL in Nova's own separate Edge window.",
+    "args": [
+      "url"
+    ]
+  },
+  {
+    "id": 366,
+    "name": "nova_browser_read",
+    "module": "Tools/browser_control.py",
+    "categoryId": "security-maint",
+    "description": "Read visible title, URL, and text summary from Nova's browser page.",
     "args": []
   },
   {
-    "id": 240,
-    "name": "telegram_attach_file",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Attach a file in Telegram (Ctrl+O).",
+    "id": 367,
+    "name": "nova_browser_click",
+    "module": "Tools/browser_control.py",
+    "categoryId": "security-maint",
+    "description": "Click a button or link by visible text (asks confirmation for risky clicks).",
+    "args": [
+      "text"
+    ]
+  },
+  {
+    "id": 368,
+    "name": "nova_browser_type",
+    "module": "Tools/browser_control.py",
+    "categoryId": "security-maint",
+    "description": "Type into a browser field by placeholder/label (refuses password fields).",
+    "args": [
+      "field",
+      "value",
+      "press_enter"
+    ]
+  },
+  {
+    "id": 369,
+    "name": "voice_id_status",
+    "module": "Tools/voice_id.py",
+    "categoryId": "security-maint",
+    "description": "Check whether owner Voice ID verification is enrolled and active.",
     "args": []
   },
   {
-    "id": 241,
-    "name": "telegram_mute_chat",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Mute/unmute current Telegram chat (Ctrl+L).",
+    "id": 370,
+    "name": "forget_my_voice",
+    "module": "Tools/voice_id.py",
+    "categoryId": "security-maint",
+    "description": "Remove the saved Voice ID print so Nova listens to any voice again.",
     "args": []
   },
   {
-    "id": 242,
-    "name": "telegram_new_chat",
-    "module": "Tools/telegram.py",
-    "categoryId": "comms-telemetry",
-    "description": "Start a new chat in Telegram (Ctrl+N).",
-    "args": []
+    "id": 371,
+    "name": "search_products",
+    "module": "Tools/ecommerce_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Search Flipkart, Amazon.in, and AJIO in parallel for products and prices in INR.",
+    "args": [
+      "query",
+      "stores",
+      "max_price",
+      "sort_by"
+    ]
+  },
+  {
+    "id": 372,
+    "name": "add_to_cart",
+    "module": "Tools/ecommerce_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Add a product to the shopping cart (NEVER clicks Buy Now or places an order).",
+    "args": [
+      "product_url",
+      "store",
+      "size",
+      "color"
+    ]
+  },
+  {
+    "id": 373,
+    "name": "track_product_price",
+    "module": "Tools/ecommerce_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Track a product in nova.db and alert when price drops to target or restocks.",
+    "args": [
+      "product_url",
+      "store",
+      "target_price",
+      "title",
+      "current_price"
+    ]
+  },
+  {
+    "id": 374,
+    "name": "shop_from_screen",
+    "module": "Tools/ecommerce_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Capture the active screen with Nova Vision, identify the product, and compare prices.",
+    "args": [
+      "stores"
+    ]
+  },
+  {
+    "id": 375,
+    "name": "check_order_status",
+    "module": "Tools/ecommerce_tool.py",
+    "categoryId": "maps-shopping",
+    "description": "Check recent Flipkart, Amazon.in, and AJIO shipping, delivery, and refund emails.",
+    "args": [
+      "store"
+    ]
   }
 ];

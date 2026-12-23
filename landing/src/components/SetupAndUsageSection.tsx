@@ -86,24 +86,24 @@ const PROCESS_PIPELINE = [
   },
   {
     step: '02',
-    tag: 'Reasoning & Fallback',
-    title: 'Gemini Native Audio or Ollama',
+    tag: 'Reasoning & Presence',
+    title: 'Gemini 3.1 Live + Emotion Engine',
     detail:
-      'agent.py runs Gemini 2.5 Flash Native Audio Realtime (thinking_budget=0, rolling memory.json) and drops to local Ollama when offline.',
+      'agent.py runs Gemini 3.1 Flash Live with emotion tracking, human presence, intelligent Night Mode (22:00–00:00), and local Ollama fallback.',
   },
   {
     step: '03',
     tag: 'Tool Dispatch',
-    title: '242 Modular Windows Tools',
+    title: '375 Modular Windows Tools',
     detail:
-      'Dispatches verified calls across Tools/ (VS Code, Excel, PDF, OCR click, messaging) while streaming diffs to the live console.',
+      'Dispatches verified calls across 14 suites (PDF, Media/FFmpeg, Local RAG, Maps, Shopping, Continuity, Remote, Singing, VS Code, Excel) with live console diffs.',
   },
   {
     step: '04',
     tag: 'Response & Lifecycle',
     title: 'Instant Barge-In & Clean Exit',
     detail:
-      'Replies in English, Hindi, or Hinglish with mid-turn interruption; closing the HUD triggers /ui/closing to stop all services cleanly.',
+      'Replies in English, Hindi, Hinglish, or Kannada with mid-turn interruption; closing the HUD triggers /ui/closing to stop all services cleanly.',
   },
 ] as const;
 
@@ -129,23 +129,23 @@ const USAGE_CONTROLS = [
   {
     icon: Layers,
     keybind: 'Settings / Tray',
-    title: 'Switch voices & modes',
-    detail: 'Swap between 8 Gemini voices, 7 HUD accent themes, or voice and text chat without restarting.',
+    title: 'Switch orb editions & modes',
+    detail: 'Swap between 7 WebGL2 orb editions, 8 voices, Night Mode, 4 safety modes, or Knowledge/Maps/Shop drawers.',
   },
 ] as const;
 
 const SAMPLE_PROMPTS = [
   {
-    category: 'Windows & Focus',
-    prompt: 'Focus VS Code, dim screen to 40%, and check unread Windows notifications.',
+    category: 'Presence & Night Mode',
+    prompt: 'Turn on Night Mode, run my evening recap, and play a soft rain soundscape.',
   },
   {
-    category: 'Docs & PDF',
-    prompt: 'Summarize page four of the spec PDF and convert the quarterly sheet to PDF.',
+    category: 'Docs, Media & RAG',
+    prompt: 'Merge these PDFs, convert the demo video to MP3, and search my notes for billing rules.',
   },
   {
-    category: 'Tasks & Messaging',
-    prompt: 'Remind me at 6 PM to push the build and send the release note on WhatsApp.',
+    category: 'Continuity & Remote',
+    prompt: 'Start the continuity bridge, send this screenshot to my phone, and check Telegram remote status.',
   },
 ] as const;
 
@@ -331,7 +331,7 @@ export function SetupAndUsageSection({ onDownloadStart }: SetupAndUsageSectionPr
             </div>
             <span className="usage-band__hint">
               <Keyboard size={14} strokeWidth={1.85} aria-hidden="true" />
-              <span>English, Hindi &amp; Hinglish active</span>
+              <span>English, Hindi, Hinglish &amp; Kannada active</span>
             </span>
           </div>
 

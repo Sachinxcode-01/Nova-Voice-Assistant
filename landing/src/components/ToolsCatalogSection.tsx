@@ -13,18 +13,21 @@ import {
   FolderKanban,
   GitBranch,
   Layers,
+  Map,
   Monitor,
   Music2,
   Play,
   Radio,
   Search,
+  Shield,
+  Smartphone,
   Table2,
   Terminal,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import {
-  ALL_242_TOOLS,
+  ALL_375_TOOLS,
   TOOL_SUITE_CATEGORIES,
   type AssistantToolItem,
   type ToolCategoryIconKey,
@@ -43,6 +46,10 @@ const CATEGORY_ICONS: Record<ToolCategoryIconKey, LucideIcon> = {
   music: Music2,
   brain: Brain,
   radio: Radio,
+  smartphone: Smartphone,
+  search: Search,
+  map: Map,
+  shield: Shield,
 };
 
 interface ToolsCatalogSectionProps {
@@ -57,7 +64,7 @@ export function ToolsCatalogSection({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedToolName, setCopiedToolName] = useState<string | null>(null);
-  const [selectedTool, setSelectedTool] = useState<AssistantToolItem>(ALL_242_TOOLS[0]);
+  const [selectedTool, setSelectedTool] = useState<AssistantToolItem>(ALL_375_TOOLS[0]);
   const [expandedAll, setExpandedAll] = useState(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
 
@@ -77,7 +84,7 @@ export function ToolsCatalogSection({
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const cat of TOOL_SUITE_CATEGORIES) map[cat.id] = 0;
-    for (const tool of ALL_242_TOOLS) {
+    for (const tool of ALL_375_TOOLS) {
       map[tool.categoryId] = (map[tool.categoryId] ?? 0) + 1;
     }
     return map;
@@ -85,7 +92,7 @@ export function ToolsCatalogSection({
 
   const filteredTools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return ALL_242_TOOLS.filter((tool) => {
+    return ALL_375_TOOLS.filter((tool) => {
       if (selectedCategoryId !== 'all' && tool.categoryId !== selectedCategoryId) {
         return false;
       }
@@ -154,17 +161,17 @@ export function ToolsCatalogSection({
           <AnimatedHeading
             as="h2"
             id="tools-heading"
-            text="All 242 assistant tools organized by capability."
-            highlightWords={['242', 'assistant', 'tools']}
+            text="All 375 assistant tools organized by capability."
+            highlightWords={['375', 'assistant', 'tools']}
             className="section-head__title"
           />
           <p className="section-head__lead lead">
-            Every function registered in agent.py is indexed below across 10 specialized Windows automation suites. Filter by category, search parameters, or inspect any Python module.
+            Every function registered in agent.py is indexed below across 14 specialized Windows automation suites — including PDF, Media/FFmpeg, Local RAG, Continuity, Maps, Shopping, Singing, and Security.
           </p>
         </div>
 
         {/* Category Overview Bento Strip */}
-        <div className="tools-suite-strip" role="tablist" aria-label="242 assistant tool categories">
+        <div className="tools-suite-strip" role="tablist" aria-label="375 assistant tool categories">
           <button
             type="button"
             role="tab"
@@ -176,9 +183,9 @@ export function ToolsCatalogSection({
               <span className="suite-filter-card__icon">
                 <Layers size={16} strokeWidth={1.85} aria-hidden="true" />
               </span>
-              <span className="suite-filter-card__count">{ALL_242_TOOLS.length}</span>
+              <span className="suite-filter-card__count">{ALL_375_TOOLS.length}</span>
             </div>
-            <span className="suite-filter-card__name">All 242 Tools</span>
+            <span className="suite-filter-card__name">All 375 Tools</span>
           </button>
 
           {TOOL_SUITE_CATEGORIES.map((cat) => {
@@ -215,8 +222,8 @@ export function ToolsCatalogSection({
               <input
                 type="search"
                 className="tools-search-input"
-                placeholder="Search 242 tools by name, module, or argument (e.g. vscode, excel, ocr, whatsapp)..."
-                aria-label="Search 242 assistant tools"
+                placeholder="Search 375 tools by name, module, or argument (e.g. pdf, rag, maps, continuity, sing)..."
+                aria-label="Search 375 assistant tools"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -234,7 +241,7 @@ export function ToolsCatalogSection({
 
             <div className="tools-toolbar-meta">
               <span className="tools-count-readout">
-                Showing <strong>{filteredTools.length}</strong> of {ALL_242_TOOLS.length} tools
+                Showing <strong>{filteredTools.length}</strong> of {ALL_375_TOOLS.length} tools
               </span>
               <button
                 type="button"

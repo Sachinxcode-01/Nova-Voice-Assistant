@@ -472,7 +472,7 @@ export function App() {
                   Voice &amp; Windows.
                 </h1>
                 <p>
-                  Real-time Gemini voice, screen vision, and 242 desktop tools built to feel effortless.
+                  Real-time Gemini 3.1 voice, emotion &amp; night mode, hybrid vision, local RAG, and 375 desktop tools.
                 </p>
                 <div className="cta">
                   <a
@@ -503,7 +503,7 @@ export function App() {
                   <svg viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M1 5q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0zm0 7q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0z" />
                   </svg>
-                  242 Tools
+                  375 Tools
                 </span>
                 <span>
                   <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -621,7 +621,7 @@ export function App() {
                       <source srcSet={bannerWebpSrc} type="image/webp" />
                       <img
                         src={bannerPngSrc}
-                        alt="Nova Voice Assistant Neural Orb, LiveKit Realtime Voice, Gemini Vision, and 201 PC automation tools"
+                        alt="Nova Voice Assistant Neural Orb, LiveKit Realtime Voice, Gemini Vision, and 375 PC automation tools"
                         width={1344}
                         height={756}
                         loading="lazy"
@@ -637,8 +637,8 @@ export function App() {
                       <p>Bidirectional WebRTC audio with per-device room isolation via device_id.</p>
                     </div>
                     <div className="showcase-caption__item">
-                      <h3>Gemini 2.5 Flash Vision</h3>
-                      <p>Primary audio and screen analysis with local Ollama fallback when offline.</p>
+                      <h3>Gemini 3.1 Flash Live</h3>
+                      <p>Native audio with emotion engine, Night Mode, human presence, and Ollama fallback.</p>
                     </div>
                     <div className="showcase-caption__item">
                       <h3>DPAPI Credential Vault</h3>
@@ -654,7 +654,7 @@ export function App() {
               fallback={
                 <section id="tools" className="section section--compact">
                   <div className="container">
-                    <p className="lead">Loading 242 assistant tools...</p>
+                    <p className="lead">Loading 375 assistant tools...</p>
                   </div>
                 </section>
               }

@@ -64,17 +64,24 @@ const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     id: 'tools',
-    keywords: ['tool', 'tools', '242', '201', 'automation', 'feature', 'capability', 'vscode', 'excel', 'whatsapp', 'what can'],
+    keywords: ['tool', 'tools', '375', '242', '201', 'automation', 'feature', 'capability', 'vscode', 'excel', 'whatsapp', 'pdf', 'rag', 'maps', 'shopping', 'sing', 'what can'],
     answer:
-      'Nova has 242 tools across 10 suites: Windows and apps, VS Code and code, Excel, PDF and documents, messaging (WhatsApp, Telegram, Discord, email), web search, Spotify/ByTune/VLC/YouTube, screen and camera vision, reminders and scheduled tasks, and file operations. Open the Tools section to search all 242.',
-    actions: [{ label: 'Explore 242 tools', hash: '#tools' }],
+      'Nova has 375 tools across 14 suites: Windows/Pilot UI, VS Code & Dev Mode, Excel, 31-tool PDF Suite, FFmpeg Media & Singing Studio, Screen/Camera Vision, Local Hybrid RAG, Cross-Device Continuity & Telegram/WhatsApp Remote, Google Maps 3D, Shopping Co-Pilot (Flipkart/Amazon/AJIO), Memory & Emotion Companion, and Security/Voice ID/PC Care.',
+    actions: [{ label: 'Explore 375 tools', hash: '#tools' }],
   },
   {
     id: 'voices',
-    keywords: ['voice', 'voices', 'profile', 'charon', 'aoede', 'kore', 'puck', 'fenrir', 'zephyr', 'leda', 'orus', 'audio', 'language', 'hindi', 'hinglish'],
+    keywords: ['voice', 'voices', 'profile', 'charon', 'aoede', 'kore', 'puck', 'fenrir', 'zephyr', 'leda', 'orus', 'audio', 'language', 'hindi', 'hinglish', 'kannada', 'emotion', 'night mode', 'mood'],
     answer:
-      'Nova has 8 Gemini voice profiles: Charon, Aoede, Kore, Puck, Fenrir, Zephyr, Leda, and Orus. It speaks English, Hindi, and Hinglish. You can hear a sample of each voice in the voice profiles panel.',
+      'Nova uses Gemini 3.1 Flash Live (default locked voice Leda) with 8 voice profiles, speaking English, Hindi, Hinglish, and Kannada. It includes a real-time Emotion Engine, Human Presence (greetings, resume, repair, day rhythm, recap), and automatic Night Mode (22:00–00:00).',
     actions: [{ label: 'Hear voice samples', hash: '#onboarding-heading' }],
+  },
+  {
+    id: 'remote',
+    keywords: ['remote', 'phone', 'continuity', 'lan', 'qr', 'telegram', 'whatsapp', 'rag', 'knowledge', 'maps', 'shopping', 'roast', 'sing'],
+    answer:
+      'Nova includes a local LAN Continuity Bridge (QR, TLS, SSE, offline PWA, per-device revoke) plus owner-only Telegram/WhatsApp remote PC control with OTP/button safety approvals, local hybrid RAG search (FastEmbed + LanceDB), Google Maps 3D flyovers, and Flipkart/Amazon.in/AJIO shopping search with hard checkout blocks.',
+    actions: [{ label: 'Explore 375 tools', hash: '#tools' }],
   },
   {
     id: 'security',
@@ -131,7 +138,7 @@ const QUICK_PROMPTS = [
   'How do I install Nova?',
   'How do I set up my API key?',
   'Does it work offline?',
-  'What are the 242 tools?',
+  'What are the 375 tools?',
 ];
 
 const AI_ENABLED = isAiChatConfigured();

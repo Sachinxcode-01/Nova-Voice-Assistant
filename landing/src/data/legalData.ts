@@ -109,7 +109,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
       {
         heading: '2. Desktop Automation & Pilot Mode Responsibility',
         paragraphs: [
-          'Nova provides 242 desktop, developer, document, and messaging tools (including keyboard/mouse control, file management, VS Code automation, WhatsApp messaging, and Gmail SMTP dispatch). You remain solely responsible for reviewing commands, verifying automated actions, and complying with third-party platform rules.',
+          'Nova provides 375 desktop, developer, document, media, RAG, continuity, and messaging tools (including keyboard/mouse control, file management, VS Code automation, WhatsApp/Telegram remote control, and Gmail IMAP/SMTP dispatch). You remain solely responsible for reviewing commands, verifying automated actions, and complying with third-party platform rules.',
         ],
         bullets: [
           'Always verify SHA-256 checksums before running NovaVoiceAssistant-Setup.exe.',

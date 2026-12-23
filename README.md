@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Built by Sachin**  
-A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 2.5 Flash Native Audio Realtime, Hybrid Screen & Camera Vision, and 242 Windows automation tools — running with a Chrome/Browser UI synchronized with a live emoji diagnostic terminal.
+A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 3.1 Flash Live Realtime, Hybrid Screen & Camera Vision, Emotion & Presence Intelligence, Local Hybrid RAG, Cross‑Device Continuity, and **375 Windows automation tools** — running with a Chrome/Browser UI (7 WebGL2 orb editions) synchronized with a live diagnostic console.
 
 ---
 
@@ -24,38 +24,58 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
 ## Architecture Overview
 
 - **Hybrid Desktop Runtime (Chrome/Browser UI + Live Terminal)**
-  - Launching `NovaVoiceAssistant.exe` opens the audio‑reactive SolidJS + Three.js HUD in Chrome (`--app` mode) alongside a live UTF‑8 terminal console.
+  - Launching `NovaVoiceAssistant.exe` opens the audio‑reactive SolidJS + Three.js/WebGL2 HUD in Chrome (`--app` mode) with **7 selectable visualizers** (`NeuralOrb`, `ClassicOrb`, `SentinelHumanoid`, `AetherMatrixOrb`, `HeartEditionOrb`, `QuantumPrismOrb`, `SingularityOrb`) alongside a live console panel and UTF‑8 diagnostic terminal.
   - Real‑time terminal dashboard displays:
     - LiveKit Cloud connection & active room state (`CONNECTED`, `STANDBY`, `AGENT LIVE`)
-    - AI model connectivity (`gemini-2.5-flash-native-audio-preview-12-2025`) & locked voice profile (`Leda` via LiveKit Gemini Realtime)
-    - Voiceprint enrollment status, microphone state (`🎙️ ON` / `🔇 OFF`), CPU/RAM telemetry, and response latency
+    - AI model connectivity (`gemini-3.1-flash-live-preview`, overridable via `NOVA_GEMINI_MODEL`) & locked voice profile (`Leda` via LiveKit Gemini Realtime — Indian delivery)
+    - Voiceprint / Voice ID enrollment status, microphone state (`🎙️ ON` / `🔇 OFF`), CPU/RAM telemetry, and response latency
     - Spaced conversation turns (`🧑 YOU` / `🤖 NOVA ⚡ latency`), `🛠️ [TOOL]` executions, and live `⚙️ [UI CHANGE]` diffs whenever settings, themes, models, or routes change
+  - Integrated interactive HUD drawers: **KnowledgeDrawer** (Local RAG search), **MapsDrawer** (Google Maps & 3D flyovers), **ShoppingDrawer** (Flipkart/Amazon.in/AJIO co-pilot), **SettingsDrawer**, and **RemoteControlWidget** (Telegram/WhatsApp bridge status).
   - Closing the Chrome/browser window triggers a clean `/ui/closing` beacon + WebSocket watchdog that automatically shuts down the agent, system tray, bridge server, and terminal.
-- **Native Windows Overlays & Tray (nova_ui/win32_overlay.py)**
-  - Transparent hardware‑layered floating desktop orb (96x96), top‑center Pilot status pill, Windows System Tray menu, and global `Esc × 2` keyboard hook to halt Pilot Mode immediately.
+- **Native Windows Overlays, Pointer Ripple & Safety Gate (`nova_ui/win32_overlay.py`, `safety_gate.py`)**
+  - Transparent hardware‑layered floating desktop orb (96×96), top‑center Pilot status pill, karaoke lyric overlay, visual pointer ripple overlay, Windows System Tray menu, and global `Esc × 2` kill switch.
+  - **4 Safety Gate modes** (`dry-run`, `background`, `drive`, `guide`): moving the mouse or typing in `drive` mode hands control back immediately, and high‑risk actions require voice/UI Allow‑Deny confirmation (or 4‑digit OTP remotely).
 
 ---
 
 ## What Nova Can Do
 
-### 1. Real‑Time Humanlike Voice & Chat
-- Bidirectional streaming voice via LiveKit WebRTC + Gemini Native Audio Realtime (`thinking_budget=0`, affective dialog, sliding‑window context compression, barge‑in interruption, and `lk.control` UI interrupt support)
-- **Multilingual support:** English (India/UK/US), Hindi, and Hinglish
-- Unified Text & Voice Chat with automatic Gemini 2.5 Flash / local Ollama fallback when offline
+### 1. Real‑Time Humanlike Voice, Emotion & Presence
+- Bidirectional streaming voice via LiveKit WebRTC + **Gemini 3.1 Flash Live** (`gemini-3.1-flash-live-preview`, affective dialog, barge‑in interruption, `lk.control` UI interrupt support, and fast `instant_router.py` shortcut routing)
+- **Multilingual support:** English (India/UK/US), Hindi, Hinglish, and Kannada (Romanized + native Devanagari/Kannada scripts)
+- **Human Emotion Engine (`Tools/emotion_engine.py`):** combines verbal cues, live UI `VoiceToneAnalyzer` acoustic telemetry (pitch, energy, rate), and mic RMS fallback to track mood intensity, trajectory, and 45‑minute emotional continuity in `nova.db` (zero extra API calls)
+- **Human Presence (`Tools/human_presence.py`):** time‑aware greetings (first‑of‑day, reconnect, away 24h+), interruption resume (`"where were we?"`), frustration repair detection, natural day‑rhythm tone shifts, evening recap (after 21:30), milestone follow‑ups, and vibe/inside‑joke memory
+- **Intelligent Night Mode (`Tools/night_mode.py`):** automatic quiet schedule **22:00–00:00** (configurable via `NOVA_NIGHT_START` / `NOVA_NIGHT_END`), voice/text overrides (`on`, `off`, `auto`, `status`) across EN/HI/KN, calming delivery steering, and automatic morning/day restoration
+- **Unified Text & Voice Chat** with automatic OpenRouter / Gemini / local Ollama fallback when offline
 
-### 2. First‑Time Setup Wizard & Voiceprint Recording
+### 2. First‑Time Setup Wizard, Voiceprint & Speaker Voice ID
 - 6‑step onboarding (welcome & identity, system check, talking & commands guide, screen layout, voiceprint recording, ready summary)
+- **Owner Voice ID (`Tools/voice_id.py`):** local WeSpeaker ResNet34 ONNX (`voxceleb_resnet34_LM.onnx`) verification with `voice_id_status` and `forget_my_voice` (safely allows all speakers if unconfigured so Nova never goes deaf)
 
 ### 3. Hybrid Screen Vision, Webcam Analysis & Pilot Mode
-- Screen Analysis: mss capture + active window title + smart downscaling with Gemini Vision primary, Ollama local fallback, Tesseract OCR fallback
-- Live Camera Vision: real‑time webcam frame inspection from UI's Vision drawer
-- Pilot Mode: captures live screen context, plans desktop actions, updates Win32 Pilot Pill in real time, supports instant `Esc × 2` cancellation
+- **Screen Analysis:** DPI‑aware `mss` capture + active window title + smart downscaling with **OpenRouter (`google/gemini-2.5-flash-lite`) / Gemini Vision** primary, local **Ollama** fallback, and **Tesseract OCR** fallback
+- **Live Camera Vision:** real‑time webcam frame inspection from the UI's Vision drawer
+- **Freefall‑style UIA & Pilot Mode:** low‑level Win32 mouse/keyboard/UIA element inspection (`click_at`, `move_cursor`, `drag_mouse`, `type_text`, `inspect_active_window`, `get_cursor_and_displays`), pointer ripple overlay, closed‑loop verification, live Pilot Pill, and instant `Esc × 2` cancellation
 
-### 4. 242 Desktop, Developer & Productivity Tools (Tools/)
-- **Windows & App Control:** open apps/websites, list/focus/resize windows, keyboard/clipboard automation, mouse/desktop control, smooth scrolling, volume/brightness/system status/weather, power actions, OCR text click/find
-- **Developer & VS Code Suite:** VS Code automation, AI code fixer, multi‑file code generator & runner, HTML/CSS/JS website builder
-- **Documents & Media:** PDF solver & generator, Excel sheet automation, Word/Excel/PPT/Image‑to‑PDF conversion, screenshot capture, AI image generation, Spotify/YouTube playback, web search & scraping
-- **Productivity & Messaging:** Reminders, scheduled tasks, WhatsApp messaging/media, Gmail SMTP email, news headlines, smart clipboard, file search
+### 4. Cross‑Device Continuity Bridge & Remote PC Control
+- **Local LAN Continuity Bridge (`Tools/continuity_bridge.py`):** QR‑paired, TLS‑secured, SSE‑powered offline‑friendly phone/tablet **PWA** with per‑device revoke, secret‑redacted clipboard sync, bidirectional URL/text/file handoff, Privacy‑Shield screenshot sharing, remote PC controls, and live status/notification mirroring
+- **Telegram & WhatsApp Remote Control (`Tools/remote_bridge.py`):** owner‑only whitelist with redacted SQLite `remote_audit` log, Gemini 2.5 Flash command routing, voice‑note transcription (Gemini API + Whisper fallback), instant screenshot/webcam capture, remote file fetch (< 45 MB), and `safety_gate` interactive approvals (Telegram Approve/Deny buttons, WhatsApp 4‑digit OTP)
+
+### 5. Local Hybrid RAG, Maps & E‑Commerce Co‑Pilot
+- **Local Hybrid RAG Search (`Tools/local_rag_tool.py`):** PyMuPDF + `python-docx` + UTF‑8 code/markdown extraction, **FastEmbed ONNX** (`BAAI/bge-small-en-v1.5`), **LanceDB** vector + BM25 hybrid search, `watchdog` live auto‑indexing, and 100% offline Ollama/extractive summarization (`KnowledgeDrawer`)
+- **Google Maps Multimodal (`Tools/google_maps_tool.py`):** Places API (New) vibe summaries, photorealistic **3D destination flyovers** (`MapsDrawer`), Routes API v2 traffic/toll briefings, along‑route detour search, proactive Calendar‑to‑Commute alerts, QR SVG & WhatsApp route handoff
+- **E‑Commerce Shopping Co‑Pilot (`Tools/ecommerce_tool.py`):** parallel search across **Flipkart, Amazon.in & AJIO** (`ShoppingDrawer`), Playwright add‑to‑cart with strict checkout/payment blocks, SQLite price‑drop watchlist, `shop_from_screen` visual search, and read‑only Gmail IMAP order/shipping/refund digest
+
+### 6. Singing Engine, Audio Studio, Companion & Friend Roasting
+- **Singing Engine & Audio Studio (`singing_engine.py`, `Tools/audio_studio.py`, `Tools/sing_song.py`):** local/Spotify/YouTube discovery, time‑synced `.lrc` lyrics + live karaoke overlay, AI song covers (audio‑separator + RVC v2) & custom lyrics (ACE‑Step 1.5 / Bark fallback), SHA‑256 song cache, real‑time regional translator, meeting summarizer, story/PDF narrator, and procedural offline focus soundscapes (rain, brown noise, café hum, soft pad)
+- **Companion, Routines & Banter (`Tools/companion_tools.py`, `Tools/roast_friend.py`):** mood‑aware check‑ins, voice macros/routines, interactive language/interview coach, and situational, opt‑out‑respecting friend roasting with anti‑repetition memory
+
+### 7. 375 Desktop, Developer, Document & Security Tools (`Tools/`)
+- **Windows, UIA & Power Control:** open apps/websites, list/focus/resize windows, mouse/keyboard/UIA hooks, smooth scrolling, volume/brightness/system status/weather, power actions, OCR text click/find, clipboard history, IDE error watcher, reminder history, morning brief & calendar
+- **Developer Mode & VS Code Suite:** one‑command `turn_on_developer_mode`, 75+ VS Code editor/Git/terminal/debug/refactor tools, AI code fixer, multi‑file code generator & runner, HTML/CSS/JS website builder
+- **Complete PDF Suite (31+ tools, `Tools/pdf_suite.py`):** iLovePDF‑style local tools — merge, split, compress, Office↔PDF, edit, sign, watermark, rotate, HTML/scan→PDF, unlock/protect, organize, PDF/A, repair, page numbers, OCR, compare, redact, crop, forms, summarize, translate, PDF→Markdown, plus Excel automation
+- **Video & Audio Converter Suite (`Tools/media_suite.py`, `Tools/youtube_videos.py`):** FFmpeg video/audio conversion, GIF, compress, trim, merge, mute/replace/mix audio, frame extraction, slideshows, resize/rotate/speed, subtitles, media info, batch convert, and YouTube download/info
+- **Media, Messaging & Security:** Spotify, **ByTune** (15 controls), VLC, Discord, Telegram, Loggy3 recording, WhatsApp messaging/media, Gmail IMAP/SMTP (read & draft‑confirm), Playwright browser control, PC maintenance (app usage, temp clean, startup apps, health check), and strictly scoped **security recon** (`recon_scope`, `recon_scan`, `recon_report`)
 
 ---
 
@@ -98,15 +118,18 @@ In the Windows app, open **Settings → API Keys & Integrations** to save keys s
 
 ```text
 .
-├── agent.py                     # LiveKit Agents worker (242 tools, Native Audio, event bridge)
-├── prompts.py                   # Humanlike conversational prompt builder & rolling memory loader
+├── agent.py                     # LiveKit Agents worker (375 tools, Gemini 3.1 Live, event bridge)
+├── prompts.py                   # Humanlike prompt builder, emotion/presence/night-mode injection
+├── instant_router.py            # Fast local shortcut router for common voice intents
+├── safety_gate.py               # Global Esc×2 abort, 4 safety modes, confirmation & OTP gate
+├── singing_engine.py            # AI song covers, custom singing, LRC sync & SHA-256 cache
 ├── tools.py                     # Shared runtime hooks for reminders & scheduled tasks
 ├── requirements.txt             # Python dependencies
 ├── .env.example                 # Local development environment template
 ├── assets/                      # Icons, sounds, and 16:9 GitHub README banner
-├── Tools/                       # 40+ modular tool files (200+ desktop, vision & VS Code tools)
+├── Tools/                       # 70+ modular tool files (PDF, Media, RAG, Maps, Shop, Continuity, etc.)
 └── nova_ui/
-    ├── src/                     # SolidJS + Tailwind v4 + Three.js + LiveKit frontend
+    ├── src/                     # SolidJS + Tailwind v4 + Three.js/WebGL2 (7 orb editions) + drawers
     ├── dist/                  # Built production web bundle (generated via `npm run build`)
     ├── vendor/                # Locally bundled livekit-client UMD script
     ├── token_server.py          # Local aiohttp HTTP + WebSocket bridge & live terminal logger
@@ -187,10 +210,10 @@ End users only need to run `NovaVoiceAssistant-Setup.exe`, complete the first‑
 | Layer | Technology |
 |-------|------------|
 | **OS / Runtime** | Windows 10/11 x64, Python 3.10+ |
-| **AI / Voice** | LiveKit Agents, Google Gemini 2.5 Flash Native Audio Realtime, Ollama (local fallback), Tesseract OCR |
-| **Frontend** | SolidJS 1.9+, Tailwind CSS v4, Vite 6, Three.js 0.175, lucide-solid icons |
-| **Backend** | Python, aiohttp, PyInstaller, Inno Setup 6, Windows DPAPI |
-| **Desktop Automation** | 242 tools in `Tools/` (pyautogui, pygetwindow, win32com, mss, pytesseract, etc.) |
+| **AI / Voice** | LiveKit Agents, Google Gemini 3.1 Flash Live (`gemini-3.1-flash-live-preview`), OpenRouter Vision, Ollama (local fallback), Tesseract OCR, FastEmbed ONNX + LanceDB (Local RAG), WeSpeaker ResNet34 (Voice ID) |
+| **Frontend** | SolidJS 1.9+, Tailwind CSS v4, Vite 6, Three.js 0.175 + 7 WebGL2 orb editions, lucide-solid icons |
+| **Backend** | Python, aiohttp, PyInstaller, Inno Setup 6, Windows DPAPI, SQLite (`nova.db`) |
+| **Desktop Automation** | 375 tools in `Tools/` (pyautogui, pygetwindow, UIA, win32com, mss, pytesseract, PyMuPDF, FFmpeg, Playwright, httpx) |
 | **Media** | WebRTC, Web Audio API, MediaRecorder, Opus/VP8 audio codecs |
 | **Packaging** | PyInstaller (one‑folder exe), Inno Setup 6 (installer), `nova.spec` build spec |
 

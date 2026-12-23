@@ -42,7 +42,7 @@ export function Footer({
             </a>
 
             <p className="footer-brand-copy">
-              Real-time Gemini Live voice, hybrid screen and camera vision, and 242 Windows desktop automation tools secured by a local DPAPI vault.
+              Real-time Gemini 3.1 Live voice, emotion engine, hybrid RAG, continuity bridge, and 375 Windows desktop tools secured by a local DPAPI vault.
             </p>
 
             <div className="footer-quick-actions">
@@ -70,7 +70,7 @@ export function Footer({
               </li>
               <li>
                 <a href="#tools" onClick={() => onSectionLink('#tools')}>
-                  242 Assistant Tools
+                  375 Assistant Tools
                 </a>
               </li>
               <li>

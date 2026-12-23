@@ -114,7 +114,7 @@ export const ORB_STATES: OrbStateSpec[] = [
   {
     id: 'hard',
     label: 'Reasoning',
-    telemetry: 'state: thinking  model: gemini-2.5-flash  thinking_budget: 0',
+    telemetry: 'state: thinking  model: gemini-3.1-flash-live  thinking_budget: 0',
     morph: 0.92,
     ring: 0.2,
     spin: 1.65,
@@ -124,7 +124,7 @@ export const ORB_STATES: OrbStateSpec[] = [
   {
     id: 'tool',
     label: 'Tool call',
-    telemetry: 'state: tool  registry: 242 Windows modules  rings: active',
+    telemetry: 'state: tool  registry: 375 Windows modules  rings: active',
     morph: 0.38,
     ring: 1.0,
     spin: 1.25,
@@ -169,65 +169,65 @@ export const MANUAL_WORKFLOW_STEPS: TraceStep[] = [
 export const NOVA_WORKFLOW_STEPS: TraceStep[] = [
   {
     actor: 'Voice input',
-    detail: 'Speak in English, Hindi, or Hinglish over LiveKit WebRTC with instant barge-in.',
+    detail: 'Speak in English, Hindi, Hinglish, or Kannada with instant barge-in and emotion/night-mode awareness.',
   },
   {
     actor: 'Screen vision',
-    detail: 'screen_analyzer.py captures active window DPI context via mss and Gemini Vision.',
+    detail: 'screen_analyzer.py captures DPI-aware mss context with OpenRouter/Gemini Vision and Ollama fallback.',
   },
   {
     actor: 'Tool dispatch',
-    detail: 'agent.py routes across 242 Windows, VS Code, Excel, PDF, and messaging modules.',
+    detail: 'agent.py routes across 375 tools: PDF, Media, RAG, Maps, Shopping, Continuity, VS Code, and Excel.',
   },
   {
     actor: 'Live telemetry',
-    detail: 'Emoji terminal and SolidJS HUD log every tool call, latency figure, and UI diff.',
+    detail: '7 WebGL2 orb editions, live console panel, safety gate, and HUD drawers log every action.',
   },
 ];
 
 export const PINNED_MOMENTS: PinnedMoment[] = [
   {
     id: 'voice',
-    title: 'Native audio with instant barge-in',
+    title: 'Emotion-aware native audio & presence',
     summary:
-      'Bidirectional streaming voice runs over LiveKit WebRTC and Gemini 2.5 Flash Native Audio Realtime with thinking_budget set to zero, affective dialog, sliding-window context compression, and automatic Ollama tool-calling fallback when offline.',
-    source: 'agent.py  lk.chat + lk.control',
-    pipeline: 'LiveKit WebRTC -> Gemini Native Audio',
-    fallback: 'Ollama _make_text_tools',
+      'Bidirectional streaming voice runs over LiveKit WebRTC and Gemini 3.1 Flash Live with real-time emotion tracking (verbal cues + acoustic VoiceToneAnalyzer), human presence (greetings, resume, repair, day rhythm, recap), intelligent Night Mode (22:00–00:00), and five voice pillars across English, Hindi/Hinglish, and Kannada.',
+    source: 'agent.py  emotion_engine.py  night_mode.py  human_presence.py',
+    pipeline: 'LiveKit WebRTC -> Gemini 3.1 Flash Live',
+    fallback: 'Ollama + local TTS / instant router',
     latencyLabel: 'Streaming realtime',
     controlLabel: 'Space to toggle mic',
   },
   {
     id: 'vision',
-    title: 'Hybrid screen and camera vision',
+    title: 'Hybrid vision, RAG & rich HUD drawers',
     summary:
-      'DPI-aware mss screen capture reads your active window title via pygetwindow, analyzes the frame with Gemini 2.5 Flash Vision, and drops seamlessly to local Ollama (qwen3.5:2b or llava) or Tesseract OCR alongside live webcam frames.',
-    source: 'Tools/screen_analyzer.py  Tools/camera_analysis.py',
-    pipeline: 'mss + pygetwindow -> Gemini Vision',
+      'DPI-aware mss capture pairs with OpenRouter/Gemini Vision (Ollama and Tesseract OCR fallback). Interactive HUD drawers connect local hybrid RAG search (FastEmbed ONNX + LanceDB), Google Maps 3D flyovers, and Flipkart/Amazon.in/AJIO shopping co-pilot with hard checkout blocks.',
+    source: 'screen_analyzer.py  local_rag_tool.py  google_maps_tool.py  ecommerce_tool.py',
+    pipeline: 'mss + FastEmbed/LanceDB -> Drawers',
     fallback: 'Ollama vision -> Tesseract OCR',
-    latencyLabel: 'DPI-aware capture',
-    controlLabel: 'Vision drawer live',
+    latencyLabel: 'DPI-aware + offline RAG',
+    controlLabel: 'Vision / Knowledge / Maps / Shop',
   },
   {
-    id: 'pilot',
-    title: 'Pilot Mode with an immediate kill switch',
+    id: 'continuity',
+    title: 'Cross-device continuity & remote PC control',
     summary:
-      'Pilot Mode captures screen context, plans mouse and keyboard actions through Gemini function calling, updates the top-center Win32 Pilot Pill in real time, and halts instantaneously whenever you press Escape twice.',
-    source: 'nova_ui/win32_overlay.py  Tools/desktop_control.py',
-    pipeline: 'Screen context -> Function plan',
-    fallback: 'Global Esc x 2 hook',
-    latencyLabel: 'Win32 Pilot Pill',
+      'Pair your phone over local LAN using QR, TLS, SSE, and an offline-ready PWA with per-device revoke and redacted clipboard sync. Or control your PC securely from Telegram and WhatsApp with owner-only whitelists, voice notes, screenshots, and OTP/button safety approvals.',
+    source: 'Tools/continuity_bridge.py  Tools/remote_bridge.py  safety_gate.py',
+    pipeline: 'LAN TLS/QR PWA + Telegram/WhatsApp',
+    fallback: 'Owner whitelist + 4-digit OTP / Allow-Deny',
+    latencyLabel: 'Live SSE mirroring',
     controlLabel: 'Esc twice to halt',
   },
   {
     id: 'overlay',
-    title: 'Native desktop orb and browser watchdog',
+    title: '7 WebGL2 orb editions & safety gate',
     summary:
-      'Runs the SolidJS and Three.js HUD in Chrome or Edge app mode alongside a transparent 96x96 layered Win32 orb, Windows system tray menu, and a /ui/closing watchdog that shuts down agent, tray, and bridge cleanly on close.',
-    source: 'nova_ui/nova_launcher.py  nova_ui/win32_overlay.py',
+      'Choose from 7 visualizers (Neural, Classic, Sentinel Humanoid, Aether Matrix, Heart, Quantum Prism, Singularity) paired with a 96x96 Win32 orb, live console panel, pointer ripple overlay, 4 safety modes (dry-run, background, drive, guide), and clean /ui/closing shutdown.',
+    source: 'nova_ui/src/orb/  safety_gate.py  nova_ui/win32_overlay.py',
     pipeline: 'Chrome --app HUD + Win32 Tray',
-    fallback: '/ui/closing WebSocket watchdog',
-    latencyLabel: '96x96 layered orb',
+    fallback: 'Global Esc x 2 + 4 safety modes',
+    latencyLabel: '7 WebGL2 visualizers',
     controlLabel: 'Clean exit lifecycle',
   },
 ];
@@ -331,8 +331,8 @@ export const VOICE_PROFILES: VoiceProfile[] = [
   {
     name: 'Charon',
     character: 'Grounded, calm baritone suited for technical console work.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/charon.mp3',
     sampleTranscript:
       'Hello, I am Charon. Tell me what to build or debug, and I will handle your Windows workspace cleanly.',
@@ -340,8 +340,8 @@ export const VOICE_PROFILES: VoiceProfile[] = [
   {
     name: 'Aoede',
     character: 'Warm, clear cadence tuned for long conversational sessions.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/aoede.mp3',
     sampleTranscript:
       'Hi there, I am Aoede. We can switch smoothly between English, Hindi, and Hinglish whenever you like.',
@@ -349,8 +349,8 @@ export const VOICE_PROFILES: VoiceProfile[] = [
   {
     name: 'Kore',
     character: 'Crisp, balanced articulation for quick tool feedback.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/kore.mp3',
     sampleTranscript:
       'Hey, I am Kore. VS Code is focused, screen brightness is at forty percent, and your alerts are ready.',
@@ -358,8 +358,8 @@ export const VOICE_PROFILES: VoiceProfile[] = [
   {
     name: 'Puck',
     character: 'Upbeat, agile pacing with rapid turn handoff.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/puck.mp3',
     sampleTranscript:
       'Hey! I am Puck. Just say the word to open apps, read a PDF, or jump straight into your next task.',
@@ -367,8 +367,8 @@ export const VOICE_PROFILES: VoiceProfile[] = [
   {
     name: 'Fenrir',
     character: 'Deep, direct register built for focused desktop control.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/fenrir.mp3',
     sampleTranscript:
       'I am Fenrir. Your keys stay in the local DPAPI vault, and every desktop command runs on your mark.',
@@ -376,17 +376,17 @@ export const VOICE_PROFILES: VoiceProfile[] = [
   {
     name: 'Zephyr',
     character: 'Light, measured tone for quiet reading and summaries.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/zephyr.mp3',
     sampleTranscript:
       'Hello, I am Zephyr. Ready to read through your documents, check schedules, and keep things calm.',
   },
   {
     name: 'Leda',
-    character: 'Even, composed voice for onboarding and guided setup.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    character: 'Default locked voice — even, warm delivery with natural Indian pacing.',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/leda.mp3',
     sampleTranscript:
       'Welcome, I am Leda. Let us walk through voiceprint calibration and get your Nova HUD ready in moments.',
@@ -394,8 +394,8 @@ export const VOICE_PROFILES: VoiceProfile[] = [
   {
     name: 'Orus',
     character: 'Steady, low-fatigue delivery across extended coding sessions.',
-    languages: 'English, Hindi, Hinglish',
-    engine: 'Gemini 2.5 Flash Native Audio',
+    languages: 'English, Hindi, Hinglish, Kannada',
+    engine: 'Gemini 3.1 Flash Live',
     audioPath: 'audio/voices/orus.mp3',
     sampleTranscript:
       'Hi, I am Orus. I will stay concise during long coding sessions and chime in whenever you need a hand.',
@@ -416,10 +416,10 @@ export const SECURITY_LAYERS: SecurityLayer[] = [
     source: 'logs\\security.log',
   },
   {
-    title: 'Loopback-Only Bridge',
+    title: 'Loopback Bridge & Safety Gate',
     description:
-      'Binds strictly to 127.0.0.1 with Host header validation, strict localhost and Tauri Origin allowlisting, no-store headers, and optional X-Nova-Owner-Key protection.',
-    source: 'nova_ui/token_server.py',
+      'Binds strictly to 127.0.0.1 with Host/Origin checks and no-store headers, while safety_gate.py adds Esc × 2 abort, 4 safety modes (dry-run/background/drive/guide), and remote Allow/Deny or 4-digit OTP approvals.',
+    source: 'nova_ui/token_server.py  safety_gate.py',
   },
   {
     title: 'Per-Device Room Isolation',

@@ -20,7 +20,13 @@ const FAQ_ITEMS: FaqItem[] = [
     id: 'offline',
     question: 'Does Nova work offline?',
     answer:
-      'Live voice and Gemini screen analysis need an internet connection. When offline, Nova falls back to local Ollama for text and vision, and Tesseract OCR for screen text. Local tools such as files, Excel, VS Code, and reminders keep working without internet.',
+      'Live voice and cloud screen analysis need an internet connection. When offline, Nova falls back to local Ollama for text, vision, and RAG summaries, Tesseract OCR for screen text, and procedural focus soundscapes. Local tools such as files, Excel, PDF suite, FFmpeg media tools, VS Code, and reminders keep working without internet.',
+  },
+  {
+    id: 'continuity',
+    question: 'How do Continuity Bridge and remote PC control work?',
+    answer:
+      'Continuity Bridge pairs your phone over local LAN via QR, TLS, and SSE as an offline-ready PWA with per-device revoke and secret-redacted clipboard sync. Optional Telegram and WhatsApp remote control enforces an owner-only whitelist and asks for inline Approve/Deny buttons or a 4-digit OTP before high-risk actions.',
   },
   {
     id: 'requirements',
