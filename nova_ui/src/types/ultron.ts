@@ -346,3 +346,158 @@ export interface ContextSuggestionState {
   suggestions: string[];
   ts: number;
 }
+
+export interface MapLatLng {
+  lat: number;
+  lng: number;
+}
+
+export interface MapPlace {
+  id?: string;
+  name: string;
+  address?: string;
+  lat: number | null;
+  lng: number | null;
+  rating?: number | null;
+  ratingCount?: number;
+  category?: string;
+  openNow?: boolean | null;
+  priceLevel?: string;
+  mapsUri?: string;
+  streetViewUrl?: string;
+  vibeSummary?: string;
+  detourMinutes?: number;
+  corridorKm?: number;
+}
+
+export interface MapRouteOption {
+  label: string;
+  travelMode: string;
+  modeLabel: string;
+  avoidTolls?: boolean;
+  hasTolls?: boolean;
+  summary?: string;
+  durationSec: number;
+  durationText: string;
+  staticDurationSec?: number;
+  trafficDelayMin?: number;
+  distanceMeters: number;
+  distanceText: string;
+  encodedPolyline?: string;
+  polylineSample?: [number, number][];
+  start?: MapLatLng | null;
+  end?: MapLatLng | null;
+}
+
+export interface MapCommuteAlert {
+  title: string;
+  pillText?: string;
+  message: string;
+  leaveInMin: number;
+}
+
+export interface MapState {
+  type?: 'map_update';
+  mode: 'places' | 'preview_3d' | 'route';
+  title: string;
+  subtitle?: string;
+  origin?: string;
+  destination?: string;
+  center?: MapLatLng | null;
+  zoom?: number;
+  camera?: { range?: number; tilt?: number; heading?: number };
+  places?: MapPlace[];
+  route?: MapRouteOption | null;
+  alternatives?: MapRouteOption[];
+  tradeoffs?: string[];
+  streetViewUrl?: string;
+  deepLink?: string;
+  qrTarget?: string;
+  qrDataUrl?: string;
+  commuteAlert?: MapCommuteAlert | null;
+  autoOpen?: boolean;
+  ts: number;
+}
+
+export type ShoppingStore = 'flipkart' | 'amazon' | 'ajio';
+
+export interface ShoppingProduct {
+  id: string;
+  title: string;
+  store: ShoppingStore;
+  storeLabel?: string;
+  price: number | null;
+  priceFormatted: string;
+  originalPrice?: number | null;
+  originalPriceFormatted?: string | null;
+  discountPct?: number | null;
+  rating?: number | null;
+  ratingCount?: number | null;
+  deliveryEta?: string;
+  imageUrl?: string;
+  productUrl: string;
+  reviewSummary?: string;
+  sizes?: string[];
+  isApparel?: boolean;
+  inStock?: boolean;
+  fallback?: boolean;
+}
+
+export interface ShoppingCartItem {
+  id?: number;
+  productUrl: string;
+  store: ShoppingStore;
+  title: string;
+  price?: number | null;
+  priceFormatted?: string;
+  size?: string;
+  color?: string;
+  imageUrl?: string;
+  addedTs: number;
+}
+
+export interface PriceWatchItem {
+  id: number;
+  productUrl: string;
+  store: ShoppingStore;
+  title: string;
+  targetPrice: number;
+  targetPriceFormatted: string;
+  lastPrice?: number | null;
+  lastPriceFormatted?: string;
+  inStock?: boolean;
+  imageUrl?: string;
+  active?: boolean;
+  alertedAt?: number | null;
+  updatedTs?: number;
+}
+
+export interface ShoppingOrderUpdate {
+  store: ShoppingStore;
+  storeLabel: string;
+  subject: string;
+  status: string;
+  eta?: string;
+  date?: string;
+  snippet?: string;
+}
+
+export interface ShoppingState {
+  query: string;
+  stores: ShoppingStore[];
+  products: ShoppingProduct[];
+  cartItems: ShoppingCartItem[];
+  priceWatches: PriceWatchItem[];
+  orders: ShoppingOrderUpdate[];
+  lastAlerts: {
+    id: number;
+    store: ShoppingStore;
+    storeLabel: string;
+    title: string;
+    priceFormatted: string;
+    targetPriceFormatted: string;
+    reason: string;
+    productUrl: string;
+  }[];
+  ts: number;
+}

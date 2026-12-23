@@ -138,6 +138,11 @@ async def nova_browser_click(text: str) -> str:
     label = (text or "").strip()
     if not label:
         return "❌ Kis button/link pe click karna hai batao."
+    from safety_gate import check_checkout_action
+
+    checkout_block = check_checkout_action(label)
+    if checkout_block:
+        return f"🛑 {checkout_block}"
     if _RISKY_CLICK_RE.search(label):
         from safety_gate import guard_action
 
@@ -156,8 +161,13 @@ async def nova_browser_type(field: str, value: str, press_enter: bool = False) -
     """Type into a browser field by placeholder/label (refuses password fields)."""
     if not _playwright_available():
         return _missing_msg()
-    if re.search(r"password|passcode|pin|cvv|otp|card", field or "", re.I):
-        return "🔒 Password/PIN/OTP/card field mein main kabhi type nahi karta."
+    if re.search(r"password|passcode|pin|cvv|otp|card|upi|vpa|expir", field or "", re.I):
+        return "🔒 Password/PIN/OTP/UPI/card field mein main kabhi type nahi karta."
+    from safety_gate import check_checkout_action
+
+    checkout_block = check_checkout_action(field, is_input=True)
+    if checkout_block:
+        return f"🛑 {checkout_block}"
     try:
         def _do(page: Any) -> None:
             loc = page.get_by_placeholder(field).or_(page.get_by_label(field)).first

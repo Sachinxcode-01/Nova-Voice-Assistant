@@ -18,12 +18,14 @@ import {
   type ChatThread,
   type ContextSuggestionState,
   type EffortLevel,
+  type MapState,
   type ModelOption,
   type OrbState,
   type Phase,
   type PilotState,
   type RoutePath,
   type SelfTestState,
+  type ShoppingState,
   type SystemStats,
   type ToolFeedItem,
   type TranscriptMessage,
@@ -254,6 +256,19 @@ const [micOn, setMicOn] = createSignal<boolean>(false);
 const [followUpSec, setFollowUpSec] = createSignal<number>(0);
 const [heardLive, setHeardLive] = createSignal<string>('');
 const [visionOpen, setVisionOpen] = createSignal<boolean>(false);
+const [mapsOpen, setMapsOpen] = createSignal<boolean>(false);
+const [mapState, setMapState] = createSignal<MapState | null>(null);
+const [shoppingOpen, setShoppingOpen] = createSignal<boolean>(false);
+const [shoppingState, setShoppingState] = createSignal<ShoppingState>({
+  query: '',
+  stores: ['flipkart', 'amazon', 'ajio'],
+  products: [],
+  cartItems: [],
+  priceWatches: [],
+  orders: [],
+  lastAlerts: [],
+  ts: 0,
+});
 const [activityOpen, setActivityOpen] = createSignal<boolean>(false);
 const [settingsOpen, setSettingsOpen] = createSignal<boolean>(false);
 const [tourOpen, setTourOpen] = createSignal<boolean>(!loadSavedSettings().tourDone);
@@ -791,6 +806,46 @@ function handleBackendMessage(msg: Record<string, any>) {
         } else {
           setContextSuggestion(null);
         }
+      }
+      break;
+    }
+    case 'map_update': {
+      const next = msg as MapState;
+      setMapState({ ...next, ts: typeof next.ts === 'number' ? next.ts : Date.now() });
+      if (next.autoOpen !== false) {
+        setMapsOpen(true);
+      }
+      break;
+    }
+    case 'shopping_update': {
+      const mode = String(msg.mode || 'search');
+      const d = (msg.data && typeof msg.data === 'object' ? msg.data : {}) as Record<string, any>;
+      const ts = typeof msg.ts === 'number' ? msg.ts : Date.now();
+      setShoppingState((prev) => ({
+        ...prev,
+        ...(mode === 'search'
+          ? {
+            query: typeof d.query === 'string' ? d.query : prev.query,
+            stores: Array.isArray(d.stores) ? d.stores : prev.stores,
+            products: Array.isArray(d.products) ? d.products : prev.products,
+          }
+          : {}),
+        ...(mode === 'cart_added' && Array.isArray(d.cartItems)
+          ? { cartItems: d.cartItems }
+          : {}),
+        ...(mode === 'price_alert'
+          ? {
+            priceWatches: Array.isArray(d.watches) ? d.watches : prev.priceWatches,
+            lastAlerts: Array.isArray(d.alerts) && d.alerts.length > 0 ? d.alerts : prev.lastAlerts,
+          }
+          : {}),
+        ...(mode === 'orders' && Array.isArray(d.orders)
+          ? { orders: d.orders }
+          : {}),
+        ts,
+      }));
+      if (msg.autoOpen !== false && (mode === 'search' || mode === 'cart_added' || mode === 'orders')) {
+        setShoppingOpen(true);
       }
       break;
     }
@@ -1516,6 +1571,16 @@ function setVisionOpenTracked(v: boolean) {
   setVisionOpen(v);
 }
 
+function setMapsOpenTracked(v: boolean) {
+  if (mapsOpen() !== v) sendWs('ui_event', { action: 'Maps Drawer', detail: v ? 'Opened' : 'Closed' });
+  setMapsOpen(v);
+}
+
+function setShoppingOpenTracked(v: boolean) {
+  if (shoppingOpen() !== v) sendWs('ui_event', { action: 'Shopping Drawer', detail: v ? 'Opened' : 'Closed' });
+  setShoppingOpen(v);
+}
+
 function setDeepResearchTracked(v: boolean) {
   if (deepResearch() !== v) sendWs('ui_event', { action: 'Deep Research', detail: v ? 'Enabled' : 'Disabled' });
   setDeepResearch(v);
@@ -1546,6 +1611,14 @@ export const ultronStore = {
   heardLive,
   visionOpen,
   setVisionOpen: setVisionOpenTracked,
+  mapsOpen,
+  setMapsOpen: setMapsOpenTracked,
+  mapState,
+  setMapState,
+  shoppingOpen,
+  setShoppingOpen: setShoppingOpenTracked,
+  shoppingState,
+  setShoppingState,
   activityOpen,
   setActivityOpen,
   settingsOpen,

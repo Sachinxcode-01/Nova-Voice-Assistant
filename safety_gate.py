@@ -63,6 +63,50 @@ _NO_RE = re.compile(
     re.I,
 )
 
+# Explicit hard-stop guardrails for e-commerce checkout & payment actions.
+# These are NEVER allowed to run automatically (even if NOVA_SAFETY_AUTO_APPROVE=1).
+BLOCKED_CHECKOUT_CLICK_RE = re.compile(
+    r"(?:"
+    r"\bbuy\s*now\b|"
+    r"\bproceed\s+to\s+buy\b|"
+    r"\bproceed\s+to\s+check\s*out\b|"
+    r"\bplace\s+(?:your\s+)?order\b|"
+    r"\bpay\s*now\b|"
+    r"\bcomplete\s+(?:your\s+)?payment\b|"
+    r"\bmake\s+payment\b|"
+    r"\bconfirm\s+(?:your\s+)?(?:order|purchase|payment)\b|"
+    r"\bsubmit\s+order\b|"
+    r"\b(?:1|one)[\s-]*click\s+buy\b|"
+    r"\bbuy\s+with\s+(?:1|one)[\s-]*click\b|"
+    r"\bcheckout\s+(?:now|confirm|and\s+pay)\b|"
+    r"\border\s+now\b|"
+    r"\bcontinue\s+to\s+payment\b"
+    r")",
+    re.I,
+)
+BLOCKED_PAYMENT_INPUT_RE = re.compile(
+    r"(?:"
+    r"\bupi\b|\bvpa\b|"
+    r"\bcard\s*(?:number|no\.?|num|holder|pin)\b|"
+    r"\b(?:credit|debit)\s*card\b|"
+    r"\bcvv\b|\bcvc\b|\bsecurity\s+code\b|"
+    r"\bexpir(?:y|ation)(?:\s+date)?\b|\bexp\s*date\b|"
+    r"\bnet\s*banking\b|\bwallet\s*pin\b|\bmpin\b|"
+    r"\brazorpay\b|\bphonepe\b|\bpaytm\b|\bgpay\b|\bgoogle\s*pay\b|\bbhim\b|"
+    r"\bpay(?:ment)?\s*(?:method|option|password|otp|pin)\b|"
+    r"\benter\s+otp\b"
+    r")",
+    re.I,
+)
+ALLOWED_CART_RE = re.compile(
+    r"\b(?:add\s+to\s+(?:cart|bag)|move\s+to\s+(?:cart|bag)|go\s+to\s+(?:cart|bag))\b",
+    re.I,
+)
+CHECKOUT_URL_RE = re.compile(
+    r"(?:/checkout|/payment|/pay/|/buy/|/order/confirm|razorpay\.com|payu\.in|phonepe\.com)",
+    re.I,
+)
+
 
 def _state_path() -> Path:
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_STATE_HOME") or str(Path.home())
@@ -515,8 +559,94 @@ async def require_confirmation(
     return await safety_gate.require_confirmation(tool_name, summary, timeout)
 
 
+def is_checkout_blocked(
+    label: str = "",
+    *,
+    field_type: str = "",
+    url: str = "",
+    selector: str = "",
+    is_input: bool = False,
+) -> tuple[bool, str]:
+    """Return (blocked, reason) for prohibited checkout, Buy Now, or payment actions.
+
+    Add to Cart / Add to Bag actions are explicitly permitted; Buy Now,
+    Proceed to Buy, Place Order, UPI/card inputs, and payment confirmations
+    are unconditionally blocked.
+    """
+    combined = " ".join(part for part in (label, field_type, selector) if part).strip()
+    low_combined = combined.lower()
+
+    if BLOCKED_PAYMENT_INPUT_RE.search(low_combined):
+        return (
+            True,
+            "Blocked by checkout safety guardrail: automated entry or clicks on "
+            "UPI, card, CVV, OTP, or payment fields are prohibited.",
+        )
+
+    if is_input and CHECKOUT_URL_RE.search(url or ""):
+        return (
+            True,
+            "Blocked by checkout safety guardrail: automated input on checkout "
+            "or payment pages is prohibited.",
+        )
+
+    if BLOCKED_CHECKOUT_CLICK_RE.search(low_combined):
+        return (
+            True,
+            f"Blocked by checkout safety guardrail: '{label or combined}' is a "
+            "checkout/order action. Please review the cart and complete payment manually.",
+        )
+
+    if url and CHECKOUT_URL_RE.search(url) and not ALLOWED_CART_RE.search(low_combined):
+        if re.search(r"\b(?:pay|place|confirm|proceed|complete|submit|order|buy)\b", low_combined):
+            return (
+                True,
+                "Blocked by checkout safety guardrail: automated confirmation on a "
+                "checkout or payment page is prohibited.",
+            )
+
+    return (False, "")
+
+
+def check_checkout_action(
+    label: str = "",
+    *,
+    field_type: str = "",
+    url: str = "",
+    selector: str = "",
+    is_input: bool = False,
+) -> Optional[str]:
+    """Return a refusal message if blocked by checkout safety, else None."""
+    blocked, reason = is_checkout_blocked(
+        label, field_type=field_type, url=url, selector=selector, is_input=is_input
+    )
+    if blocked:
+        print(f"🛑 [CHECKOUT-GUARD] {reason}", flush=True)
+        return reason
+    return None
+
+
+def assert_checkout_safe(
+    label: str = "",
+    *,
+    field_type: str = "",
+    url: str = "",
+    selector: str = "",
+    is_input: bool = False,
+) -> None:
+    """Raise PermissionError when an action violates checkout safety guardrails."""
+    reason = check_checkout_action(
+        label, field_type=field_type, url=url, selector=selector, is_input=is_input
+    )
+    if reason:
+        raise PermissionError(reason)
+
+
 async def guard_action(tool_name: str, summary: str) -> Optional[str]:
     """Return None when the action may run, or a short message when blocked."""
+    checkout_block = check_checkout_action(summary)
+    if checkout_block:
+        return f"🛑 {tool_name}: {checkout_block}"
     if await require_confirmation(tool_name, summary):
         return None
     mode = get_mode()
@@ -539,4 +669,11 @@ if __name__ == "__main__":
     assert gate.state_dict()["mode_label"] == "Drive"
     gate.mode = "background"
     assert "mode" in gate.state_dict()
+    assert is_checkout_blocked("Buy Now")[0] is True
+    assert is_checkout_blocked("Proceed to Buy")[0] is True
+    assert is_checkout_blocked("Place Order")[0] is True
+    assert is_checkout_blocked("UPI ID", is_input=True)[0] is True
+    assert is_checkout_blocked("Card Number", is_input=True)[0] is True
+    assert is_checkout_blocked("Add to Cart")[0] is False
+    assert is_checkout_blocked("Add to Bag")[0] is False
     print("safety_gate self-test OK:", gate.state_dict()["mode_label"])

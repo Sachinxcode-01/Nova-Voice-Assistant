@@ -2,9 +2,11 @@ import {
   Crosshair,
   Eye,
   History,
+  MapPin,
   Mic,
   MicOff,
   Settings2,
+  ShoppingBag,
   Sparkles,
   Square,
   X,
@@ -29,6 +31,8 @@ import { SingularityOrb } from '../../orb/SingularityOrb';
 import type { OrbEngine } from '../../orb/sharedWebgl';
 import { ultronStore } from '../../state/ultronStore';
 import { CORE_EDITIONS, type CoreMode } from '../../types/ultron';
+import { MapsDrawer } from '../MapsDrawer';
+import { ShoppingDrawer } from '../ShoppingDrawer';
 import { ActivityDrawer } from './ActivityDrawer';
 import { SettingsDrawer } from './SettingsDrawer';
 import { SupportModal } from './SupportModal';
@@ -122,6 +126,14 @@ export function VoiceHud() {
       if (e.key === 'Escape') {
         if (ultronStore.visionOpen()) {
           ultronStore.setVisionOpen(false);
+          return;
+        }
+        if (ultronStore.mapsOpen()) {
+          ultronStore.setMapsOpen(false);
+          return;
+        }
+        if (ultronStore.shoppingOpen()) {
+          ultronStore.setShoppingOpen(false);
           return;
         }
         if (ultronStore.settingsOpen()) {
@@ -425,6 +437,28 @@ export function VoiceHud() {
             onClick={() => ultronStore.setVisionOpen(!ultronStore.visionOpen())}
           >
             <Eye size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.mapsOpen() }}
+            aria-label={ultronStore.mapsOpen() ? 'Close maps drawer' : 'Open maps drawer'}
+            title="Maps, 3D previews, live traffic routes & phone QR handoff"
+            onClick={() => ultronStore.setMapsOpen(!ultronStore.mapsOpen())}
+          >
+            <MapPin size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.shoppingOpen() }}
+            aria-label={ultronStore.shoppingOpen() ? 'Close shopping drawer' : 'Open shopping drawer'}
+            title="Shopping Co-Pilot: compare Flipkart, Amazon.in & AJIO"
+            onClick={() => ultronStore.setShoppingOpen(!ultronStore.shoppingOpen())}
+          >
+            <ShoppingBag size={18} />
           </button>
 
           <button
@@ -1120,6 +1154,12 @@ export function VoiceHud() {
       </Show>
       <Show when={ultronStore.visionOpen()}>
         <VisionMode />
+      </Show>
+      <Show when={ultronStore.mapsOpen()}>
+        <MapsDrawer />
+      </Show>
+      <Show when={ultronStore.shoppingOpen()}>
+        <ShoppingDrawer />
       </Show>
       <Show when={ultronStore.activityOpen()}>
         <ActivityDrawer />

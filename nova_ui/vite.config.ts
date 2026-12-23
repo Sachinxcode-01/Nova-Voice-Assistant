@@ -18,6 +18,8 @@ export default defineConfig({
       '/config': 'http://127.0.0.1:8787',
       '/analyze-screen': 'http://127.0.0.1:8787',
       '/voiceprint': 'http://127.0.0.1:8787',
+      '/maps': 'http://127.0.0.1:8787',
+      '/shopping': 'http://127.0.0.1:8787',
       '/api': 'http://127.0.0.1:8787',
     },
   },

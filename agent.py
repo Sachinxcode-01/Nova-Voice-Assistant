@@ -211,7 +211,7 @@ from Tools.multi_task import execute_multi_task
 from Tools.generate_ai_image import generate_ai_image
 from Tools.code_generator import generate_and_type_code, run_file_in_vscode
 from Tools.news_provider import get_top_news
-from Tools.youtube_videos import play_media
+from Tools.youtube_videos import download_youtube, get_youtube_info, play_media
 from Tools.reminder import (
     cancel_reminder,
     pop_due_reminders,
@@ -295,6 +295,22 @@ from Tools.pdf_suite import (
     summarize_pdf,
     translate_pdf,
     pdf_to_markdown,
+)
+from Tools.media_suite import (
+    video_to_audio,
+    convert_video,
+    convert_audio,
+    video_to_gif,
+    compress_video,
+    trim_media,
+    merge_media,
+    edit_video_audio,
+    extract_video_frames,
+    images_to_video,
+    transform_video,
+    add_subtitles,
+    get_media_info,
+    batch_convert_media,
 )
 from Tools.click_on_text import (
     click_on_screen_text,
@@ -509,6 +525,15 @@ from Tools.calendar_brief import (
     get_calendar_events,
     get_morning_brief,
 )
+from Tools.google_maps_tool import (
+    check_upcoming_commute_alerts,
+    emit_map_event,
+    find_along_route,
+    get_route_briefing,
+    preview_place_3d,
+    search_places,
+    send_route_via_whatsapp,
+)
 from Tools.memory_bank import forget_fact, recall_facts, remember_fact
 from Tools.nova_store import (
     archive_memory_turns,
@@ -579,6 +604,13 @@ from Tools.continuity_bridge import (
     stop_continuity_bridge,
 )
 from Tools.voice_id import forget_my_voice, voice_id_status
+from Tools.ecommerce_tool import (
+    add_to_cart,
+    check_order_status,
+    search_products,
+    shop_from_screen,
+    track_product_price,
+)
 
 
 def _get_log_path() -> str:
@@ -631,6 +663,7 @@ class UltimateAdvancedNova(Agent):
         self._seen_notifications: set = set()
         self._notifications_primed = False
         self._notification_task: Optional[asyncio.Task] = None
+        self._commute_task: Optional[asyncio.Task] = None
 
         tool_list = [
             search_web,
@@ -642,6 +675,8 @@ class UltimateAdvancedNova(Agent):
             manage_window,
             list_windows,
             play_media,
+            download_youtube,
+            get_youtube_info,
             press_key,
             write_in_notepad,
             desktop_control,
@@ -746,6 +781,21 @@ class UltimateAdvancedNova(Agent):
             summarize_pdf,
             translate_pdf,
             pdf_to_markdown,
+            # Full Video & Audio Converter Suite
+            video_to_audio,
+            convert_video,
+            convert_audio,
+            video_to_gif,
+            compress_video,
+            trim_media,
+            merge_media,
+            edit_video_audio,
+            extract_video_frames,
+            images_to_video,
+            transform_video,
+            add_subtitles,
+            get_media_info,
+            batch_convert_media,
             create_here,
             # Vision & screen intelligence
             analyze_screen,
@@ -977,6 +1027,12 @@ class UltimateAdvancedNova(Agent):
             get_calendar_events,
             add_calendar_event,
             get_morning_brief,
+            # Google Maps, 3D preview, live routes & phone handoff
+            search_places,
+            preview_place_3d,
+            get_route_briefing,
+            find_along_route,
+            send_route_via_whatsapp,
             check_email,
             draft_email,
             # PC maintenance & usage
@@ -998,6 +1054,12 @@ class UltimateAdvancedNova(Agent):
             nova_browser_type,
             voice_id_status,
             forget_my_voice,
+            # E-Commerce Shopping Co-Pilot (Flipkart, Amazon.in, AJIO)
+            search_products,
+            add_to_cart,
+            track_product_price,
+            shop_from_screen,
+            check_order_status,
         ]
 
         super().__init__(
@@ -1162,6 +1224,51 @@ class UltimateAdvancedNova(Agent):
                 )
         if self._reminder_task is None or self._reminder_task.done():
             self._reminder_task = asyncio.create_task(self._monitor_reminders())
+        try:
+            import tools
+
+            tools.start_price_watch_scheduler()
+        except Exception as _pw_err:
+            logger.debug(f"Price-watch scheduler not started: {_pw_err}")
+        if os.getenv("NOVA_COMMUTE_ALERTS", "1").strip().lower() not in (
+            "0",
+            "false",
+            "no",
+        ):
+            if self._commute_task is None or self._commute_task.done():
+                self._commute_task = asyncio.create_task(self._monitor_commute_alerts())
+
+    async def _monitor_commute_alerts(self):
+        """Poll today's calendar for physical-location events and emit proactive commute warnings."""
+        while True:
+            try:
+                if (
+                    os.getenv("GOOGLE_CALENDAR_ICS", "").strip().startswith("https://")
+                    and not self._night_mode.is_active()
+                ):
+                    alerts = await check_upcoming_commute_alerts()
+                    for alert in alerts:
+                        map_ev = alert.get("mapEvent")
+                        if isinstance(map_ev, dict):
+                            await emit_map_event(map_ev)
+                        spoken = str(alert.get("message") or "").strip()
+                        if spoken and self._current_session:
+                            try:
+                                await _speak_instruction(
+                                    self._current_session,
+                                    f"Deliver this proactive commute warning warmly in one brief sentence in the active conversation language: {spoken}",
+                                )
+                            except Exception as e:
+                                logger.debug(f"Commute alert speech failed: {e}")
+                        await self._log_conversation(
+                            "System", f"Commute alert: {spoken}"
+                        )
+                await asyncio.sleep(300)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.debug(f"Commute monitor paused: {e}")
+                await asyncio.sleep(300)
 
     async def _monitor_notifications(self):
         """Poll Windows notifications every 4s and announce only newly arrived ones."""
@@ -2425,7 +2532,10 @@ async def entrypoint(ctx: agents.JobContext):
                         if is_resume_command(txt):
                             interrupted = agent._presence.consume_interrupted_reply()
                             if interrupted:
-                                print("↩️ [RESUME] Picking up interrupted thought.", flush=True)
+                                print(
+                                    "↩️ [RESUME] Picking up interrupted thought.",
+                                    flush=True,
+                                )
                                 asyncio.create_task(
                                     _speak_instruction(
                                         session,
@@ -2449,7 +2559,10 @@ async def entrypoint(ctx: agents.JobContext):
                             return
                         # #4 Repair & trust cue when user is frustrated with Nova
                         if detect_repair_needed(txt):
-                            print("🤝 [REPAIR] Detected user frustration with Nova — switching to repair stance.", flush=True)
+                            print(
+                                "🤝 [REPAIR] Detected user frustration with Nova — switching to repair stance.",
+                                flush=True,
+                            )
                             rep_instr = build_agent_instruction(
                                 app_notes_state.get("title") or "",
                                 emotion_context=agent._emotion.format_prompt_block(),
@@ -2921,6 +3034,12 @@ async def entrypoint(ctx: agents.JobContext):
             pass
         try:
             safety_gate.stop_listener()
+        except Exception:
+            pass
+        try:
+            import tools
+
+            tools.stop_price_watch_scheduler()
         except Exception:
             pass
         for task in (

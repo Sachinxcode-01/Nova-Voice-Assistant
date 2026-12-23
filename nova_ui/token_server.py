@@ -1214,6 +1214,8 @@ class BridgeHub:
         self.last_emotion_state: dict[str, Any] | None = None
         self.last_care_checkin: dict[str, Any] | None = None
         self.last_night_mode_state: dict[str, Any] | None = None
+        self.last_map_state: dict[str, Any] | None = None
+        self.last_shopping_state: dict[str, Any] | None = None
         self.safety_state: dict[str, Any] = {
             "mode": "background",
             "mode_label": "Background",
@@ -2085,6 +2087,10 @@ async def handle_ws(request: web.Request) -> web.WebSocketResponse:
     await ws.send_str(
         json.dumps({"type": "stats", "data": read_stats(HUB.first_word_s)})
     )
+    if HUB.last_map_state is not None:
+        await ws.send_str(json.dumps(HUB.last_map_state))
+    if HUB.last_shopping_state is not None:
+        await ws.send_str(json.dumps(HUB.last_shopping_state))
 
     try:
         async for msg in ws:
@@ -2851,11 +2857,274 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                     else ""
                 )
                 _tlog("LATENCY", f"response={HUB.first_word_s:.2f}s{avg_lbl}")
+        elif etype == "map_update":
+            HUB.last_map_state = ev
+            _tlog(
+                "MAPS",
+                f"{ev.get('mode', 'map')}: {str(ev.get('title') or '')[:80]}",
+            )
+            alert = ev.get("commuteAlert")
+            if isinstance(alert, dict):
+                pill_text = str(alert.get("pillText") or alert.get("title") or "Commute alert")[:36]
+                win32 = _AGENT_HOOKS.get("win32_shell")
+                if win32 and not HUB.pilot_active:
+                    try:
+                        win32.set_pilot(True, "ready", 1, pill_text, 0.0)
+                        loop = asyncio.get_running_loop()
+
+                        def _hide_commute_pill() -> None:
+                            if not HUB.pilot_active:
+                                try:
+                                    win32.set_pilot(False, "done", 1, "ready", 0.0)
+                                except Exception:
+                                    pass
+
+                        loop.call_later(12.0, _hide_commute_pill)
+                    except Exception:
+                        pass
+        elif etype == "shopping_update":
+            HUB.last_shopping_state = ev
+            mode = str(ev.get("mode") or "search")
+            sdata = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+            if mode == "search":
+                count = len(sdata.get("products") or [])
+                summary = f"search '{str(sdata.get('query') or '')[:40]}' -> {count} items"
+            elif mode == "cart_added":
+                item = sdata.get("item") if isinstance(sdata.get("item"), dict) else {}
+                summary = f"cart_added -> {str(item.get('title') or '')[:50]}"
+            elif mode == "price_alert":
+                alerts = sdata.get("alerts") or []
+                summary = f"price_alert -> {len(alerts)} alert(s), {len(sdata.get('watches') or [])} watch(es)"
+            else:
+                summary = f"{mode} -> {len(sdata.get('orders') or [])} update(s)"
+            _tlog("TOOL", f"shopping_update({summary})")
+            pill_text = ""
+            if mode == "price_alert":
+                alerts = sdata.get("alerts") or []
+                if alerts and isinstance(alerts[0], dict):
+                    pill_text = f"Drop: {str(alerts[0].get('title') or '')[:18]} {alerts[0].get('priceFormatted', '')}"[:36]
+            elif mode == "cart_added":
+                item = sdata.get("item") if isinstance(sdata.get("item"), dict) else {}
+                pill_text = f"In cart: {str(item.get('title') or 'item')[:26]}"[:36]
+            if pill_text:
+                win32 = _AGENT_HOOKS.get("win32_shell")
+                if win32 and not HUB.pilot_active:
+                    try:
+                        win32.set_pilot(True, "ready", 1, pill_text, 0.0)
+                        loop = asyncio.get_running_loop()
+
+                        def _hide_shop_pill() -> None:
+                            if not HUB.pilot_active:
+                                try:
+                                    win32.set_pilot(False, "done", 1, "ready", 0.0)
+                                except Exception:
+                                    pass
+
+                        loop.call_later(10.0, _hide_shop_pill)
+                    except Exception:
+                        pass
         elif etype == "error":
             HUB.ai_model_connected = False
             _tlog("ERROR", str(ev.get("message") or ev), err=True)
         await HUB.broadcast(ev)
     return web.json_response({"ok": True})
+
+
+async def handle_maps_config(_request: web.Request) -> web.Response:
+    """Return non-sensitive Maps UI configuration (never leaks server-only GOOGLE_API_KEY)."""
+    browser_key = _clean_val("GOOGLE_MAPS_API_KEY")
+    has_server_key = bool(browser_key or _clean_val("GOOGLE_API_KEY"))
+    return web.json_response(
+        {
+            "ok": True,
+            "hasKey": has_server_key,
+            "hasBrowserKey": bool(browser_key),
+            "apiKey": browser_key,
+            "lastMap": HUB.last_map_state,
+        }
+    )
+
+
+async def handle_maps_streetview(request: web.Request) -> web.Response:
+    """Proxy Street View Static API thumbnail server-side so no API key appears in the DOM."""
+    key = _clean_val("GOOGLE_MAPS_API_KEY") or _clean_val("GOOGLE_API_KEY")
+    if not key:
+        return web.json_response({"ok": False, "error": "Maps API key not configured"}, status=503)
+    lat_raw = request.query.get("lat", "").strip()
+    lng_raw = request.query.get("lng", "").strip()
+    try:
+        lat = float(lat_raw)
+        lng = float(lng_raw)
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+            raise ValueError("out of range")
+    except ValueError:
+        return web.json_response({"ok": False, "error": "Invalid lat/lng"}, status=400)
+    size_raw = request.query.get("size", "640x320").strip()
+    size = size_raw if size_raw in ("640x320", "480x240", "640x360", "320x180") else "640x320"
+    sv_url = "https://maps.googleapis.com/maps/api/streetview"
+    params = {
+        "size": size,
+        "location": f"{lat:.6f},{lng:.6f}",
+        "fov": "85",
+        "pitch": "5",
+        "source": "outdoor",
+        "key": key,
+    }
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=8)) as session:
+            async with session.get(sv_url, params=params) as resp:
+                if resp.status != 200:
+                    return web.Response(status=502, text="Street View unavailable")
+                body = await resp.read()
+                ctype = resp.headers.get("Content-Type", "image/jpeg")
+                return web.Response(body=body, content_type=ctype.split(";", 1)[0])
+    except Exception:
+        return web.Response(status=502, text="Street View request failed")
+
+
+async def handle_shopping_state(_request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.ecommerce_tool import get_shopping_state
+
+    return web.json_response({"ok": True, **await asyncio.to_thread(get_shopping_state)})
+
+
+async def handle_shopping_search(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.ecommerce_tool import search_products_impl
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    query = str((body or {}).get("query") or "").strip()
+    stores = (body or {}).get("stores")
+    max_price_raw = (body or {}).get("maxPrice")
+    max_price = int(max_price_raw) if isinstance(max_price_raw, (int, float)) and max_price_raw > 0 else None
+    sort_by = str((body or {}).get("sortBy") or "relevance")
+    _tlog("TOOL", f"search_products(query={query[:60]!r}, sort={sort_by})")
+    res = await search_products_impl(
+        query,
+        stores=stores if isinstance(stores, list) else None,
+        max_price=max_price,
+        sort_by=sort_by,
+    )
+    return web.json_response(res, status=200 if res.get("ok") else 400)
+
+
+async def handle_shopping_cart_add(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.ecommerce_tool import add_to_cart_impl
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    url = str((body or {}).get("productUrl") or "").strip()
+    store = str((body or {}).get("store") or "").strip()
+    size = str((body or {}).get("size") or "").strip()
+    color = str((body or {}).get("color") or "").strip()
+    title = str((body or {}).get("title") or "").strip()
+    price_raw = (body or {}).get("price")
+    price = int(price_raw) if isinstance(price_raw, (int, float)) and price_raw > 0 else None
+    image_url = str((body or {}).get("imageUrl") or "").strip()
+    _tlog("TOOL", f"add_to_cart(store={store!r}, size={size!r}, color={color!r})")
+    res = await add_to_cart_impl(
+        url, store=store, size=size, color=color, title=title, price=price, image_url=image_url
+    )
+    code = 200 if res.get("ok") else (403 if res.get("blocked") else 400)
+    return web.json_response(res, status=code)
+
+
+async def handle_shopping_watch_add(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.ecommerce_tool import list_price_watches, save_price_watch
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    url = str((body or {}).get("productUrl") or "").strip()
+    store = str((body or {}).get("store") or "").strip()
+    title = str((body or {}).get("title") or "").strip()
+    image_url = str((body or {}).get("imageUrl") or "").strip()
+    try:
+        target_price = int((body or {}).get("targetPrice") or 0)
+    except (TypeError, ValueError):
+        target_price = 0
+    price_raw = (body or {}).get("currentPrice")
+    current_price = int(price_raw) if isinstance(price_raw, (int, float)) and price_raw > 0 else None
+    if not url or target_price <= 0:
+        return web.json_response({"ok": False, "error": "productUrl and positive targetPrice required"}, status=400)
+    watch = await asyncio.to_thread(
+        save_price_watch, url, store, target_price, title, current_price, image_url
+    )
+    watches = await asyncio.to_thread(list_price_watches, True)
+    _tlog("TOOL", f"track_product_price(store={store!r}, target={target_price})")
+    ev = {
+        "type": "shopping_update",
+        "mode": "price_alert",
+        "data": {"watches": watches, "added": watch, "alerts": []},
+        "autoOpen": False,
+        "ts": int(time.time() * 1000),
+    }
+    HUB.last_shopping_state = ev
+    await HUB.broadcast(ev)
+    return web.json_response({"ok": True, "watch": watch, "watches": watches})
+
+
+async def handle_shopping_watch_delete(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.ecommerce_tool import delete_price_watch, list_price_watches
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        watch_id = int((body or {}).get("id") or 0)
+    except (TypeError, ValueError):
+        watch_id = 0
+    deleted = await asyncio.to_thread(delete_price_watch, watch_id) if watch_id > 0 else False
+    watches = await asyncio.to_thread(list_price_watches, True)
+    ev = {
+        "type": "shopping_update",
+        "mode": "price_alert",
+        "data": {"watches": watches, "alerts": []},
+        "autoOpen": False,
+        "ts": int(time.time() * 1000),
+    }
+    HUB.last_shopping_state = ev
+    await HUB.broadcast(ev)
+    return web.json_response({"ok": deleted, "watches": watches})
+
+
+async def handle_shopping_orders(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.ecommerce_tool import fetch_order_status_emails
+
+    store = (request.query.get("store") or "all").strip()
+    try:
+        orders = await asyncio.to_thread(fetch_order_status_emails, store, 8)
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc), "orders": []}, status=500)
+    _tlog("TOOL", f"check_order_status(store={store!r}) -> {len(orders)} update(s)")
+    ev = {
+        "type": "shopping_update",
+        "mode": "orders",
+        "data": {"store": store, "orders": orders},
+        "autoOpen": False,
+        "ts": int(time.time() * 1000),
+    }
+    HUB.last_shopping_state = ev
+    await HUB.broadcast(ev)
+    return web.json_response({"ok": True, "orders": orders})
 
 
 async def handle_ui_closing(_request: web.Request) -> web.Response:
@@ -3045,6 +3314,8 @@ async def _cors_middleware(request: web.Request, handler):
             "/analyze-screen",
             "/voiceprint",
             "/agent",
+            "/maps",
+            "/shopping",
             "/diagnostics",
             "/update",
             "/continuity",
@@ -3077,6 +3348,14 @@ def build_app() -> web.Application:
     app.router.add_get("/diagnostics/export", handle_diagnostics_export)
     app.router.add_get("/update/check", handle_update_check)
     app.router.add_post("/agent/event", handle_agent_event)
+    app.router.add_get("/maps/config", handle_maps_config)
+    app.router.add_get("/maps/streetview", handle_maps_streetview)
+    app.router.add_get("/shopping/state", handle_shopping_state)
+    app.router.add_post("/shopping/search", handle_shopping_search)
+    app.router.add_post("/shopping/cart/add", handle_shopping_cart_add)
+    app.router.add_post("/shopping/watches/add", handle_shopping_watch_add)
+    app.router.add_post("/shopping/watches/delete", handle_shopping_watch_delete)
+    app.router.add_get("/shopping/orders/check", handle_shopping_orders)
     app.router.add_get("/safety/state", handle_safety_state)
     app.router.add_get("/continuity/state", handle_continuity_state)
     app.router.add_post("/continuity/start", handle_continuity_start)
