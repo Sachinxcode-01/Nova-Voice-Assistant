@@ -725,17 +725,25 @@ def _execute_power_action(action: str) -> str:
         return asyncio.run(lock_pc())
     if sys_name == "Windows":
         if action == "sleep":
-            ctypes.windll.powrprof.SetSuspendState(False, False, False)
+            ok = int(ctypes.windll.powrprof.SetSuspendState(False, False, False) or 0)
+            if not ok:
+                raise RuntimeError("Windows rejected the sleep request (SetSuspendState returned 0).")
             return "Sleep signal sent."
         if action == "hibernate":
-            subprocess.Popen(["shutdown", "/h"])
+            proc = subprocess.run(["shutdown", "/h"], capture_output=True, text=True, check=False)
+            if proc.returncode != 0:
+                raise RuntimeError(f"Hibernate failed (code {proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
             return "Hibernating PC."
         if action == "restart":
-            subprocess.Popen(["shutdown", "/r", "/t", "5"])
-            return "PC restarting in 5 seconds."
+            proc = subprocess.run(["shutdown", "/r", "/t", "10"], capture_output=True, text=True, check=False)
+            if proc.returncode != 0:
+                raise RuntimeError(f"Restart failed (code {proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
+            return "PC restarting in 10 seconds."
         if action == "shutdown":
-            subprocess.Popen(["shutdown", "/s", "/t", "5"])
-            return "PC shutting down in 5 seconds."
+            proc = subprocess.run(["shutdown", "/s", "/t", "10"], capture_output=True, text=True, check=False)
+            if proc.returncode != 0:
+                raise RuntimeError(f"Shutdown failed (code {proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
+            return "PC shutting down in 10 seconds."
     elif sys_name == "Linux":
         if action == "restart":
             subprocess.Popen(["systemctl", "reboot"])
