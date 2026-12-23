@@ -276,3 +276,34 @@ class Win32InputPoller:
                 last_pos = pos
             except Exception:
                 pass
+
+
+def get_active_window_info() -> dict[str, Any]:
+    """Return active foreground window title and user idle time in seconds."""
+    if sys.platform != "win32":
+        return {"title": "", "idle_s": 0.0}
+    title = ""
+    idle_s = 0.0
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if hwnd:
+            length = int(user32.GetWindowTextLengthW(hwnd) or 0)
+            if length > 0:
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buf, length + 1)
+                title = (buf.value or "").strip()
+    except Exception:
+        title = ""
+    try:
+        class _LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+        info = _LASTINPUTINFO(cbSize=ctypes.sizeof(_LASTINPUTINFO))
+        if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            elapsed_ms = (ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF
+            idle_s = max(0.0, elapsed_ms / 1000.0)
+    except Exception:
+        idle_s = 0.0
+    return {"title": title, "idle_s": round(idle_s, 1)}
+

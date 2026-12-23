@@ -163,6 +163,8 @@ from Tools.human_presence import (
     is_resume_command,
 )
 from Tools.night_mode import night_mode, parse_night_mode_command
+from Tools.proactive_presence import is_proactive_enabled, proactive_presence
+from win32_polling import get_active_window_info
 from Tools.offline_voice import (
     is_offline_fallback_enabled,
     offline_voice_engine,
@@ -606,6 +608,7 @@ from Tools.companion_tools import (
 )
 from Tools.power_tools import (
     clipboard_monitor,
+    error_watcher,
     get_last_detected_error,
     paste_clipboard_entry,
     search_clipboard_history,
@@ -1747,6 +1750,10 @@ async def entrypoint(ctx: agents.JobContext):
         "no",
     ):
         clipboard_monitor.start()
+    if is_proactive_enabled() and os.getenv(
+        "NOVA_ERROR_WATCHER_AUTOSTART", "1"
+    ).strip().lower() not in ("0", "false", "no"):
+        error_watcher.start()
     try:
         start_rag_watcher()
     except Exception as _rag_exc:
@@ -2113,6 +2120,8 @@ async def entrypoint(ctx: agents.JobContext):
             await asyncio.sleep(2.0)
             try:
                 if idle["busy"] or idle["last_user_at"] is None:
+                    continue
+                if proactive_presence.should_suppress_idle():
                     continue
                 state = str(getattr(session, "agent_state", "") or "").lower()
                 if state not in ("listening", "idle"):
@@ -2798,6 +2807,7 @@ async def entrypoint(ctx: agents.JobContext):
                                 )
                         except Exception:
                             pass
+                        _need_instr_refresh = False
                         try:
                             _ar = evaluate_auto_roast(
                                 clean_text,
@@ -2811,16 +2821,7 @@ async def entrypoint(ctx: agents.JobContext):
                                     f"trigger={_ar['trigger']} flavor={_ar['flavor']}",
                                     flush=True,
                                 )
-                                _ar_instr = build_agent_instruction(
-                                    app_notes_state.get("title") or "",
-                                    emotion_context=agent._emotion.format_prompt_block(),
-                                    night_context=agent._night_mode.format_prompt_block(),
-                                    presence_context=agent._presence.format_presence_block(),
-                                    auto_roast_context=format_auto_roast_block(),
-                                )
-                                asyncio.create_task(
-                                    _queue_instruction_update(_ar_instr, force=True)
-                                )
+                                _need_instr_refresh = True
                         except Exception:
                             pass
                         _mark_user_activity(clean_text, remember=True)
@@ -2854,7 +2855,36 @@ async def entrypoint(ctx: agents.JobContext):
                                     _sync_emotion(emo_snap, emo_changed)
                                 )
                         except Exception:
+                            emo_snap = agent._emotion.snapshot()
+                        try:
+                            _bc = agent._presence.build_backchannel_cue(
+                                clean_text,
+                                mood=emo_snap.mood,
+                                language=os.getenv("LAN", "auto"),
+                                speech_duration_s=float(latency.get("detect_s") or 0.0),
+                            )
+                            if _bc is not None:
+                                print(
+                                    f'👂 [LISTEN] backchannel="{_bc["phrase"]}" mood={_bc["mood"]}',
+                                    flush=True,
+                                )
+                                _need_instr_refresh = True
+                        except Exception:
                             pass
+                        if _need_instr_refresh:
+                            try:
+                                _live_instr = build_agent_instruction(
+                                    app_notes_state.get("title") or "",
+                                    emotion_context=agent._emotion.format_prompt_block(),
+                                    night_context=agent._night_mode.format_prompt_block(),
+                                    presence_context=agent._presence.format_presence_block(),
+                                    auto_roast_context=format_auto_roast_block(),
+                                )
+                                asyncio.create_task(
+                                    _queue_instruction_update(_live_instr, force=True)
+                                )
+                            except Exception:
+                                pass
                         # Proactive suggestion based on learned per-app and sequence patterns.
                         asyncio.create_task(
                             _emit_context_suggestions(
@@ -2862,7 +2892,9 @@ async def entrypoint(ctx: agents.JobContext):
                             )
                         )
                     else:
-                        if clear_auto_roast():
+                        _cleared_ar = clear_auto_roast()
+                        _cleared_bc = agent._presence.clear_backchannel()
+                        if _cleared_ar or _cleared_bc:
                             _clean_instr = build_agent_instruction(
                                 app_notes_state.get("title") or "",
                                 emotion_context=agent._emotion.format_prompt_block(),
@@ -3076,8 +3108,76 @@ async def entrypoint(ctx: agents.JobContext):
                 )
                 if nm_trans is not None:
                     await _apply_night_transition(nm_state, nm_trans, nm_restored)
-                title = await asyncio.to_thread(foreground_window_title)
+                win_info = await asyncio.to_thread(get_active_window_info)
+                title = str(
+                    win_info.get("title") or ""
+                ).strip() or await asyncio.to_thread(foreground_window_title)
+                idle_s = float(win_info.get("idle_s") or 0.0)
                 safety_gate.set_target(title)
+                nm_snap = agent._night_mode.snapshot()
+                pro_res = await asyncio.to_thread(
+                    proactive_presence.tick,
+                    window_title=title,
+                    error_info=error_watcher.last_error(),
+                    idle_s=idle_s,
+                    night_mode_override=nm_snap.override,
+                    night_mode_active=nm_snap.active,
+                )
+                if pro_res.transitions:
+                    print(
+                        f"🤝 [PROACTIVE] transitions={pro_res.transitions} "
+                        f"focus={pro_res.focus_mode} call={pro_res.on_call} late_coding={pro_res.late_coding_quiet}",
+                        flush=True,
+                    )
+                    asyncio.create_task(
+                        agent._emit_bridge_event(
+                            {
+                                "type": "focus_mode_state",
+                                "state": {
+                                    "category": pro_res.category,
+                                    "onCall": pro_res.on_call,
+                                    "focusMode": pro_res.focus_mode,
+                                    "lateCodingQuiet": pro_res.late_coding_quiet,
+                                },
+                            }
+                        )
+                    )
+                    instr = build_agent_instruction(
+                        title,
+                        emotion_context=agent._emotion.format_prompt_block(),
+                        night_context=agent._night_mode.format_prompt_block(),
+                        presence_context=agent._presence.format_presence_block(),
+                        proactive_context=proactive_presence.format_prompt_block(),
+                    )
+                    await _queue_instruction_update(instr)
+                if pro_res.nudges:
+                    sess_state = str(getattr(session, "agent_state", "") or "").lower()
+                    if sess_state in ("listening", "idle") and not pro_res.on_call:
+                        nudge = pro_res.nudges[0]
+                        print(
+                            f"👉 [PROACTIVE] nudge={nudge['kind']}",
+                            flush=True,
+                        )
+                        asyncio.create_task(
+                            agent._emit_bridge_event(
+                                {
+                                    "type": "proactive_nudge",
+                                    "kind": nudge["kind"],
+                                }
+                            )
+                        )
+                        nudge_instr = (
+                            f"Proactive gentle tap-on-the-shoulder cue: {nudge['prompt']} "
+                            "Speak softly and naturally in one short sentence (under 20 words) "
+                            "in the active conversation language (default Hindi; Kannada or another "
+                            "language only if explicitly requested). Do not call any tools or mention modes."
+                        )
+                        try:
+                            await asyncio.wait_for(
+                                _speak_instruction(session, nudge_instr), timeout=25.0
+                            )
+                        except Exception as pro_err:
+                            logger.debug("Proactive nudge speak skipped: %s", pro_err)
                 if title != app_notes_state["title"]:
                     app_notes_state["title"] = title
                     app_name = normalize_app_name(title)
@@ -3271,6 +3371,11 @@ async def entrypoint(ctx: agents.JobContext):
             pass
         try:
             safety_gate.stop_listener()
+        except Exception:
+            pass
+        try:
+            proactive_presence.restore_volume()
+            error_watcher.stop()
         except Exception:
             pass
         try:

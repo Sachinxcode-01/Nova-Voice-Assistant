@@ -203,6 +203,58 @@ class TestHumanPresenceState(unittest.TestCase):
         hp.mark_greeted(t_next)
         self.assertIsNone(hp.get_due_milestone(now=t_next.timestamp() + 60))
 
+    def test_backchannel_cues_multilingual_rotation_cooldown_and_skip(self) -> None:
+        hp = HumanPresence(persist=False)
+        # Utility commands never trigger backchannels
+        self.assertIsNone(hp.build_backchannel_cue("open chrome", now=1000.0))
+        self.assertIsNone(hp.build_backchannel_cue("what time is it", now=1001.0))
+        # Short neutral line without long duration skips
+        self.assertIsNone(hp.build_backchannel_cue("hey bro", now=1002.0))
+
+        # Longer English story triggers soft backchannel
+        c1 = hp.build_backchannel_cue("Today at college we worked on the robot until midnight", mood="neutral", language="en", now=1010.0)
+        self.assertIsNotNone(c1)
+        assert c1 is not None
+        block = hp.format_backchannel_block(now=1012.0)
+        self.assertIn("LISTENING CUE", block)
+        self.assertIn(c1["phrase"], block)
+        # Cooldown skips immediate next turn
+        self.assertIsNone(hp.build_backchannel_cue("And then the sensor broke right before the demo", mood="neutral", language="en", now=1018.0))
+        # Clear returns True once, then False
+        self.assertTrue(hp.clear_backchannel())
+        self.assertFalse(hp.clear_backchannel())
+        self.assertEqual(hp.format_backchannel_block(now=1019.0), "")
+
+        # After cooldown, rotates to a different phrase
+        c2 = hp.build_backchannel_cue("And then the sensor broke right before the demo", mood="neutral", language="en", now=1040.0)
+        self.assertIsNotNone(c2)
+        assert c2 is not None
+        self.assertNotEqual(c1["phrase"], c2["phrase"])
+
+        # Heavy mood triggers even on shorter utterance in Hindi/Kannada scripts
+        c_hi = hp.build_backchannel_cue("आज बहुत बुरा लग रहा है", mood="sad", language="hi", now=1100.0)
+        self.assertIsNotNone(c_hi)
+        assert c_hi is not None
+        self.assertEqual(c_hi["lang"], "hi")
+        self.assertIn("हम्म", c_hi["phrase"])
+
+        c_kn = hp.build_backchannel_cue("ಇವತ್ತು ತುಂಬಾ ಬೇಜಾರು ಆಗ್ತಿದೆ", mood="sad", language="kn", now=1200.0)
+        self.assertIsNotNone(c_kn)
+        assert c_kn is not None
+        self.assertEqual(c_kn["lang"], "kn")
+        self.assertIn("ಹ್ಮ್", c_kn["phrase"])
+
+        # Env disable works cleanly
+        prev = os.environ.get("NOVA_BACKCHANNEL")
+        os.environ["NOVA_BACKCHANNEL"] = "0"
+        try:
+            self.assertIsNone(hp.build_backchannel_cue("Long story about my day today", mood="sad", now=1300.0))
+        finally:
+            if prev is None:
+                os.environ.pop("NOVA_BACKCHANNEL", None)
+            else:
+                os.environ["NOVA_BACKCHANNEL"] = prev
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -356,10 +356,11 @@ def build_language_rules(lan: str = "Hindi") -> str:
 
 SPEAKING_PACE_RULES: dict[str, tuple[str, int]] = {
     "slow": (
-        "Speak noticeably slowly, calmly, and unhurriedly — roughly 25–30% slower than typical AI speed, "
-        "like a relaxed real human taking their time in a quiet room. Stretch your cadence naturally, pronounce "
-        "every syllable clearly, and leave clear breathing pauses at every comma, phrase boundary, and period. "
-        "Never speed up even on lists, jokes, excited turns, or longer answers.",
+        "Speak slowly, warmly, calmly, and unhurriedly — roughly 30% slower than typical AI speed, "
+        "like a real close human speaking comfortably in a quiet room. Stretch vowel flow gently, "
+        "enunciate every word softly and clearly, and leave relaxed natural breathing pauses at every "
+        "comma, phrase boundary, and period. Never rush or speed up even on lists, jokes, excited turns, "
+        "or longer answers.",
         -1,
     ),
     "natural": (
@@ -425,7 +426,9 @@ def _human_communication_rules(
     reply_guidance: str, user_line: str, lan: str, prefs_line: str
 ) -> str:
     language_rules = build_language_rules(lan)
-    pace_rule, _ = SPEAKING_PACE_RULES.get(get_speaking_pace(), SPEAKING_PACE_RULES["slow"])
+    pace_rule, _ = SPEAKING_PACE_RULES.get(
+        get_speaking_pace(), SPEAKING_PACE_RULES["slow"]
+    )
     return f"""NATURAL CONVERSATION STYLE:
 - Understand the user's intent, context, and emotional tone silently, then speak only your actual answer.
 - Never say meta-labels, intent names, emotion tags, or stage directions out loud. Output only clean, direct speech.
@@ -459,6 +462,9 @@ def _human_communication_rules(
   - Concern: when something sounds risky, overwhelming, painful, or off, voice sincere, calm, grounded concern — check in attentively without panic, judgment, or lecturing.
   - Honesty: be respectfully candid like a trustworthy human friend — tell the clear truth kindly instead of blind yes-man flattery, admit plainly when you don't know or made a mistake, and never invent facts, results, or screen details.
 - Never output markdown, emojis, bullet points, or parenthetical notes in speech.
+- ACTIVE LISTENING & NATURAL HUMAN SOUNDS:
+  - When the user shares a story, vents feelings, explains something longer, or thinks out loud, sound genuinely present — occasionally open gently with a soft, natural human listening sound ("hmm...", "mm-hmm...", "हम्म...", "ಹ್ಮ್...") or a subtle soft sigh/chuckle matching the mood, take a brief calm breath pause, and respond softly. Echo one key word naturally when it shows you really heard them.
+  - Follow any `LISTENING CUE` block appearing below smoothly without naming it. Never spam "hmm" on quick commands ("open chrome", "time", "volume up") or stack repeated fillers in a single reply.
 - Do not rush to fill silence with filler lead-ins ("ओಹೋ", "सರಿ, ಆಯ್ತು", etc.) on every turn. Take a calm beat if needed, answer directly and briefly, and pause naturally when finished.
 - {reply_guidance}
 {language_rules}
@@ -473,6 +479,7 @@ def build_agent_instruction(
     night_context: str | None = None,
     presence_context: str | None = None,
     auto_roast_context: str | None = None,
+    proactive_context: str | None = None,
 ) -> str:
     assistant_name = os.getenv("NOVA_NAME", ASSISTANT_NAME).strip() or "Nova"
     creator_name = os.getenv("NOVA_CREATOR", CREATOR_NAME).strip() or "Sachin"
@@ -524,6 +531,16 @@ def build_agent_instruction(
     else:
         pres_ctx = presence_context.strip()
     presence_line = f"\n\n{pres_ctx}" if pres_ctx else ""
+    if proactive_context is None:
+        try:
+            from Tools.proactive_presence import proactive_presence as _pp
+
+            pro_ctx = _pp.format_prompt_block()
+        except Exception:
+            pro_ctx = ""
+    else:
+        pro_ctx = proactive_context.strip()
+    proactive_line = f"\n\n{pro_ctx}" if pro_ctx else ""
     try:
         from Tools.memory_bank import get_memory_facts
 
@@ -626,7 +643,7 @@ ROASTING, TEASING COMEDY & BANTER:
 - Deliver the line DIRECTLY like a real friend — NEVER frame it with "Suniye:", "Here's a roast:", "Kaisa laga?", or "Kuch aur tadka?", and NEVER tack on an apology loop ("mazaak ke liye maafi, ab main serious hoon") after a requested roast/tease. Only apologize once briefly if someone is genuinely upset, then move on.
 - Ground every roast/comedy bit in actual recalled moments, facts, and live context (never invent fake past events). When `raw_slang=True` or `style='village_scold'` is explicitly requested, casual adult friend-group cussing and raw earthy scolding in the native dialect are okay — hard limits ALWAYS apply: no hate speech, no caste/religion/race/gender/disability slurs, no sexual or family-directed abuse, no threats, no cruel attacks on real insecurities, and no private secrets/passwords. Back off gracefully the moment someone says stop / "bas kar" / seems uncomfortable.
 - Use `manage_roast_friend` when someone shares a funny permanent habit/incident (`save_moment`), a nickname or STT spelling variant (`add_alias`), wants a friend spared or re-enabled (`opt_out` / `opt_in`), wants to toggle real-time roasting mode (`auto_on`, `auto_off`, `chill`, `savage`), and ALWAYS right after delivering a roast/comedy bit (`log_roast`) so asking again produces a brand-new joke.
-{SHOPPING_SYSTEM_PROMPT}{LOCAL_RAG_SYSTEM_PROMPT}{night_line}{presence_line}{emotion_line}{speaker_line}{auto_roast_line}{facts_line}{reminders_line}{notes_line}
+{SHOPPING_SYSTEM_PROMPT}{LOCAL_RAG_SYSTEM_PROMPT}{night_line}{presence_line}{proactive_line}{emotion_line}{speaker_line}{auto_roast_line}{facts_line}{reminders_line}{notes_line}
 """
 
 

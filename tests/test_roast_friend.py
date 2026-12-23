@@ -442,7 +442,7 @@ class TestRoastFriendTool(unittest.TestCase):
         self.assertEqual(prompts.get_speaking_pace(), "brisk")
         self.assertIn("upbeat, crisp", prompts.build_agent_instruction(""))
         self.assertEqual(prompts.set_speaking_pace_value("slow"), "slow")
-        self.assertIn("25–30% slower", prompts.build_agent_instruction(""))
+        self.assertIn("30% slower", prompts.build_agent_instruction(""))
         self.assertIsNone(prompts.set_speaking_pace_value("warp_speed"))
 
 

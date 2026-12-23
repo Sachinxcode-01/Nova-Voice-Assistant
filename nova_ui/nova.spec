@@ -199,6 +199,7 @@ _OPTIONAL_ML_DIRS = frozenset({
     "torch", "torchaudio", "torchvision", "transformers",
     "huggingface_hub", "safetensors", "numba", "llvmlite",
     "librosa", "sklearn", "rotary_embedding_torch",
+    "hf_xet", "tokenizers", "botocore", "boto3", "s3transfer",
 })
 _OPTIONAL_GPU_DLLS = frozenset({
     "onnxruntime_providers_cuda.dll",
@@ -243,6 +244,7 @@ a = Analysis(
         "torch", "torchaudio", "torchvision", "transformers",
         "huggingface_hub", "safetensors", "numba", "llvmlite",
         "librosa", "sklearn", "rotary_embedding_torch",
+        "hf_xet", "tokenizers", "botocore", "boto3", "s3transfer",
         "tensorflow", "pytest", "ruff", "sphinx",
         # Keep doctest: pyrect (imported by pygetwindow / Tools.manage_windows) imports it at top level.
         "pydoc", "lib2to3", "test", "unittest.test",

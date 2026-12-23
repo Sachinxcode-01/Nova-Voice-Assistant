@@ -16,6 +16,7 @@ Pure stdlib + `Tools.nova_store` (zero UI changes, zero extra API calls):
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -28,6 +29,8 @@ _KV_KEY = "human_presence_v1"
 _RECONNECT_GAP_S = 120.0
 _AWAY_LONG_S = 24 * 3600.0
 _RESUME_TTL_S = 300.0  # 5 min window to smoothly pick back up an interrupted thought
+_BACKCHANNEL_DEFAULT_COOLDOWN_S = 22.0
+_BACKCHANNEL_TTL_S = 18.0
 _MAX_VIBE_NOTES = 12
 _MAX_DAILY_DAYS = 14
 _MAX_MILESTONES = 10
@@ -107,6 +110,69 @@ _VIBE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
+# #3b Plain task commands skip listening backchannels ("hmm...") so replies stay crisp.
+_COMMAND_SKIP_RE = re.compile(
+    r"^(?:(?:hey|ok|okay|nova|please)[,\s]+)*"
+    r"(?:open|close|launch|search|google|play|pause|resume|stop|next|previous|"
+    r"scroll|click|double\s+click|right\s+click|type|write|press|zoom|switch|"
+    r"mute|unmute|volume|brightness|screenshot|lock|shutdown|restart|"
+    r"what(?:'s|\s+is)\s+(?:the\s+)?(?:time|date|weather)|set\s+reminder|"
+    r"yes|yeah|yep|no|nope|okay|ok|thanks|thank\s+you)[\s.!?]*\b",
+    re.I,
+)
+
+# Natural rotating active-listening sounds (never robotic, never repeated back-to-back).
+_BACKCHANNEL_BANK: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "en": {
+        "heavy": ("hmm...", "mm... yeah", "hmmm... I hear you"),
+        "excited": ("oh, nice...", "oh, really?", "mm, love that..."),
+        "playful": ("heh, hmm...", "oh wait...", "mm-hmm..."),
+        "thinking": ("hmm...", "hmmm, let me see...", "mm... right"),
+        "story": ("mm-hmm...", "hmm...", "hmm, yeah..."),
+    },
+    "hi": {
+        "heavy": ("हम्म...", "हम्म... समझ रही हूँ", "अच्छा... हम्म..."),
+        "excited": ("अरे वाह...", "ओह, सच में?", "हम्म, बढ़िया..."),
+        "playful": ("हम्म, अच्छा...", "अरे...", "हम्म..."),
+        "thinking": ("हम्म...", "हम्म... देखते हैं...", "अच्छा..."),
+        "story": ("हम्म...", "हम्म, हाँ...", "अच्छा, हम्म..."),
+    },
+    "kn": {
+        "heavy": ("ಹ್ಮ್...", "ಹ್ಮ್... ಅರ್ಥ ಆಗ್ತಿದೆ...", "ಅಯ್ಯೋ... ಹ್ಮ್..."),
+        "excited": ("ಓಹ್, ನಿಜವಾ?", "ಹ್ಮ್, ಸಖತ್...", "ಓಹ್, ಚೆನ್ನಾಗಿದೆ..."),
+        "playful": ("ಹ್ಮ್, ಸರಿ...", "ಓಹ್...", "ಹ್ಮ್..."),
+        "thinking": ("ಹ್ಮ್...", "ಹ್ಮ್... ನೋಡೋಣ...", "ಸರಿ, ಹ್ಮ್..."),
+        "story": ("ಹ್ಮ್...", "ಹ್ಮ್, ಹೌದು...", "ಹ್ಮ್, ಆಮೇಲೆ..."),
+    },
+}
+
+
+def _detect_backchannel_lang(text: str, configured: str = "auto") -> str:
+    if any("\u0c80" <= ch <= "\u0cff" for ch in (text or "")):
+        return "kn"
+    if any("\u0900" <= ch <= "\u097f" for ch in (text or "")):
+        return "hi"
+    low = (configured or "").lower()
+    if "kannada" in low or low in ("kn", "kn-in"):
+        return "kn"
+    if "hindi" in low or "hinglish" in low or low in ("hi", "hi-in"):
+        return "hi"
+    return "en"
+
+
+def _backchannel_bucket(mood: str) -> str:
+    m = (mood or "neutral").strip().lower()
+    if m in _HEAVY_MOODS:
+        return "heavy"
+    if m in ("excited", "proud", "happy"):
+        return "excited"
+    if m == "playful":
+        return "playful"
+    if m == "confused":
+        return "thinking"
+    return "story"
+
+
 _DAY_RHYTHMS: Dict[str, str] = {
     "morning": (
         "DAY RHYTHM (morning): Bring fresh, soft, encouraging start-of-day warmth — "
@@ -176,6 +242,10 @@ class HumanPresence:
         self._milestones: List[Dict[str, Any]] = []
         self._interrupted_text: str = ""
         self._interrupted_at: float = 0.0
+        self._active_backchannel: Optional[Dict[str, Any]] = None
+        self._last_backchannel_at: float = 0.0
+        self._last_backchannel_phrase: str = ""
+        self._backchannel_idx: int = 0
         if persist:
             self._load()
 
@@ -509,13 +579,102 @@ class HumanPresence:
         with self._lock:
             return list(self._vibe_notes[-limit:])
 
+    # --- #8 Active listening / human backchanneling ("hmm...", "mm-hmm", humming) ---
+
+    def build_backchannel_cue(
+        self,
+        text: str,
+        *,
+        mood: str = "neutral",
+        language: str = "auto",
+        speech_duration_s: float = 0.0,
+        now: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Arm a subtle one-shot listening cue ('hmm...', 'mm-hmm...') for natural human turns."""
+        if os.getenv("NOVA_BACKCHANNEL", "1").strip().lower() in ("0", "false", "no"):
+            with self._lock:
+                self._active_backchannel = None
+            return None
+
+        clean = " ".join((text or "").split()).strip()
+        if not clean or _COMMAND_SKIP_RE.match(clean):
+            return None
+
+        words = len(clean.split())
+        m = (mood or "neutral").strip().lower()
+        is_heavy = m in _HEAVY_MOODS
+        if words < 6 and speech_duration_s < 3.5 and not is_heavy:
+            return None
+
+        ts = time.time() if now is None else float(now)
+        try:
+            cd = max(8.0, min(180.0, float(os.getenv("NOVA_BACKCHANNEL_COOLDOWN_SEC", str(_BACKCHANNEL_DEFAULT_COOLDOWN_S)))))
+        except ValueError:
+            cd = _BACKCHANNEL_DEFAULT_COOLDOWN_S
+
+        with self._lock:
+            if self._last_backchannel_at > 0 and (ts - self._last_backchannel_at) < cd:
+                return None
+            lang_key = _detect_backchannel_lang(clean, language)
+            bucket = _backchannel_bucket(m)
+            choices = _BACKCHANNEL_BANK[lang_key][bucket]
+            # Rotate so Nova never repeats the exact same listening sound back-to-back.
+            phrase = choices[self._backchannel_idx % len(choices)]
+            if phrase == self._last_backchannel_phrase and len(choices) > 1:
+                self._backchannel_idx += 1
+                phrase = choices[self._backchannel_idx % len(choices)]
+            self._backchannel_idx += 1
+            self._last_backchannel_phrase = phrase
+            self._last_backchannel_at = ts
+            cue: Dict[str, Any] = {
+                "phrase": phrase,
+                "mood": m,
+                "bucket": bucket,
+                "lang": lang_key,
+                "expires_at": ts + _BACKCHANNEL_TTL_S,
+            }
+            self._active_backchannel = cue
+            return dict(cue)
+
+    def clear_backchannel(self) -> bool:
+        """Clear the active one-shot backchannel cue; return True if one was armed."""
+        with self._lock:
+            had = self._active_backchannel is not None
+            self._active_backchannel = None
+            return had
+
+    def format_backchannel_block(self, now: Optional[float] = None) -> str:
+        """Render a compact one-shot human active-listening cue."""
+        with self._lock:
+            cue = self._active_backchannel
+            if not cue:
+                return ""
+            ts = time.time() if now is None else float(now)
+            if ts >= float(cue.get("expires_at", 0.0)):
+                self._active_backchannel = None
+                return ""
+            phrase = str(cue["phrase"])
+            bucket = str(cue.get("bucket", "story"))
+        tone_map = {
+            "heavy": "very soft, warm, empathetic low hum/murmur",
+            "excited": "bright, smiling, genuinely intrigued tone",
+            "playful": "soft amused chuckle/hmm before responding",
+            "thinking": "gentle thoughtful hum while considering what they said",
+            "story": "soft relaxed attentive hum showing you really heard them",
+        }
+        return (
+            f"LISTENING CUE (THIS TURN ONLY): Open gently with a soft, natural \"{phrase}\" "
+            f"in a {tone_map.get(bucket, 'warm natural tone')}, take a tiny unhurried breath pause, "
+            "then continue your short warm reply slowly. Do not repeat it mid-sentence."
+        )
+
     def format_presence_block(
         self,
         *,
         dt: Optional[datetime] = None,
         repair_needed: bool = False,
     ) -> str:
-        """Render a compact prompt block for day rhythm, vibe notes, and repair stance."""
+        """Render a compact prompt block for day rhythm, vibe notes, listening cue, and repair stance."""
         lines: List[str] = []
         if repair_needed:
             lines.append(format_repair_guidance())
@@ -529,6 +688,9 @@ class HumanPresence:
         if notes:
             items = "; ".join(f"[{n['kind']}] {n['text']}" for n in notes)
             lines.append(f"SHARED VIBE & INSIDE NOTES (honor subtly): {items}")
+        bc_line = self.format_backchannel_block()
+        if bc_line:
+            lines.append(bc_line)
         return "\n".join(lines)
 
 

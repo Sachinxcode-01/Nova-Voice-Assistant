@@ -2920,6 +2920,16 @@ async def handle_agent_event(request: web.Request) -> web.Response:
         elif etype == "care_checkin":
             HUB.last_care_checkin = ev
             _tlog("CARE", f"check-in: {ev.get('kind', 'general')}")
+        elif etype == "proactive_nudge":
+            _tlog("PROACTIVE", f"nudge: {ev.get('kind', 'general')}")
+        elif etype == "focus_mode_state":
+            st = ev.get("state")
+            if isinstance(st, dict):
+                _tlog(
+                    "FOCUS",
+                    f"cat={st.get('category', 'other')} "
+                    f"focus={bool(st.get('focusMode'))} call={bool(st.get('onCall'))}",
+                )
         elif etype == "night_mode_state":
             st = ev.get("state")
             if isinstance(st, dict):
