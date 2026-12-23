@@ -15,6 +15,7 @@ Combines:
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from collections import deque
@@ -37,8 +38,14 @@ from Tools.nova_store import (
 _PROFILES_KV_KEY = "roast_profiles"
 _INTERRUPTION_COOLDOWN_S = 90.0
 _INTERRUPTION_WINDOW_S = 180.0
+_AUTO_ROAST_DEFAULT_COOLDOWN_S = 45.0
+_AUTO_ROAST_BACKOFF_PAUSE_S = 300.0
+_AUTO_ROAST_TTL_S = 18.0
 _last_interruption_roast_ts: float = 0.0
 _interruption_times: deque[float] = deque(maxlen=20)
+_last_auto_roast_ts: float = 0.0
+_backoff_until_ts: float = 0.0
+_active_auto_roast: dict[str, Any] | None = None
 
 _MIN_TOKEN_LEN = 3
 _MAX_FACTS = 15
@@ -110,6 +117,76 @@ _ROAST_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Plain utility/task commands should stay helpful and crisp — never auto-roast them.
+_PLAIN_TASK_RE = re.compile(
+    r"^(?:(?:hey|ok|okay|nova|please)[,\s]+)*"
+    r"(?:open|close|launch|search|google|play|pause|resume|stop|next|previous|"
+    r"scroll|click|double\s+click|right\s+click|type|write|press|zoom|switch|"
+    r"mute|unmute|volume|brightness|screenshot|screen\s*shot|lock|shutdown|"
+    r"restart|sleep\s+pc|set\s+reminder|remind\s+me|weather|time|what\s+time|"
+    r"check\s+email|read\s+screen|describe\s+screen|check\s+for\s+errors|"
+    r"send\s+(?:email|message|whatsapp)|convert|merge|split|compress|download)\b",
+    re.IGNORECASE,
+)
+
+_AUTO_TRIGGER_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    (
+        "boast",
+        "sarcastic_comeback",
+        re.compile(
+            r"(?:\b(?:i(?:'m|\s+am)\s+(?:a\s+)?(?:pro|best|legend|king|god|genius|expert|unbeatable)|"
+            r"easy\s+win|piece\s+of\s+cake|watch\s+me|i\s+never\s+lose|no\s+chance\s+i\s+lose|"
+            r"too\s+good|main\s+(?:pro|best|king)\s+hoon|pakka\s+jeet\w*|kuch\s+nahi\s+hai\s+ye|"
+            r"naanu\s+pro|ez\s+pz|flex\w*|brag\w*)\b|"
+            r"मैं\s+(?:प्रो|बेस्ट|किंग|लीजेंड)|पक्का\s+जीत|कुछ\s+नहीं\s+है\s+ये|"
+            r"ನಾನು\s+ಪ್ರೋ|ನಾನು\s+ಕಿಂಗ್|ಖಂಡಿತ\s+ಗೆಲ್ತೀನಿ)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "excuse_or_late",
+        "mock_scold",
+        re.compile(
+            r"(?:\b(?:i\s+forgot|forgot\s+again|i(?:'m|\s+am)\s+late|running\s+late|overslept|"
+            r"alarm\s+didn'?t|my\s+phone\s+died|stuck\s+in\s+traffic|tomorrow\s+for\s+sure|"
+            r"from\s+monday|starting\s+tomorrow|kal\s+se\s+pakka|monday\s+se|bhool\s+gaya|"
+            r"bhool\s+gayi|late\s+ho\s+gaya|late\s+ho\s+gayi|so\s+gaya|so\s+gayi|"
+            r"5\s+min(?:ute)?\s+aur|naale\s+inda|maretu\s+hode|alarm\s+illa|"
+            r"traffic\s+tha|wasn'?t\s+my\s+fault|not\s+my\s+fault|meri\s+galti\s+nahi)\b|"
+            r"कल\s+से\s+पक्का|भूल\s+गया|भूल\s+गई|लेट\s+हो\s+गया|लेट\s+हो\s+गई|सो\s+गया|सो\s+गई|"
+            r"मेरी\s+गलती\s+नहीं|ट्रैफिक\s+था|5\s+मिनट\s+और|"
+            r"ನಾಳೆ\s+ಇಂದ|ಮರೆತು\s+ಹೋದೆ|ಲೇಟ್\s+ಆಯ್ತು|ನಿದ್ರೆ\s+ಮಾಡಿದೆ|ನನ್ನ\s+ತಪ್ಪಲ್ಲ)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "self_own_fail",
+        "teasing_comedy",
+        re.compile(
+            r"(?:\b(?:burned\s+(?:it|dinner|food|maggi|toast|rice)|i\s+failed|failed\s+again|"
+            r"lost\s+again|crashed\s+again|broke\s+it|locked\s+myself\s+out|wrong\s+chat|"
+            r"sent\s+to\s+(?:the\s+)?wrong|dropped\s+my|skill\s+issue|noob|"
+            r"haar\s+gaya|haar\s+gayi|har\s+gaya|jal\s+gaya|gir\s+gaya|gir\s+gayi|"
+            r"barbaad|mess(?:ed)?\s+up|screwed\s+up|oops\s+i)\b|"
+            r"हार\s+गया|हार\s+गई|जल\s+गया|गिर\s+गया|गिर\s+गई|फेल\s+हो\s+गया|बर्बाद|"
+            r"ಸೋತೆ|ಸೋತು\s+ಹೋದೆ|ಬಿದ್ದು\s+ಹೋದೆ|ಫೇಲ್\s+ಆದೆ|ಸುಟ್ಟು\s+ಹೋಯ್ತು)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "dramatic_claim",
+        "sarcastic_comeback",
+        re.compile(
+            r"(?:\b(?:i\s+promise|trust\s+me\s+bro|i\s+swear|never\s+happened|"
+            r"i\s+never\s+(?:do|did|lie)|kasam\s+se|bharosa\s+kar|jhoot\s+nahi|"
+            r"sach\s+bol\s+rah[ai]|sullu\s+alla|nanna\s+mele\s+nambike)\b|"
+            r"कसम\s+से|भरोसा\s+कर|झूठ\s+नहीं|सच\s+बोल\s+रहा|सच\s+बोल\s+रही|"
+            r"ಸುಳ್ಳು\s+ಅಲ್ಲ|ನನ್ನ\s+ಮೇಲೆ\s+ನಂಬಿಕೆ|ಆಣೆ\s+ಮಾಡ್ತೀನಿ)",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
 _FLAVORS: dict[str, str] = {
     "light_tease": (
         "LIGHT TEASE: Warm, grinning friend-group poking. Laugh WITH them, short and breezy."
@@ -125,12 +202,12 @@ _FLAVORS: dict[str, str] = {
         "reality-check punchline. Keep it hilarious and affectionate, never genuinely hateful or threatening."
     ),
     "village_scold": (
-        "VILLAGE SCOLD (raw native 'gaav / halli / local' scolding): Go full earthy hometown elder or "
-        "brutally honest desi friend mode — rustic metaphors, dramatic exasperation, blunt street-level "
-        "scolding rhythm, raw regional idioms, and unfiltered casual adult friend-group cussing/blunt "
-        "insults when the moment calls for it. Keep it strictly funny friend-group roasting — NO slurs "
-        "(caste, religion, race, gender, disability), NO hate speech, NO threats, and NO sexual or "
-        "family-directed abuse."
+        "VILLAGE SCOLD (fierce raw native 'gaav / halli / street' scolding): Go full savage, brutally honest, "
+        "exasperated hometown elder or ruthless best-friend mode — sharp biting put-downs, earthy rustic metaphors, "
+        "dramatic scolding rhythm, devastating rhetorical questions, blunt street-level insults about their brain, "
+        "laziness, excuses, or fake confidence, and fierce native idioms that leave the room howling. "
+        "Keep it strictly friend-group roasting — NO slurs (caste, religion, race, gender, disability), "
+        "NO hate speech, NO threats, and NO sexual or family-directed abuse."
     ),
     "sarcastic_comeback": (
         "SARCASTIC COMEBACK: Deadpan irony, backhanded praise, or razor-sharp understatement "
@@ -146,53 +223,99 @@ _NATIVE_STYLE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
         ("hindi", "hinglish", "urdu", "bhojpuri", "haryanvi", "rajasthani"),
         (
-            "Use authentic desi & gaav-style friend-group cadence (taana, raw daant, 'waah bhai waah', "
-            "'arey nikamme', 'bheja ghaas charne gaya hai kya', 'laaj-sharam bech khayi kya', "
-            "'ye confidence kahan se laate ho') — NOT translated English jokes."
+            "Use fierce, authentic desi & gaav-style friend-group scolding cadence (sharp taana, full-volume daant, "
+            "'waah bhai waah', 'arey nikamme', 'nalla-berozgaar', 'bheja ghaas charne gaya hai kya', "
+            "'akkal bech khayi kya', 'dhakkan', 'bewakoof', 'gadha', 'ullu ka pattha', 'chalta-phirta disaster', "
+            "'laaj-sharam bech khayi kya', 'muft ki roti todne wala', 'shakal dekhi hai aur attitude dekho', "
+            "'ye confidence kahan se laate ho') — ruthless comedic punch timing, NOT translated English jokes."
         ),
     ),
     (
         ("kannada",),
         (
-            "Use authentic Kannada local/halli buddy-banter and mock-scolding cadence "
-            "(exaggerated disbelief, 'yenappa ninna naataka', 'buddhi idya ninige', 'sullu bidappa', "
-            "earthy hometown punch timing) — NOT literal English translation."
+            "Use fierce, authentic Kannada local/halli buddy-banter and sharp scolding cadence "
+            "(exaggerated disbelief, 'yenappa ninna naataka', 'buddhi idya ninige', 'taledege yenu illa', "
+            "'dodd dabba', 'daddan tara', 'moorkha', 'sullu bidappa', 'kelsa kade gamana illa', "
+            "'aame ginta slow', 'neenu waste guru', 'yenu build-up guru ninadu', 'naachike aagilva') "
+            "— earthy hometown punch timing, NOT literal English translation."
         ),
     ),
     (
         ("telugu",),
         (
-            "Use natural Telugu village/local friend-group punch timing (sharp mock-scolding, "
-            "'enti ra idhi', 'nee build-up chusthe', sarcastic exaggeration, movie-style reaction energy) "
-            "— NOT literal English translation."
+            "Use fierce, natural Telugu village/local friend-group scolding and punch timing "
+            "('enti ra idhi', 'nee moham', 'buddhi ledha neeku', 'burra undha ledha', 'waste fellow', "
+            "'pichodi laaga', 'sollu aapu', 'overaction tagginchu', 'dabba rayudu', 'nee build-up chusthe', "
+            "'chetha excuselu', 'oka pani kuda sarigga cheyalevu') — razor-sharp movie-reaction energy, "
+            "NOT literal English translation."
         ),
     ),
     (
         ("tamil",),
         (
-            "Use natural Tamil 'kalai' & local oor-style scolding rhythm (sharp teasing, mock disbelief, "
-            "'enna da idhu', buddy sarcasm, earthy hometown punchlines) — NOT literal English translation."
+            "Use fierce, natural Tamil 'kalai' & local oor-style scolding rhythm "
+            "('enna da idhu', 'arivu irukka unakku', 'mandaiyila onnum illaiya', 'loosu maadhiri', "
+            "'vetti paya', 'sodhappal raja', 'summa scene podaatha', 'waste case', 'muttaal', "
+            "'kathai adikkaatha', 'vekkama illaiya', 'over build-up') — brutal buddy sarcasm and hometown punchlines, "
+            "NOT literal English translation."
         ),
     ),
     (
         ("malayalam",),
         (
-            "Use natural Malayalam naadan/local troll and buddy-scolding cadence (exaggerated disbelief, "
-            "witty mock-scolding, relaxed hometown sarcasm) — NOT literal English translation."
+            "Use fierce, natural Malayalam naadan/local troll and sharp buddy-scolding cadence "
+            "('enthuvaaada ithu', 'buddhi ille', 'mandaa', 'veruthe thallalle', 'paavam clown', "
+            "'oru kaaryavum sheriyakoola', 'nanam ille', 'scene motham kulamaakki', 'chali adikkalle') "
+            "— exaggerated disbelief and relaxed ruthless hometown sarcasm, NOT literal English translation."
         ),
     ),
     (
-        ("marathi", "bengali", "punjabi", "gujarati"),
+        ("marathi",),
         (
-            "Use natural regional gaav/local friend-group teasing and raw playful scolding cadence "
-            "(warm sarcasm, dramatic rhetorical jabs, earthy idiomatic punchlines) — NOT literal English translation."
+            "Use fierce, authentic Marathi gaav/street friend-group scolding cadence "
+            "('arey yedpat', 'dokyaat bhoosa ahe ka', 'murkh', 'naalayak', 'faaltu build-up nako', "
+            "'laaj vaatte ka', 'bhongal kaam', 'ektach hawa') — punchy local sarcasm, NOT literal English translation."
+        ),
+    ),
+    (
+        ("bengali",),
+        (
+            "Use fierce, natural Bengali adda/local scolding cadence "
+            "('tor mathay kichhu nei', 'gadha', 'boka', 'lajja kore na', 'ektu besi hoye jacche', "
+            "'baje natok bondho kor', 'faaltu kotha') — razor-sharp witty sarcasm, NOT literal English translation."
+        ),
+    ),
+    (
+        ("punjabi",),
+        (
+            "Use fierce, energetic Punjabi pind/street friend-group scolding cadence "
+            "('akkal ghaas charan gayi ae', 'o nikammeya', 'khote', 'vehla', 'sharam kar lai', "
+            "'bakwas band kar', 'hawa ch udna band kar', 'jhootha') — loud hilarious timing, NOT literal English translation."
+        ),
+    ),
+    (
+        ("gujarati",),
+        (
+            "Use fierce, natural Gujarati friend-group scolding and taana cadence "
+            "('tara magaj ma bhusu chhe ke shu', 'doba', 'mukh', 'faaltu vaato bandh kar', "
+            "'sharam nathi aavti', 'ek number no vehlo') — punchy local humor, NOT literal English translation."
+        ),
+    ),
+    (
+        ("english",),
+        (
+            "Use savage, deadpan, ruthless close-friend roasting cadence — sharp put-downs like "
+            "'walking L', 'zero survival instincts', 'absolute clown behavior', 'delusional', "
+            "'built like a beta release', 'all confidence, zero RAM', 'pure audacity', 'embarrassing' "
+            "— razor-sharp timing and biting irony."
         ),
     ),
     (
         ("spanish", "portuguese", "french"),
         (
-            "Use natural native colloquial street/hometown banter, playful scolding, and ironic timing — "
-            "NOT literal English translation."
+            "Use fierce, natural native colloquial street/hometown banter, biting scolding, and ironic timing "
+            "(exasperated disbelief, playful insults like 'cabeza hueca', 'payaso', 'qué vergüenza', "
+            "'tonto', 'palhaço', 'ridicule', 'cerveau en pause') — NOT literal English translation."
         ),
     ),
 )
@@ -204,10 +327,195 @@ _NATIVE_STYLE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
 
 
 def reset_roast_cooldown() -> None:
-    """Reset the interruption-roast cooldown and streak (used by tests/new sessions)."""
-    global _last_interruption_roast_ts
+    """Reset interruption and auto-roast cooldowns/state (used by tests/new sessions)."""
+    global _last_interruption_roast_ts, _last_auto_roast_ts, _backoff_until_ts, _active_auto_roast
     _last_interruption_roast_ts = 0.0
+    _last_auto_roast_ts = 0.0
+    _backoff_until_ts = 0.0
+    _active_auto_roast = None
     _interruption_times.clear()
+
+
+def clear_auto_roast() -> bool:
+    """Clear the pending one-shot auto-roast cue; return True if one was active."""
+    global _active_auto_roast
+    had_cue = _active_auto_roast is not None
+    _active_auto_roast = None
+    return had_cue
+
+
+def _auto_roast_cooldown_s() -> float:
+    raw = os.getenv("NOVA_AUTO_ROAST_COOLDOWN_SEC", str(_AUTO_ROAST_DEFAULT_COOLDOWN_S)).strip()
+    try:
+        return max(10.0, min(600.0, float(raw)))
+    except ValueError:
+        return _AUTO_ROAST_DEFAULT_COOLDOWN_S
+
+
+def _find_mentioned_tracked_friend(text: str, profiles: dict[str, Any]) -> str:
+    """Find a tracked friend (canonical name or alias) mentioned in the current line."""
+    if not text:
+        return ""
+    candidates = sorted(
+        set(profiles.get("aliases", {})) | set(profiles.get("moments", {})) | set(profiles.get("opt_out", []))
+    )
+    for canonical in candidates:
+        variants = _all_variants_for(canonical, canonical, profiles)
+        if _text_matches(text, variants):
+            return canonical
+    return ""
+
+
+def evaluate_auto_roast(
+    text: str,
+    *,
+    speaker_name: str = "",
+    is_boss: bool = False,
+    is_interruption: bool = False,
+    language: str = "auto",
+    now: float | None = None,
+) -> dict[str, Any] | None:
+    """Analyze a live utterance and arm a one-shot situational roast cue if it fits.
+
+    Returns the triggered cue dict or `None` when Nova should stay normal.
+    """
+    global _last_auto_roast_ts, _last_interruption_roast_ts, _backoff_until_ts, _active_auto_roast
+
+    ts = time.time() if now is None else float(now)
+    if os.getenv("NOVA_AUTO_ROAST", "1").strip().lower() in ("0", "false", "no"):
+        _active_auto_roast = None
+        return None
+
+    clean = " ".join((text or "").split()).strip()
+    if not clean and not is_interruption:
+        return None
+
+    # Safety gates always win.
+    if _is_serious_situation(clean):
+        _active_auto_roast = None
+        return None
+    if _is_backoff_request(clean):
+        _active_auto_roast = None
+        _backoff_until_ts = ts + _AUTO_ROAST_BACKOFF_PAUSE_S
+        return None
+    if ts < _backoff_until_ts:
+        return None
+    if not is_interruption and _PLAIN_TASK_RE.match(clean):
+        return None
+
+    # Cooldown prevents spam — Nova picks moments like a real friend.
+    cooldown_s = _INTERRUPTION_COOLDOWN_S if is_interruption else _auto_roast_cooldown_s()
+    last_ts = _last_interruption_roast_ts if is_interruption else _last_auto_roast_ts
+    if last_ts > 0 and (ts - last_ts) < cooldown_s:
+        return None
+
+    profiles = _load_profiles()
+    mentioned = _find_mentioned_tracked_friend(clean, profiles)
+    raw_target = mentioned or " ".join((speaker_name or "").split()).strip()
+    canonical = _resolve_canonical_key(raw_target, profiles) if raw_target else ""
+    if canonical and canonical in {_norm_key(n) for n in profiles["opt_out"]}:
+        return None
+
+    trigger = ""
+    flavor_key = ""
+    streak = recent_interruption_count(ts)
+
+    if is_interruption:
+        trigger = "interruption"
+        flavor_key = "mock_scold" if streak >= 2 else "sarcastic_comeback"
+    else:
+        for trig_name, trig_flavor, pat in _AUTO_TRIGGER_PATTERNS:
+            if pat.search(clean):
+                trigger = trig_name
+                flavor_key = trig_flavor
+                break
+
+    variants = _all_variants_for(raw_target, canonical, profiles) if raw_target else []
+    moments = list(profiles["moments"].get(canonical, []))[-3:] if canonical else []
+    facts = _fetch_matching_facts(variants, limit=2) if variants else []
+    recents = list(profiles["recent_roasts"].get(canonical, [])) if canonical else []
+
+    # Callback trigger: tracked friend with real saved moments/facts + roastable cue in live turn.
+    if not trigger and canonical and (moments or facts) and _ROAST_CUE_RE.search(clean):
+        trigger = "memory_callback"
+        flavor_key = "callback_roast"
+
+    if not trigger:
+        return None
+
+    # Keep Boss banter playful & affectionate unless a friend is being mentioned.
+    if is_boss and not mentioned and flavor_key == "mock_scold":
+        flavor_key = "teasing_comedy"
+
+    target_label = raw_target or "the speaker"
+    cue: dict[str, Any] = {
+        "target": target_label,
+        "canonical": canonical,
+        "is_boss": bool(is_boss and not mentioned),
+        "trigger": trigger,
+        "flavor": flavor_key,
+        "language": language or "auto",
+        "utterance": redact(clean)[:180],
+        "moments": [redact(m)[:160] for m in moments],
+        "facts": facts,
+        "avoid_repeating": recents,
+        "streak": streak if is_interruption else 0,
+        "expires_at": ts + _AUTO_ROAST_TTL_S,
+    }
+    _active_auto_roast = cue
+    _last_auto_roast_ts = ts
+    if is_interruption:
+        _last_interruption_roast_ts = ts
+    log_action(
+        "voice",
+        "auto_roast_trigger",
+        {"target": target_label, "trigger": trigger, "flavor": flavor_key},
+        "armed",
+    )
+    return dict(cue)
+
+
+def format_auto_roast_block(now: float | None = None) -> str:
+    """Return a concise one-shot prompt block for an active real-time roast cue."""
+    global _active_auto_roast
+    cue = _active_auto_roast
+    if not cue:
+        return ""
+    ts = time.time() if now is None else float(now)
+    if ts >= float(cue.get("expires_at", 0.0)):
+        _active_auto_roast = None
+        return ""
+
+    flavor_rule = _FLAVORS.get(str(cue.get("flavor", "")), _FLAVORS["light_tease"])
+    native_hint = _native_style_hint(str(cue.get("language", "auto")))
+    target = str(cue.get("target") or "the speaker")
+    boss_note = (
+        " (Playful cheeky banter with the Boss — affectionate and sharp, never disrespectful.)"
+        if cue.get("is_boss")
+        else ""
+    )
+    lines = [
+        "AUTO-ROAST CUE (THIS TURN ONLY — weave naturally into your reply, skip if the mood just turned serious):",
+        f"- Target: {target}{boss_note} | Moment: {cue['trigger']}",
+        f"- Style: {flavor_rule}",
+        f"- Native Rhythm: {native_hint}",
+    ]
+    if cue.get("streak"):
+        lines.append(f"- Interruption streak: {cue['streak']} cut-in(s) in the last 3 minutes.")
+    if cue.get("utterance"):
+        lines.append(f"- Trigger line (read-only): {cue['utterance']}")
+    if cue.get("moments") or cue.get("facts"):
+        mem_bits = [f"moment: {m}" for m in cue.get("moments", [])] + [
+            f"fact: {f}" for f in cue.get("facts", [])
+        ]
+        lines.append(f"- Real memory callbacks (read-only, never invent extra facts): {' | '.join(mem_bits[:4])}")
+    if cue.get("avoid_repeating"):
+        lines.append(f"- Do NOT repeat these angles: {'; '.join(cue['avoid_repeating'])}")
+    lines.append(
+        "- Deliver ONE crisp, hilarious spoken line directly like a close friend — no intro ('Here is a roast:', "
+        "'Kaisa laga?'), no apology loop, no hate speech/slurs/threats/secrets. Answer any real question briefly right after."
+    )
+    return "\n".join(lines)
 
 
 def record_interruption(now: float | None = None) -> int:

@@ -301,7 +301,7 @@ export const DEFAULT_SETTINGS: UltronSettings = {
   lang: 'hi-IN',
   ttsEngine: 'ultron',
   voiceId: 'Leda',
-  speakingSpeed: 1.0,
+  speakingSpeed: 0.9,
   replies: 'short',
   actualName: '',
   callUser: 'sir',

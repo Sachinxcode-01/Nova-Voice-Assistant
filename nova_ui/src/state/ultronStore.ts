@@ -53,13 +53,14 @@ function loadSavedSettings(): UltronSettings {
     if (!merged.ownerName?.trim()) merged.ownerName = DEFAULT_SETTINGS.ownerName;
     merged.voiceId = 'Leda';
     merged.ttsEngine = 'ultron';
-    // Migrate legacy 1.05 default (no UI slider) back to natural 1.0x pace.
+    // Migrate legacy 1.05 / 1.0 defaults (no UI slider) to the calmer 0.9x pace.
     if (
       typeof merged.speakingSpeed !== 'number' ||
       !Number.isFinite(merged.speakingSpeed) ||
       merged.speakingSpeed < 0.75 ||
       merged.speakingSpeed > 1.5 ||
-      merged.speakingSpeed === 1.05
+      merged.speakingSpeed === 1.05 ||
+      merged.speakingSpeed === 1.0
     ) {
       merged.speakingSpeed = DEFAULT_SETTINGS.speakingSpeed;
     }
@@ -1151,7 +1152,8 @@ async function attachAgentTrack(track: MediaStreamTrack) {
   const audioEl = new Audio();
   audioEl.srcObject = stream;
   audioEl.autoplay = true;
-  audioEl.playbackRate = settings().speakingSpeed || 1.0;
+  audioEl.preservesPitch = true;
+  audioEl.playbackRate = settings().speakingSpeed || 0.9;
   activeAgentAudioEl = audioEl;
   audioEl.play().catch(() => { });
 
@@ -1448,7 +1450,8 @@ export function updateSettings(patch: Partial<UltronSettings>) {
       next.ownerKey = generateOwnerKey();
     }
     if (activeAgentAudioEl && typeof patch.speakingSpeed === 'number') {
-      activeAgentAudioEl.playbackRate = next.speakingSpeed || 1.0;
+      activeAgentAudioEl.preservesPitch = true;
+      activeAgentAudioEl.playbackRate = next.speakingSpeed || 0.9;
     }
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));

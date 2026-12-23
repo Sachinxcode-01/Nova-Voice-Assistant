@@ -226,7 +226,8 @@ a = Analysis(
         "PyQt5", "PyQt6", "PySide2", "PySide6",
         "matplotlib", "scipy", "IPython", "jupyter", "notebook",
         "torch", "tensorflow", "pytest", "ruff", "sphinx",
-        "pydoc", "doctest", "lib2to3", "test", "unittest.test",
+        # Keep doctest: pyrect (imported by pygetwindow / Tools.manage_windows) imports it at top level.
+        "pydoc", "lib2to3", "test", "unittest.test",
         "pandas.tests", "numpy.tests", "numpy.f2py.tests", "google.genai.tests",
     ],
     win_no_prefer_redirects=False,

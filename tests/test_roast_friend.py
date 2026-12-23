@@ -91,10 +91,17 @@ class TestRoastFriendHelpers(unittest.TestCase):
         )
         self.assertIn("taana", roast_friend._native_style_hint("Hinglish"))
         self.assertIn("nikamme", roast_friend._native_style_hint("Bhojpuri"))
+        self.assertIn("dhakkan", roast_friend._native_style_hint("Hindi"))
         self.assertIn("halli", roast_friend._native_style_hint("Kannada"))
+        self.assertIn("daddan", roast_friend._native_style_hint("Kannada"))
         self.assertIn("Telugu", roast_friend._native_style_hint("Telugu"))
+        self.assertIn("dabba rayudu", roast_friend._native_style_hint("Telugu"))
         self.assertIn("kalai", roast_friend._native_style_hint("Tamil"))
+        self.assertIn("vetti paya", roast_friend._native_style_hint("Tamil"))
         self.assertIn("naadan", roast_friend._native_style_hint("Malayalam"))
+        self.assertIn("yedpat", roast_friend._native_style_hint("Marathi"))
+        self.assertIn("khote", roast_friend._native_style_hint("Punjabi"))
+        self.assertIn("clown", roast_friend._native_style_hint("English"))
         self.assertIn("translating English jokes", roast_friend._native_style_hint("Japanese"))
 
 
@@ -315,6 +322,93 @@ class TestRoastFriendTool(unittest.TestCase):
         self.assertIn("teasing comedy", text_instr)
         self.assertIn("village/hometown-style scolding", text_instr)
         self.assertIn("mock-scold", text_instr)
+        self.assertIn("evaluate_auto_roast", agent_src)
+        self.assertIn("clear_auto_roast", agent_src)
+        self.assertIn("REAL-TIME AUTOMATIC ROASTING", instr)
+
+    def test_auto_roast_triggers_on_conversation_situations(self) -> None:
+        cue_boast = roast_friend.evaluate_auto_roast("Bro I'm a pro, easy win!", speaker_name="Vikram", now=1000.0)
+        self.assertIsNotNone(cue_boast)
+        assert cue_boast is not None
+        self.assertEqual(cue_boast["trigger"], "boast")
+        self.assertEqual(cue_boast["flavor"], "sarcastic_comeback")
+        self.assertEqual(cue_boast["target"], "Vikram")
+
+        block = roast_friend.format_auto_roast_block(now=1005.0)
+        self.assertIn("AUTO-ROAST CUE", block)
+        self.assertIn("Vikram", block)
+        # Expires after TTL cleanly
+        self.assertEqual(roast_friend.format_auto_roast_block(now=1025.0), "")
+
+        cue_late = roast_friend.evaluate_auto_roast("Kal se pakka gym jaunga, bhool gaya", speaker_name="Sachin", is_boss=True, now=1100.0)
+        self.assertIsNotNone(cue_late)
+        assert cue_late is not None
+        self.assertEqual(cue_late["trigger"], "excuse_or_late")
+        # Boss banter softens mock_scold to affectionate teasing_comedy
+        self.assertEqual(cue_late["flavor"], "teasing_comedy")
+
+        cue_fail = roast_friend.evaluate_auto_roast("Oops I burned Maggi again", speaker_name="Karan", now=1200.0)
+        self.assertIsNotNone(cue_fail)
+        assert cue_fail is not None
+        self.assertEqual(cue_fail["trigger"], "self_own_fail")
+
+        cue_claim = roast_friend.evaluate_auto_roast("Trust me bro, kasam se!", speaker_name="Karan", now=1300.0)
+        self.assertIsNotNone(cue_claim)
+        assert cue_claim is not None
+        self.assertEqual(cue_claim["trigger"], "dramatic_claim")
+
+    def test_auto_roast_callback_uses_real_saved_moments(self) -> None:
+        self._seed_memories_and_turns()
+        asyncio.run(roast_friend.manage_roast_friend("save_moment", "Rahul", "missed 9 AM class sleeping"))
+        cue = roast_friend.evaluate_auto_roast("Bro Rahul said pakka today!", now=1000.0)
+        self.assertIsNotNone(cue)
+        assert cue is not None
+        self.assertEqual(cue["trigger"], "memory_callback")
+        self.assertEqual(cue["flavor"], "callback_roast")
+        self.assertEqual(cue["target"], "rahul")
+        block = roast_friend.format_auto_roast_block(now=1002.0)
+        self.assertIn("missed 9 AM class sleeping", block)
+        self.assertIn("driving test twice", block)
+        self.assertTrue(roast_friend.clear_auto_roast())
+        self.assertFalse(roast_friend.clear_auto_roast())
+        self.assertEqual(roast_friend.format_auto_roast_block(now=1003.0), "")
+
+    def test_auto_roast_native_script_hindi_and_kannada_triggers(self) -> None:
+        self.assertEqual(
+            roast_friend.evaluate_auto_roast("मैं प्रो हूँ भाई", now=2000.0)["trigger"],  # type: ignore[index]
+            "boast",
+        )
+        self.assertEqual(
+            roast_friend.evaluate_auto_roast("कल से पक्का जिम जाऊँगा", now=2100.0)["trigger"],  # type: ignore[index]
+            "excuse_or_late",
+        )
+        self.assertEqual(
+            roast_friend.evaluate_auto_roast("ನಾಳೆ ಇಂದ ಪಕ್ಕಾ ಓದುತ್ತೀನಿ", now=2200.0)["trigger"],  # type: ignore[index]
+            "excuse_or_late",
+        )
+        self.assertEqual(
+            roast_friend.evaluate_auto_roast("ಮತ್ತೆ ಸೋತೆ ಗುರು", now=2300.0)["trigger"],  # type: ignore[index]
+            "self_own_fail",
+        )
+
+    def test_auto_roast_respects_tasks_serious_backoff_optout_cooldown_and_env(self) -> None:
+        self.assertIsNone(roast_friend.evaluate_auto_roast("open chrome", now=1000.0))
+        self.assertIsNone(roast_friend.evaluate_auto_roast("what time is it", now=1001.0))
+        self.assertIsNone(roast_friend.evaluate_auto_roast("I failed because I'm in hospital crying", now=1002.0))
+
+        # Back-off sets temporary chill pause
+        self.assertIsNone(roast_friend.evaluate_auto_roast("bro bas kar yaar", now=1010.0))
+        self.assertIsNone(roast_friend.evaluate_auto_roast("I'm a pro watch me!", now=1050.0))
+        # Resumes after 5-minute pause
+        self.assertIsNotNone(roast_friend.evaluate_auto_roast("I'm a pro watch me!", now=1350.0))
+        # Cooldown skips immediate repeat
+        self.assertIsNone(roast_friend.evaluate_auto_roast("I burned dinner again!", now=1360.0))
+        # Opt-out blocks auto-roast for that friend
+        asyncio.run(roast_friend.manage_roast_friend("opt_out", "Vikram"))
+        self.assertIsNone(roast_friend.evaluate_auto_roast("I'm a pro watch me!", speaker_name="Vikram", now=1500.0))
+        # Master disable env
+        with mock.patch.dict(os.environ, {"NOVA_AUTO_ROAST": "0"}):
+            self.assertIsNone(roast_friend.evaluate_auto_roast("I'm a pro watch me!", speaker_name="Karan", now=1600.0))
 
 
 if __name__ == "__main__":

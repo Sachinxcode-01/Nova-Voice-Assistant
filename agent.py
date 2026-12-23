@@ -214,6 +214,7 @@ from Tools.time_volume_bright import (
 )
 from Tools.group_speaker import (
     change_boss_name,
+    get_active_speaker,
     get_friends_voices_dir,
     get_recent_mic_audio,
     identify_group_speaker,
@@ -569,6 +570,9 @@ from Tools.pc_maintenance import (
 from Tools.pilot_runner import run_pilot_task
 from Tools.security_recon import recon_report, recon_scan, recon_scope
 from Tools.roast_friend import (
+    clear_auto_roast,
+    evaluate_auto_roast,
+    format_auto_roast_block,
     manage_roast_friend,
     prepare_roast,
     record_interruption,
@@ -2699,6 +2703,33 @@ async def entrypoint(ctx: agents.JobContext):
                     if idle.get("assistant_text"):
                         agent._presence.record_interrupted_reply(idle["assistant_text"])
                     record_interruption()
+                    try:
+                        _cur_spk = get_active_speaker()
+                        _ar_int = evaluate_auto_roast(
+                            txt,
+                            speaker_name=str(_cur_spk.get("name") or ""),
+                            is_boss=bool(_cur_spk.get("is_boss")),
+                            is_interruption=True,
+                            language=os.getenv("LAN", "auto"),
+                        )
+                        if _ar_int is not None:
+                            print(
+                                f"🔥 [AUTO-ROAST] target={_ar_int['target']} "
+                                f"trigger={_ar_int['trigger']} flavor={_ar_int['flavor']}",
+                                flush=True,
+                            )
+                            _ar_instr = build_agent_instruction(
+                                app_notes_state.get("title") or "",
+                                emotion_context=agent._emotion.format_prompt_block(),
+                                night_context=agent._night_mode.format_prompt_block(),
+                                presence_context=agent._presence.format_presence_block(),
+                                auto_roast_context=format_auto_roast_block(),
+                            )
+                            asyncio.create_task(
+                                _queue_instruction_update(_ar_instr, force=True)
+                            )
+                    except Exception:
+                        pass
             except Exception:
                 pass
 
@@ -2728,14 +2759,43 @@ async def entrypoint(ctx: agents.JobContext):
                     ts_lbl = datetime.now().strftime("%H:%M:%S")
                     if role == "user":
                         record_user_utterance_for_time_guard(clean_text)
+                        _spk_name = ""
+                        _spk_is_boss = False
                         try:
                             _spk = update_active_speaker(
                                 text=clean_text, audio=get_recent_mic_audio()
                             )
+                            _spk_name = str(_spk.get("name") or "")
+                            _spk_is_boss = bool(_spk.get("is_boss"))
                             if _spk.get("source") in ("voice", "intro"):
                                 print(
                                     f"🗣️ [SPEAKER] {_spk['name']} ({'Boss' if _spk.get('is_boss') else 'friend'}, via {_spk['source']})",
                                     flush=True,
+                                )
+                        except Exception:
+                            pass
+                        try:
+                            _ar = evaluate_auto_roast(
+                                clean_text,
+                                speaker_name=_spk_name,
+                                is_boss=_spk_is_boss,
+                                language=os.getenv("LAN", "auto"),
+                            )
+                            if _ar is not None:
+                                print(
+                                    f"🔥 [AUTO-ROAST] target={_ar['target']} "
+                                    f"trigger={_ar['trigger']} flavor={_ar['flavor']}",
+                                    flush=True,
+                                )
+                                _ar_instr = build_agent_instruction(
+                                    app_notes_state.get("title") or "",
+                                    emotion_context=agent._emotion.format_prompt_block(),
+                                    night_context=agent._night_mode.format_prompt_block(),
+                                    presence_context=agent._presence.format_presence_block(),
+                                    auto_roast_context=format_auto_roast_block(),
+                                )
+                                asyncio.create_task(
+                                    _queue_instruction_update(_ar_instr, force=True)
                                 )
                         except Exception:
                             pass
@@ -2778,6 +2838,17 @@ async def entrypoint(ctx: agents.JobContext):
                             )
                         )
                     else:
+                        if clear_auto_roast():
+                            _clean_instr = build_agent_instruction(
+                                app_notes_state.get("title") or "",
+                                emotion_context=agent._emotion.format_prompt_block(),
+                                night_context=agent._night_mode.format_prompt_block(),
+                                presence_context=agent._presence.format_presence_block(),
+                                auto_roast_context="",
+                            )
+                            asyncio.create_task(
+                                _queue_instruction_update(_clean_instr, force=True)
+                            )
                         idle["assistant_text"] = clean_text[:400]
                         chat_summary["last_nova"] = clean_text
                         chat_summary["turns"] += 1
