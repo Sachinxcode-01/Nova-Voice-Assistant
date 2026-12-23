@@ -648,6 +648,7 @@ from Tools.continuity_bridge import (
 from Tools.voice_id import forget_my_voice, register_guest_name, voice_id_status
 from Tools.banter_calibrator import banter_calibrator, set_banter_mode
 from Tools.rituals import get_ritual_summary, log_daily_win, set_daily_intention
+from Tools.habit_engine import forget_habit, habit_engine, list_learned_habits
 from Tools.ecommerce_tool import (
     add_to_cart,
     check_order_status,
@@ -1152,6 +1153,8 @@ class UltimateAdvancedNova(Agent):
             log_daily_win,
             get_ritual_summary,
             register_guest_name,
+            list_learned_habits,
+            forget_habit,
         ]
 
         super().__init__(
@@ -2588,6 +2591,27 @@ async def entrypoint(ctx: agents.JobContext):
                         :400
                     ]
                     log_action("voice", name, args[:200], res_txt)
+                    try:
+                        _parsed_args = json.loads(args) if args else {}
+                        if not isinstance(_parsed_args, dict):
+                            _parsed_args = {}
+                        if name == "turn_on_developer_mode":
+                            habit_engine.record_habit_event("dev_mode", "developer_mode")
+                        elif name == "open_app":
+                            _app = str(_parsed_args.get("app_name") or "").strip()
+                            if _app:
+                                habit_engine.record_habit_event("app_launch", _app)
+                        elif name in ("toggle_soundscape", "play_focus_soundscape"):
+                            _kind = str(_parsed_args.get("kind") or "focus").strip()
+                            habit_engine.record_habit_event("music_mode", f"soundscape_{_kind}")
+                        elif name in ("get_morning_brief", "morning_brief"):
+                            habit_engine.record_habit_event("morning_brief", "morning_brief")
+                        elif name == "get_weather":
+                            habit_engine.record_habit_event("weather_brief", "weather")
+                        elif name == "search_products":
+                            habit_engine.record_habit_event("shopping_search", "shopping_search")
+                    except Exception:
+                        pass
                     print(
                         f"🛠️ [TOOL] {name}({redact(args)[:120]}) -> {res_txt[:160]}",
                         flush=True,
@@ -2919,6 +2943,15 @@ async def entrypoint(ctx: agents.JobContext):
                             pass
                         try:
                             banter_calibrator.observe_reaction_text(clean_text)
+                        except Exception:
+                            pass
+                        try:
+                            if re.match(
+                                r"^(?:no|nope|not\s+(?:today|now)|skip\s+it|nahi|rehne\s+do)\b",
+                                clean_text.strip(),
+                                re.I,
+                            ):
+                                habit_engine.record_suggestion_dismissed()
                         except Exception:
                             pass
                         try:
