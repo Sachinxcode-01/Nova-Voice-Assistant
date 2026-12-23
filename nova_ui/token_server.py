@@ -3436,6 +3436,22 @@ async def handle_ui_closing(_request: web.Request) -> web.Response:
         await remote_bridge.stop()
     except Exception:
         pass
+    try:
+        if PROJECT_DIR not in sys.path:
+            sys.path.insert(0, PROJECT_DIR)
+        from Tools.episodic_memory import episodic_memory
+        from prompts import _read_store
+
+        turns = _read_store().get("turns", [])
+        if isinstance(turns, list) and turns:
+            asyncio.create_task(
+                asyncio.to_thread(
+                    episodic_memory.summarize_and_save_session,
+                    list(turns),
+                )
+            )
+    except Exception:
+        pass
     return web.json_response({"ok": True})
 
 

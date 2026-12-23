@@ -165,6 +165,17 @@ from Tools.human_presence import (
 )
 from Tools.thinking_filler import stop_thinking_filler
 from Tools.night_mode import night_mode, parse_night_mode_command
+from Tools.proactive_observer import (
+    ProactiveObserver,
+    proactive_nudge_status,
+    set_active_observer,
+    set_proactive_nudges,
+)
+from Tools.episodic_memory import (
+    episodic_memory,
+    mark_story_resolved,
+    remember_story_thread,
+)
 from Tools.proactive_presence import is_proactive_enabled, proactive_presence
 from Tools.shared_memory import shared_memory
 from Tools.ui_sounds import play_ui_sound
@@ -1128,6 +1139,11 @@ class UltimateAdvancedNova(Agent):
             track_product_price,
             shop_from_screen,
             check_order_status,
+            # Proactive observer & long-term episodic story memory
+            set_proactive_nudges,
+            proactive_nudge_status,
+            remember_story_thread,
+            mark_story_resolved,
         ]
 
         super().__init__(
@@ -1856,6 +1872,7 @@ async def entrypoint(ctx: agents.JobContext):
         "last_nova": "",
         "last_logged_user": "",
     }
+    session_turns: List[Dict[str, str]] = []
 
     def _print_chat_summary() -> None:
         avg_s = (
@@ -2165,6 +2182,12 @@ async def entrypoint(ctx: agents.JobContext):
                 if agent._presence.should_offer_auto_recap():
                     agent._presence.mark_recap_done()
                     recap_ctx = agent._presence.build_day_recap_context()
+                    asyncio.create_task(
+                        asyncio.to_thread(
+                            episodic_memory.summarize_and_save_session,
+                            list(session_turns),
+                        )
+                    )
                     instruction = (
                         f"Evening wind-down recap. {recap_ctx} "
                         "Speak softly and warmly in the active conversation language "
@@ -2949,6 +2972,9 @@ async def entrypoint(ctx: agents.JobContext):
                         _print_chat_summary()
                         remember_said(clean_text)
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
+                    session_turns.append({"role": role, "content": clean_text})
+                    if len(session_turns) > 60:
+                        del session_turns[:-60]
                     agent.append_memory_turn(role, clean_text)
                     asyncio.create_task(
                         agent._emit_bridge_event(
@@ -3331,6 +3357,25 @@ async def entrypoint(ctx: agents.JobContext):
                 app_notes_watchdog(session, notes_stop),
                 name="nova-app-notes",
             )
+            observer = ProactiveObserver(
+                session=session,
+                loop=event_loop,
+                get_active_window_fn=lambda: str(
+                    get_active_window_info().get("title") or ""
+                ),
+                is_night_mode_fn=lambda: agent._night_mode.is_active(),
+                is_busy_fn=lambda: (
+                    str(getattr(session, "agent_state", "") or "").lower()
+                    in ("speaking", "thinking")
+                    or bool(latency.get("user_speaking"))
+                ),
+                get_idle_seconds_fn=lambda: float(
+                    get_active_window_info().get("idle_s") or 0.0
+                ),
+                speak_fn=_speak_instruction,
+            )
+            set_active_observer(observer)
+            observer.start()
             try:
                 await _speak_instruction(session, build_session_instruction())
                 agent._presence.mark_greeted()
@@ -3359,6 +3404,8 @@ async def entrypoint(ctx: agents.JobContext):
                 waiter.cancel()
             await asyncio.gather(*waiters, return_exceptions=True)
 
+            observer.stop()
+            set_active_observer(None)
             idle_stop.set()
             idle_task.cancel()
             notes_stop.set()
