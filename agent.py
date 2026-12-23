@@ -178,6 +178,7 @@ from Tools.episodic_memory import (
 )
 from Tools.proactive_presence import is_proactive_enabled, proactive_presence
 from Tools.shared_memory import shared_memory
+from Tools.sound_cues import play_cue
 from Tools.ui_sounds import play_ui_sound
 from win32_polling import get_active_window_info
 from Tools.offline_voice import (
@@ -2006,6 +2007,7 @@ async def entrypoint(ctx: agents.JobContext):
                 flush=True,
             )
             play_ui_sound("sleep")
+            play_cue("night_settle", respect_night_mode=True)
             asyncio.create_task(
                 agent._emit_bridge_event(
                     {"type": "night_mode_state", "state": nm_state.to_dict()}
@@ -2314,6 +2316,7 @@ async def entrypoint(ctx: agents.JobContext):
                     emotion_state["rms_sum"] = 0.0
                     emotion_state["rms_count"] = 0
                     agent._emotion.observe_acoustic(avg_rms, latency["detect_s"])
+                play_cue("ack_nod", respect_night_mode=True)
         except Exception:
             pass
 
@@ -2454,6 +2457,8 @@ async def entrypoint(ctx: agents.JobContext):
                 st = str(getattr(ev, "new_state", "") or "").lower()
                 if st == "speaking":
                     stop_thinking_filler()
+                elif st == "listening":
+                    play_cue("listen_start", respect_night_mode=True)
                 if st in ("listening", "thinking", "speaking", "idle"):
                     asyncio.create_task(
                         agent._emit_bridge_event({"type": "agent_state", "state": st})
@@ -3373,6 +3378,13 @@ async def entrypoint(ctx: agents.JobContext):
                     get_active_window_info().get("idle_s") or 0.0
                 ),
                 speak_fn=_speak_instruction,
+                on_nudge_cb=lambda _k: event_loop.call_soon_threadsafe(
+                    lambda: asyncio.create_task(
+                        agent._emit_bridge_event(
+                            {"type": "proactive_nudge", "kind": _k}
+                        )
+                    )
+                ),
             )
             set_active_observer(observer)
             observer.start()

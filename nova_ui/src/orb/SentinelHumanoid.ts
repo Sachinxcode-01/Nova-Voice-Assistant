@@ -21,6 +21,8 @@ import {
   type SentinelPalette,
 } from './sentinel/constants';
 import { buildMountains } from './sentinel/mountains';
+import { PresenceBodyController } from './presenceBody';
+import type { PresenceState } from './sharedWebgl';
 import {
   BURSTS,
   createContourMat,
@@ -161,6 +163,7 @@ export class SentinelHumanoidRenderer {
   private lastFrameMs = 0;
   private startMs = performance.now();
   private prevSimSec = 0;
+  private body = new PresenceBodyController();
   private tauriUnlisten: (() => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -500,7 +503,18 @@ export class SentinelHumanoidRenderer {
   }
 
   public setPhase(phase: Phase) {
+    if (phase === 'listening' && this.phase !== 'listening') {
+      this.body.triggerSpeechOnsetNod();
+    }
     this.phase = phase;
+  }
+
+  public setPresence(state: PresenceState) {
+    this.body.setPresence(state);
+  }
+
+  public setPointer(normX: number, normY: number) {
+    this.body.setPointer(normX, normY);
   }
 
   public setAudio(amp: number, listen: number) {
@@ -792,16 +806,23 @@ export class SentinelHumanoidRenderer {
       const dots = this.radarGroup.getObjectByName('radarDots');
       if (dots) dots.rotation.z = t * 0.65;
 
-      // 4. Shared Bust Uniforms
-      const breath = Math.sin((t * Math.PI * 2) / 4.6);
+      // 4. Shared Bust Uniforms + Body Language (breathing, cursor gaze, speech-onset nod)
+      const body = this.body.step(now);
+      this.bustGroup.rotation.y = body.rotY;
+      this.bustGroup.rotation.x = body.rotX;
+      this.bustGroup.position.x = body.posX;
+      this.bustGroup.position.y = body.posY;
+      this.bustGroup.scale.setScalar(body.nodScale);
+
+      const breath = Math.sin((t * body.breathRate * Math.PI * 2) / 4.6);
       const energy =
-        this.phase === 'speaking'
+        (this.phase === 'speaking'
           ? 0.42 + level * 0.85
           : this.phase === 'thinking'
             ? 0.48
             : this.phase === 'listening'
               ? 0.34 + this.listen * 0.45
-              : 0.22;
+              : 0.22) * body.turbulence + body.nudgePulse * 0.25;
 
       const coreIntensity =
         (this.phase === 'speaking'

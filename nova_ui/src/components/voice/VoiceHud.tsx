@@ -29,6 +29,7 @@ import { NeuralOrbRenderer } from '../../orb/NeuralOrb';
 import { QuantumPrismOrb } from '../../orb/QuantumPrismOrb';
 import { SentinelHumanoidRenderer } from '../../orb/SentinelHumanoid';
 import { SingularityOrb } from '../../orb/SingularityOrb';
+import { PresenceBodyController } from '../../orb/presenceBody';
 import type { OrbEngine } from '../../orb/sharedWebgl';
 import { ultronStore } from '../../state/ultronStore';
 import { CORE_EDITIONS, type CoreMode } from '../../types/ultron';
@@ -93,6 +94,9 @@ export function VoiceHud() {
   let orbRenderer: OrbEngine | null = null;
   let activeOrbCore: CoreMode | null = null;
   let humanoidRenderer: SentinelHumanoidRenderer | null = null;
+  let coreButtonRef: HTMLButtonElement | undefined;
+  const orbBody = new PresenceBodyController();
+  let lastPhaseForNod = ultronStore.phase();
 
   const replaceOrbCanvas = (): HTMLCanvasElement | undefined => {
     if (!orbCanvasRef) return undefined;
@@ -178,10 +182,43 @@ export function VoiceHud() {
     };
 
     window.addEventListener('keydown', onKeyDown);
+    const onGlobalPointerMove = (e: PointerEvent) => {
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      orbBody.setPointer(nx, ny);
+      humanoidRenderer?.setPointer(nx, ny);
+    };
+    const onGlobalPointerLeave = () => {
+      orbBody.resetPointer();
+      humanoidRenderer?.setPointer(0, 0);
+    };
+    window.addEventListener('pointermove', onGlobalPointerMove, { passive: true });
+    window.addEventListener('pointerleave', onGlobalPointerLeave);
+
+    let bodyRaf = 0;
+    const stepBody = (nowMs: number) => {
+      const sample = orbBody.step(nowMs);
+      if (coreButtonRef) {
+        const px = (sample.posX / 0.15) * 8;
+        const py = (-sample.posY / 0.15) * 8;
+        const degY = (sample.rotY * 180) / Math.PI * 0.6;
+        const degX = (-sample.rotX * 180) / Math.PI * 0.6;
+        const scale = sample.nodScale + sample.nudgePulse * 0.04;
+        coreButtonRef.style.transform =
+          `perspective(900px) rotateY(${degY.toFixed(2)}deg) rotateX(${degX.toFixed(2)}deg) ` +
+          `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+      }
+      bodyRaf = requestAnimationFrame(stepBody);
+    };
+    bodyRaf = requestAnimationFrame(stepBody);
+
     onCleanup(() => {
+      cancelAnimationFrame(bodyRaf);
       window.clearInterval(tClock);
       window.clearTimeout(tSplash);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointermove', onGlobalPointerMove);
+      window.removeEventListener('pointerleave', onGlobalPointerLeave);
       disposeOrb();
       humanoidRenderer?.dispose();
     });
@@ -253,13 +290,21 @@ export function VoiceHud() {
     const listen = ultronStore.listenLevel();
     const bands = ultronStore.agentBands();
     const tone = ultronStore.userTone();
+    const presence = ultronStore.presenceState();
+    if (ph === 'listening' && lastPhaseForNod !== 'listening') {
+      orbBody.triggerSpeechOnsetNod();
+    }
+    lastPhaseForNod = ph;
+    orbBody.setPresence(presence);
     orbRenderer?.setState(st);
     orbRenderer?.setAudio(amp, listen);
     orbRenderer?.setAudioBands?.(bands);
     orbRenderer?.setTone?.(tone);
+    orbRenderer?.setPresence?.(presence);
     humanoidRenderer?.setPhase(ph);
     humanoidRenderer?.setAudio(amp, listen);
     humanoidRenderer?.setAudioBands(bands);
+    humanoidRenderer?.setPresence(presence);
   });
 
   const activeEdition = createMemo(() => {
@@ -596,6 +641,7 @@ export function VoiceHud() {
           onPointerLeave={handleOrbPointerLeave}
         >
           <button
+            ref={coreButtonRef}
             type="button"
             class="jv-core"
             classList={{

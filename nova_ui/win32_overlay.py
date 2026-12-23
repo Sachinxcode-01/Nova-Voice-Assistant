@@ -307,6 +307,8 @@ class NativeWin32Shell:
         self.theme = "ultron"
         self.orb_state = "idle"  # idle | hearing | thinking | speaking | paused
         self.night_mode = False
+        self._nudge_pulse_start: float = 0.0
+        self._nudge_pulse_end: float = 0.0
 
         self.pilot_visible = False
         self.pilot_state = "ready"  # ready | busy | done | halt
@@ -355,6 +357,13 @@ class NativeWin32Shell:
         """Dim and slow the floating orb softly during Night Mode hours."""
         with self._lock:
             self.night_mode = bool(active)
+
+    def trigger_nudge_pulse(self, duration_s: float = 1.6):
+        """Pulse the floating desktop orb softly right before a proactive nudge."""
+        now = time.monotonic()
+        with self._lock:
+            self._nudge_pulse_start = now
+            self._nudge_pulse_end = now + max(0.4, float(duration_s))
 
     def set_pilot(self, visible: bool, state: str = "ready", step: int = 1, status: str = "ready", elapsed: float = 0.0):
         with self._lock:
@@ -707,9 +716,11 @@ class NativeWin32Shell:
             with self._lock:
                 st = self.orb_state
                 night = self.night_mode
+                nudge_start = self._nudge_pulse_start
+                nudge_end = self._nudge_pulse_end
                 ar, ag, ab = THEME_RGB.get(self.theme, (255, 42, 31))
 
-            # Subtle cursor hover lean & proximity pulse
+            # Subtle magnetic cursor lean (within 140px, up to 6px) & brighter glow ring
             lean_x, lean_y, hover_prox = 0.0, 0.0, 0.0
             try:
                 rect = wt.RECT()
@@ -720,24 +731,30 @@ class NativeWin32Shell:
                     lean_x, lean_y, hover_prox = compute_orb_lean(
                         pt.x - wcx,
                         pt.y - wcy,
-                        max_dist=240.0 * dpi,
-                        max_shift=7.0 * dpi * 2.0,
+                        max_dist=140.0 * dpi,
+                        max_shift=6.0 * dpi * 2.0,
                     )
             except Exception:
                 pass
 
-            t = time.monotonic() - t0
+            now_mono = time.monotonic()
+            t = now_mono - t0
+            nudge_boost = 0.0
+            if nudge_end > now_mono and nudge_end > nudge_start:
+                prog = (now_mono - nudge_start) / (nudge_end - nudge_start)
+                nudge_boost = math.sin(math.pi * max(0.0, min(1.0, prog)))
+
             if night:
-                # Soft dimmed breathing during Night Mode hours
+                # Soft dimmed breathing during Night Mode hours (~30% opacity reduction)
                 ar = int(ar * 0.72 + 40 * 0.28)
                 ag = int(ag * 0.72 + 32 * 0.28)
                 ab = int(ab * 0.72 + 52 * 0.28)
             spd = {"thinking": 6.0, "speaking": 4.5, "hearing": 3.2, "paused": 0.6}.get(
-                st, 0.65 if night else 1.05
+                st, 0.68 if night else 1.05
             )
             breathe = 0.5 + 0.5 * math.sin(t * spd)
-            pulse = min(1.0, breathe + hover_prox * 0.35)
-            alpha_scale = 0.54 if night else 1.0
+            pulse = min(1.0, breathe + hover_prox * 0.38 + nudge_boost * 0.6)
+            alpha_scale = 0.70 if night else 1.0
 
             # 2x supersampled orb render for razor-sharp edges
             ss = size * 2
@@ -746,11 +763,20 @@ class NativeWin32Shell:
             pad = int(ss * (0.095 - 0.015 * breathe))
             d.ellipse((pad, pad, ss - pad, ss - pad), fill=(10, 4, 5, int(215 * alpha_scale)))
 
+            if nudge_boost > 0.01:
+                nr = int(ss * (0.08 + 0.05 * nudge_boost))
+                d.ellipse(
+                    (nr, nr, ss - nr, ss - nr),
+                    outline=(ar, ag, ab, int(210 * nudge_boost * alpha_scale)),
+                    width=max(2, int(2.5 * dpi)),
+                )
+
             ring_pad = int(ss * (0.145 - 0.024 * pulse))
+            ring_alpha = int(min(255, (195 + 55 * hover_prox + 40 * nudge_boost) * alpha_scale))
             d.ellipse(
                 (ring_pad, ring_pad, ss - ring_pad, ss - ring_pad),
-                outline=(ar, ag, ab, int((200 + 35 * hover_prox) * alpha_scale)),
-                width=max(3, int(3 * dpi)),
+                outline=(ar, ag, ab, ring_alpha),
+                width=max(3, int((3.0 + hover_prox * 1.1) * dpi)),
             )
 
             ang = math.degrees(t * spd * 0.8)

@@ -2823,6 +2823,29 @@ async def handle_safety_decision(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "id": cid, "approved": approved})
 
 
+async def _broadcast_presence_state(*, nudge_pulse: bool = False) -> None:
+    """Broadcast compact `nova_presence_state` to all connected WebGL2 orb HUDs."""
+    emo = HUB.last_emotion_state if isinstance(HUB.last_emotion_state, dict) else {}
+    nm = HUB.last_night_mode_state if isinstance(HUB.last_night_mode_state, dict) else {}
+    raw_int = emo.get("intensity", 0.0)
+    if isinstance(raw_int, (int, float)):
+        intensity = max(0.0, min(1.0, float(raw_int)))
+    else:
+        intensity = {
+            "mild": 0.35,
+            "moderate": 0.65,
+            "strong": 0.95,
+        }.get(str(raw_int).strip().lower(), max(0.0, min(1.0, float(emo.get("confidence") or 0.3))))
+    payload = {
+        "type": "nova_presence_state",
+        "mood": str(emo.get("mood") or "neutral"),
+        "intensity": round(intensity, 2),
+        "night_mode": bool(nm.get("active")),
+        "nudge_pulse": bool(nudge_pulse),
+    }
+    await HUB.broadcast(payload)
+
+
 async def handle_agent_event(request: web.Request) -> web.Response:
     """Internal IPC endpoint for agent.py to push state/transcript/tool events into WebSocket clients."""
     try:
@@ -2912,6 +2935,7 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             st = ev.get("state")
             if isinstance(st, dict):
                 HUB.last_emotion_state = st
+                await _broadcast_presence_state(nudge_pulse=False)
                 _tlog(
                     "EMOTION",
                     f"mood={st.get('mood', 'neutral')} "
@@ -2921,6 +2945,13 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             HUB.last_care_checkin = ev
             _tlog("CARE", f"check-in: {ev.get('kind', 'general')}")
         elif etype == "proactive_nudge":
+            win32 = _AGENT_HOOKS.get("win32_shell")
+            if win32 and hasattr(win32, "trigger_nudge_pulse"):
+                try:
+                    win32.trigger_nudge_pulse()
+                except Exception:
+                    pass
+            await _broadcast_presence_state(nudge_pulse=True)
             _tlog("PROACTIVE", f"nudge: {ev.get('kind', 'general')}")
         elif etype == "focus_mode_state":
             st = ev.get("state")
@@ -2941,6 +2972,7 @@ async def handle_agent_event(request: web.Request) -> web.Response:
                     except Exception:
                         pass
                 await HUB.broadcast({"type": "night_mode_state", "state": st})
+                await _broadcast_presence_state(nudge_pulse=False)
                 _tlog(
                     "NIGHT",
                     f"active={bool(st.get('active'))} "

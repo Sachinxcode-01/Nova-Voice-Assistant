@@ -1,11 +1,19 @@
 import type { OrbState } from '../types/ultron';
 import type { VoiceToneState } from '../lib/voiceTone';
 
+export interface PresenceState {
+  mood: string;
+  intensity: number;
+  night_mode: boolean;
+  nudge_pulse: boolean;
+}
+
 export interface OrbEngine {
   setState(state: OrbState): void;
   setAudio(amp: number, listen: number): void;
   setAudioBands?(bands: [number, number, number, number]): void;
   setTone?(tone: VoiceToneState): void;
+  setPresence?(state: PresenceState): void;
   setAccentHex(hex: string): void;
   dispose(): void;
 }

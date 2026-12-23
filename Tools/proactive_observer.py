@@ -66,6 +66,7 @@ class ProactiveObserver:
         get_idle_seconds_fn: Optional[Callable[[], float]] = None,
         *,
         speak_fn: Optional[Callable[[Any, str], Awaitable[Any]]] = None,
+        on_nudge_cb: Optional[Callable[[str], None]] = None,
         poll_interval_s: float = _POLL_INTERVAL_S,
         nudge_cooldown_s: float = _DEFAULT_COOLDOWN_S,
         startup_grace_s: float = _STARTUP_GRACE_S,
@@ -83,6 +84,7 @@ class ProactiveObserver:
         self._is_busy = is_busy_fn
         self._get_idle_seconds = get_idle_seconds_fn
         self._speak_fn = speak_fn
+        self._on_nudge_cb = on_nudge_cb
         self._poll_interval_s = max(0.5, float(poll_interval_s))
         self._dwell_trigger_s = float(dwell_trigger_s)
         self._marathon_trigger_s = float(marathon_trigger_s)
@@ -255,6 +257,20 @@ class ProactiveObserver:
                 self._last_nudge_time = ts
 
         if instruction is not None:
+            # Play soft proactive_tap cue + visual orb pulse 300ms before speaking.
+            try:
+                from Tools.sound_cues import play_cue
+
+                play_cue("proactive_tap", respect_night_mode=True)
+            except Exception:
+                pass
+            if self._on_nudge_cb is not None:
+                try:
+                    self._on_nudge_cb(kind or "nudge")
+                except Exception:
+                    pass
+            if not self._stop_event.is_set():
+                self._stop_event.wait(0.3)
             if self._trigger_nudge(instruction):
                 return kind
         return None

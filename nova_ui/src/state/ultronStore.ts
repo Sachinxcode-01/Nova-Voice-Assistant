@@ -11,6 +11,7 @@ import { extractOrbFrames } from '../lib/orbFrames';
 import { computeSpectrum, silentSpectrum, smoothSpectrum, SPECTRUM_BARS } from '../lib/audioSpectrum';
 import { estimatePitch, neutralTone, VoiceToneAnalyzer, type VoiceToneState } from '../lib/voiceTone';
 import { DEMO_TOUR, resolveOrbState } from '../orb/orbParams';
+import type { PresenceState } from '../orb/sharedWebgl';
 import {
   DEFAULT_SETTINGS,
   type ApprovalItem,
@@ -315,6 +316,12 @@ const [wakeAt, setWakeAt] = createSignal<number>(0);
 const [successAt, setSuccessAt] = createSignal<number>(0);
 const [demoStateOverride, setDemoStateOverride] = createSignal<OrbState | null>(null);
 const [nightMode, setNightMode] = createSignal<boolean>(false);
+const [presenceState, setPresenceState] = createSignal<PresenceState>({
+  mood: 'neutral',
+  intensity: 0,
+  night_mode: false,
+  nudge_pulse: false,
+});
 const [nowTick, setNowTick] = createSignal<number>(Date.now());
 
 const [transcript, setTranscript] = createSignal<TranscriptMessage[]>([]);
@@ -817,6 +824,17 @@ function handleBackendMessage(msg: Record<string, any>) {
       if (st && typeof st === 'object') {
         setNightMode(Boolean(st.active));
       }
+      break;
+    }
+    case 'nova_presence_state': {
+      const nm = Boolean(msg.night_mode);
+      setNightMode(nm);
+      setPresenceState({
+        mood: typeof msg.mood === 'string' ? msg.mood : 'neutral',
+        intensity: typeof msg.intensity === 'number' ? Math.max(0, Math.min(1, msg.intensity)) : 0,
+        night_mode: nm,
+        nudge_pulse: Boolean(msg.nudge_pulse),
+      });
       break;
     }
     case 'context_suggestion': {
@@ -1745,6 +1763,7 @@ export const ultronStore = {
   userTone,
   listenLevel,
   nightMode,
+  presenceState,
   orbState,
   transcript,
   pushTranscript,

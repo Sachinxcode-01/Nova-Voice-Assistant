@@ -2,6 +2,8 @@ import { themeHueAngleRad } from '../lib/theme';
 import type { OrbState } from '../types/ultron';
 import { ClassicOrb } from './ClassicOrb';
 import { ORB_PARAMS } from './orbParams';
+import { PresenceBodyController } from './presenceBody';
+import type { PresenceState } from './sharedWebgl';
 
 const REF_GRAIN_DENSITY = 288000 / (1080 * 1080);
 const REF_DUST_DENSITY = 12000 / (1080 * 1080);
@@ -318,6 +320,8 @@ export class NeuralOrbRenderer {
   private cur = [...ORB_PARAMS.idle];
   private amp = 0;
   private listen = 0;
+  private body = new PresenceBodyController();
+  private simTime = 0;
   private hueAngle = 0;
   private wakeAt = 0;
   private doneAt = 0;
@@ -331,6 +335,7 @@ export class NeuralOrbRenderer {
   public setState(state: OrbState) {
     if (state !== this.targetState) {
       if (state === 'wake') this.wakeAt = performance.now();
+      if (state === 'listen') this.body.triggerSpeechOnsetNod();
       if (state === 'success') this.doneAt = performance.now();
       this.targetState = state;
     }
@@ -339,6 +344,10 @@ export class NeuralOrbRenderer {
   public setAudio(amp: number, listen: number) {
     this.amp = Math.max(0, Math.min(1, amp));
     this.listen = Math.max(0, Math.min(1, listen));
+  }
+
+  public setPresence(state: PresenceState) {
+    this.body.setPresence(state);
   }
 
   public setAccentHex(hex: string) {
@@ -623,7 +632,9 @@ export class NeuralOrbRenderer {
     if (!gl || !this.sceneFbo || !this.halfFboA || !this.halfFboB || !this.quarterFboA || !this.quarterFboB) return;
     this.resizeTargets();
 
-    const t = now * 0.001;
+    const sample = this.body.step(now);
+    this.simTime += dt * sample.breathRate;
+    const t = this.simTime;
     const [morph, ring, spin, flow, fire, pulse, heat, ember, ripple, glitch, bright, core, , energy, flush, scatter] = this.cur;
 
     const proj = this.makeProjMatrix(this.canvas.width / Math.max(1, this.canvas.height));
@@ -642,18 +653,18 @@ export class NeuralOrbRenderer {
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uMorph'), morph);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uRing'), ring);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uSpin'), spin);
-    gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uFlow'), flow);
+    gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uFlow'), flow * sample.turbulence);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uFire'), fire);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uHeat'), heat);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uEmber'), ember);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uRipple'), ripple);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uGlitch'), glitch);
-    gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uBright'), bright);
+    gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uBright'), bright + sample.nudgePulse * 0.25);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uCore'), core);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uEnergy'), energy);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uFlush'), flush);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uScatter'), scatter);
-    gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uAmp'), this.amp);
+    gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uAmp'), Math.min(1.0, this.amp + (sample.nodScale - 1.0) * 1.6));
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uListen'), this.listen);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uSinceWake'), this.wakeAt ? (now - this.wakeAt) * 0.001 : 99.0);
     gl.uniform1f(gl.getUniformLocation(this.grainProg!, 'uSinceDone'), this.doneAt ? (now - this.doneAt) * 0.001 : 99.0);
