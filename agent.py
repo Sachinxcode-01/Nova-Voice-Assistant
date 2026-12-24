@@ -595,6 +595,13 @@ from Tools.roast_friend import (
     prepare_roast,
     record_interruption,
 )
+from Tools.truth_verifier import (
+    clear_truth_check,
+    detect_verifiable_claim,
+    format_truth_check_block,
+    truth_verifier,
+    verify_user_claim,
+)
 from Tools.sing_song import search_song_lyrics, suggest_song_for_mood
 from Tools.audio_studio import (
     control_song_playback,
@@ -879,6 +886,7 @@ class UltimateAdvancedNova(Agent):
             set_capture_region,
             clear_capture_region,
             camera_analysis,
+            verify_user_claim,
             analyze_local_image,
             extract_text_from_image,
             describe_image_for_accessibility,
@@ -2878,6 +2886,70 @@ async def entrypoint(ctx: agents.JobContext):
                         except Exception:
                             pass
                         _need_instr_refresh = False
+                        _prev_assistant_text = str(idle.get("assistant_text") or "")
+                        _claim_info = None
+                        try:
+                            _claim_info = detect_verifiable_claim(
+                                clean_text, _prev_assistant_text
+                            )
+                        except Exception:
+                            _claim_info = None
+                        if _claim_info and not truth_verifier.should_skip_auto(
+                            _claim_info["claim"]
+                        ):
+                            _tc_started_at = time.monotonic()
+
+                            async def _run_realtime_truth_check(
+                                _c_info: Dict[str, str],
+                                _prev_txt: str,
+                                _started_at: float,
+                            ) -> None:
+                                try:
+                                    res = await truth_verifier.verify_claim(
+                                        _c_info["claim"],
+                                        source=_c_info["source"],
+                                        last_assistant_text=_prev_txt,
+                                        from_tool=False,
+                                        store_cue=True,
+                                    )
+                                    if (
+                                        res.get("skipped")
+                                        or truth_verifier.was_tool_verified_since(
+                                            _started_at
+                                        )
+                                    ):
+                                        return
+                                    if res.get("verdict") == "contradicted":
+                                        print(
+                                            f"🕵️ [TRUTH] LIE DETECTED via {res.get('source_used')}: "
+                                            f"claimed={res.get('claim')!r} actual={res.get('actual')!r}",
+                                            flush=True,
+                                        )
+                                        tc_block = format_truth_check_block()
+                                        tc_instr = build_agent_instruction(
+                                            app_notes_state.get("title") or "",
+                                            emotion_context=agent._emotion.format_prompt_block(),
+                                            night_context=agent._night_mode.format_prompt_block(),
+                                            presence_context=agent._presence.format_presence_block(),
+                                            truth_check_context=tc_block,
+                                        )
+                                        await _queue_instruction_update(
+                                            tc_instr, force=True
+                                        )
+                                        await _speak_instruction(
+                                            session,
+                                            f"{res.get('text', '')} Respond immediately in the active conversation language.",
+                                        )
+                                except Exception as _tc_err:
+                                    logger.debug(
+                                        "Realtime truth check skipped: %s", _tc_err
+                                    )
+
+                            asyncio.create_task(
+                                _run_realtime_truth_check(
+                                    _claim_info, _prev_assistant_text, _tc_started_at
+                                )
+                            )
                         try:
                             _ar = evaluate_auto_roast(
                                 clean_text,
@@ -2988,13 +3060,15 @@ async def entrypoint(ctx: agents.JobContext):
                         _cleared_ar = clear_auto_roast()
                         _cleared_bc = agent._presence.clear_backchannel()
                         _cleared_pb = shared_memory.clear_pushback()
-                        if _cleared_ar or _cleared_bc or _cleared_pb:
+                        _cleared_tc = clear_truth_check()
+                        if _cleared_ar or _cleared_bc or _cleared_pb or _cleared_tc:
                             _clean_instr = build_agent_instruction(
                                 app_notes_state.get("title") or "",
                                 emotion_context=agent._emotion.format_prompt_block(),
                                 night_context=agent._night_mode.format_prompt_block(),
                                 presence_context=agent._presence.format_presence_block(),
                                 auto_roast_context="",
+                                truth_check_context="",
                             )
                             asyncio.create_task(
                                 _queue_instruction_update(_clean_instr, force=True)

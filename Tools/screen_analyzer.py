@@ -962,6 +962,7 @@ class HybridScreenAnalyzer:
         query: str = "What's visible on my screen right now?",
         provider_override: Optional[str] = None,
         show_ui: Optional[bool] = None,
+        raw_prompt: bool = False,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
 
@@ -1009,7 +1010,7 @@ class HybridScreenAnalyzer:
             ui.set_step(0, "done", f"{meta['kb']} KB")
 
         try:
-            prompt = self._build_prompt(query, meta)
+            prompt = query if raw_prompt else self._build_prompt(query, meta)
             used_provider = ""
             used_model = ""
             result_text = ""
@@ -1069,7 +1070,9 @@ class HybridScreenAnalyzer:
                         if is_english(query)
                         else (await translate_to_english(query) or query)
                     )
-                    en_prompt = self._build_prompt(en_query, meta)
+                    en_prompt = (
+                        en_query if raw_prompt else self._build_prompt(en_query, meta)
+                    )
                     try:
                         result_text = await asyncio.to_thread(
                             self._infer_ollama, en_prompt, image_bytes, ollama_model

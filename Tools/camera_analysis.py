@@ -526,16 +526,20 @@ class OllamaVisionAnalyzer:
             )
         return self._http_client
 
-    def _infer_openrouter(self, query: str, image_bytes: bytes) -> str:
+    def _infer_openrouter(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
         api_key = self._openrouter_key()
         if not api_key:
             raise RuntimeError("OPENROUTER_API_KEY not configured")
         base_url = os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip() or "https://openrouter.ai/api/v1"
         url = base_url.rstrip("/") + "/chat/completions"
         prompt = (
-            "Look at this camera image and answer directly in 1 to 2 concise spoken sentences. "
-            "No markdown or labels.\n"
-            f"User question: {query}"
+            query
+            if raw_prompt
+            else (
+                "Look at this camera image and answer directly in 1 to 2 concise spoken sentences. "
+                "No markdown or labels.\n"
+                f"User question: {query}"
+            )
         )
         b64 = base64.b64encode(image_bytes).decode("ascii")
         headers = {
@@ -598,7 +602,7 @@ class OllamaVisionAnalyzer:
             self._gemini_key = api_key
         return self._gemini_client
 
-    def _infer_gemini(self, query: str, image_bytes: bytes) -> str:
+    def _infer_gemini(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
         client = self._get_gemini_client()
         if client is None:
             raise RuntimeError("GOOGLE_API_KEY not configured")
@@ -608,9 +612,13 @@ class OllamaVisionAnalyzer:
             if fallback not in candidates:
                 candidates.append(fallback)
         prompt = (
-            "You are Nova's real-time webcam vision module. Look at this camera image and answer concisely and naturally "
-            "(1 to 3 spoken sentences, no markdown).\n"
-            f"User question: {query}"
+            query
+            if raw_prompt
+            else (
+                "You are Nova's real-time webcam vision module. Look at this camera image and answer concisely and naturally "
+                "(1 to 3 spoken sentences, no markdown).\n"
+                f"User question: {query}"
+            )
         )
         last_err: Optional[Exception] = None
         for model_name in candidates:
@@ -667,14 +675,14 @@ class OllamaVisionAnalyzer:
         except Exception as e:
             return f"Error: {e}"
 
-    def _infer(self, query: str, image_bytes: bytes) -> str:
+    def _infer(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
         provider = os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower() or "auto"
         has_openrouter = bool(self._openrouter_key())
         has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
 
         if provider in ("auto", "openrouter") and has_openrouter:
             try:
-                return self._infer_openrouter(query, image_bytes)
+                return self._infer_openrouter(query, image_bytes, raw_prompt=raw_prompt)
             except Exception as or_err:
                 _logger.warning("OpenRouter camera vision failed, trying fallback: %s", or_err)
                 if provider == "openrouter" and not self.is_running():
@@ -682,7 +690,7 @@ class OllamaVisionAnalyzer:
 
         if provider in ("auto", "gemini") and has_gemini:
             try:
-                return self._infer_gemini(query, image_bytes)
+                return self._infer_gemini(query, image_bytes, raw_prompt=raw_prompt)
             except Exception as gem_err:
                 if provider == "gemini" and not self.is_running():
                     return f"Gemini camera vision error: {gem_err}"
@@ -696,9 +704,9 @@ class OllamaVisionAnalyzer:
             f"or local Ollama running with '{self.cfg.model}'."
         )
 
-    async def analyze(self, query: str, image_bytes: bytes) -> str:
+    async def analyze(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self._infer, query, image_bytes)
+        return await loop.run_in_executor(None, self._infer, query, image_bytes, raw_prompt)
 
     async def analyze_image_bytes(self, query: str, image_bytes: bytes) -> str:
         if not image_bytes:
