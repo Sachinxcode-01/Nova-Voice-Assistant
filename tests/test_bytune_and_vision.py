@@ -117,6 +117,30 @@ class TestByTuneControls(unittest.TestCase):
         assert fallback is not None
         self.assertEqual(fallback["cy"], 260)
 
+    def test_uia_helpers_use_provider_side_filters(self) -> None:
+        from unittest import mock
+
+        calls = []
+
+        class FakeUiaWin:
+            def descendants(self, **kwargs):
+                calls.append(kwargs)
+                return []
+
+        with mock.patch.object(bytune, "_get_bytune_uia_window_sync", return_value=FakeUiaWin()):
+            bytune._scan_uia_controls_sync(object(), max_nodes=50, budget_s=1.0, control_types=("Button", "Edit"))
+            self.assertEqual(calls, [{"control_type": "Button"}, {"control_type": "Edit"}])
+
+            calls.clear()
+            bytune._find_uia_by_title_sync(object(), r"(?i).*liked songs.*", control_types=("Button", "Text"), budget_s=1.0)
+            self.assertEqual(
+                calls,
+                [
+                    {"title_re": r"(?i).*liked songs.*", "control_type": "Button"},
+                    {"title_re": r"(?i).*liked songs.*", "control_type": "Text"},
+                ],
+            )
+
     def test_get_bytune_window_ignores_ide_titles(self) -> None:
         from types import SimpleNamespace
         from unittest import mock

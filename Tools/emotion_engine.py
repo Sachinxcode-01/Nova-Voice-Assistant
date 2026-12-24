@@ -284,10 +284,10 @@ _ELONGATED_RE = re.compile(r"([a-zA-Z])\1{2,}")
 
 # Dynamic speech pacing directives hooked directly into Gemini Live delivery.
 DYNAMIC_PACING_RULES: Dict[str, str] = {
-    "excited": "faster, upbeat, energetic pace with crisp punchy phrasing",
-    "proud": "slightly brisk, bright, confident pace with buoyant energy",
-    "happy": "lightly upbeat, warm, lively natural pace",
-    "playful": "lively expressive rhythm with a brief playful beat before punchlines",
+    "excited": "bright, warm, energetic tone — still unhurried, clear, and never rushed",
+    "proud": "warm, bright, confident, unhurried pace with genuine buoyant energy",
+    "happy": "lightly upbeat, warm, relaxed natural pace — never rapid-fire",
+    "playful": "relaxed expressive rhythm with a clear playful beat before punchlines",
     "stressed": "slower, softer, gentler pace with very short simple sentences",
     "anxious": "slower, steady, softer pace with short calming sentences and breathing room",
     "sad": "noticeably slower, softer, quieter pace with very short gentle sentences",
@@ -296,7 +296,7 @@ DYNAMIC_PACING_RULES: Dict[str, str] = {
     "angry": "calm, measured, lower-energy pace with short grounded sentences",
     "confused": "patient, unhurried pace with one short clear idea per sentence",
     "warm": "relaxed, gentle, unhurried warm pace",
-    "calm": "easygoing, relaxed everyday pace with gentle pauses",
+    "calm": "easygoing, relaxed slow everyday pace with gentle pauses",
 }
 
 # Voice delivery and empathy guidance per mood (NEVER spoken aloud as tags).

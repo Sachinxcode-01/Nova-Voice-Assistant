@@ -266,14 +266,15 @@ def _elem_info(ctrl: Any) -> Dict[str, Any]:
     name = ""
     ctype = ""
     rect = (0, 0, 0, 0)
+    info = getattr(ctrl, "element_info", None)
     try:
-        name = (
-            ctrl.window_text() or getattr(ctrl.element_info, "name", "") or ""
-        ).strip()
+        name = (getattr(info, "name", "") or "").strip()
+        if not name:
+            name = (ctrl.window_text() or "").strip()
     except Exception:
         pass
     try:
-        ctype = str(getattr(ctrl.element_info, "control_type", "") or "")
+        ctype = str(getattr(info, "control_type", "") or "")
     except Exception:
         pass
     try:
@@ -294,25 +295,28 @@ def _elem_info(ctrl: Any) -> Dict[str, Any]:
 
 
 def _scan_uia_controls_sync(
-    win: Any, max_nodes: int = 250, budget_s: float = 1.2
+    win: Any,
+    max_nodes: int = 250,
+    budget_s: float = 1.2,
+    control_types: Optional[Tuple[str, ...]] = None,
 ) -> List[Dict[str, Any]]:
-    """Collect interactive UIA elements from ByTune within a strict time budget."""
+    """Collect interactive UIA elements from ByTune using provider-side filtering."""
     import time as _t
 
-    deadline = _t.monotonic() + budget_s
-    uia_win = _get_bytune_uia_window_sync(win)
-    if uia_win is None or _t.monotonic() >= deadline:
-        return []
-    out: List[Dict[str, Any]] = []
+    co_init = False
     try:
-        descs = uia_win.descendants()
+        import pythoncom
+
+        pythoncom.CoInitialize()
+        co_init = True
     except Exception:
-        return []
-    for ctrl in descs[:max_nodes]:
-        if _t.monotonic() >= deadline:
-            break
-        info = _elem_info(ctrl)
-        if info["type"] in (
+        pass
+    try:
+        deadline = _t.monotonic() + budget_s
+        uia_win = _get_bytune_uia_window_sync(win)
+        if uia_win is None or _t.monotonic() >= deadline:
+            return []
+        wanted = control_types or (
             "Button",
             "Edit",
             "ListItem",
@@ -320,14 +324,126 @@ def _scan_uia_controls_sync(
             "MenuItem",
             "TabItem",
             "Text",
-        ):
-            if info["w"] > 0 and info["h"] > 0:
+        )
+        raw_nodes: List[Any] = []
+        if control_types:
+            # Provider-side control_type filtering avoids walking thousands of Electron Group/Pane nodes.
+            for ct in wanted:
+                if _t.monotonic() >= deadline:
+                    break
+                try:
+                    raw_nodes.extend(uia_win.descendants(control_type=ct))
+                except Exception:
+                    continue
+        else:
+            try:
+                raw_nodes = list(uia_win.descendants())
+            except Exception:
+                return []
+        out: List[Dict[str, Any]] = []
+        for ctrl in raw_nodes[:max_nodes]:
+            if _t.monotonic() >= deadline:
+                break
+            info = _elem_info(ctrl)
+            if info["type"] in wanted and info["w"] > 0 and info["h"] > 0:
                 out.append(info)
-    return out
+        return out
+    finally:
+        if co_init:
+            try:
+                import pythoncom
+
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
+
+def _find_uia_by_title_sync(
+    win: Any,
+    title_re: str,
+    control_types: Optional[Tuple[str, ...]] = None,
+    budget_s: float = 1.2,
+) -> List[Dict[str, Any]]:
+    """Fast provider-side regex search for specific UIA elements (e.g. 'Liked Songs')."""
+    import time as _t
+
+    co_init = False
+    try:
+        import pythoncom
+
+        pythoncom.CoInitialize()
+        co_init = True
+    except Exception:
+        pass
+    try:
+        deadline = _t.monotonic() + budget_s
+        uia_win = _get_bytune_uia_window_sync(win)
+        if uia_win is None or _t.monotonic() >= deadline:
+            return []
+        out: List[Dict[str, Any]] = []
+        types = control_types or (None,)
+        for ct in types:
+            if _t.monotonic() >= deadline:
+                break
+            try:
+                kwargs: Dict[str, Any] = {"title_re": title_re}
+                if ct is not None:
+                    kwargs["control_type"] = ct
+                for ctrl in uia_win.descendants(**kwargs)[:20]:
+                    if _t.monotonic() >= deadline:
+                        break
+                    info = _elem_info(ctrl)
+                    if info["w"] > 0 and info["h"] > 0:
+                        out.append(info)
+            except Exception:
+                continue
+        return out
+    finally:
+        if co_init:
+            try:
+                import pythoncom
+
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
+
+async def _find_uia_by_title_fast(
+    win: Any,
+    title_re: str,
+    control_types: Optional[Tuple[str, ...]] = None,
+    timeout_s: float = 1.8,
+) -> List[Dict[str, Any]]:
+    """Run targeted provider-side UIA search on a daemon thread with hard timeout."""
+    import threading
+
+    result: Dict[str, Any] = {"items": []}
+    done = threading.Event()
+
+    def _worker() -> None:
+        try:
+            result["items"] = _find_uia_by_title_sync(
+                win, title_re, control_types, max(0.5, timeout_s - 0.2)
+            )
+        except Exception:
+            result["items"] = []
+        finally:
+            done.set()
+
+    t = threading.Thread(target=_worker, name="bytune-uia-find", daemon=True)
+    t.start()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while not done.is_set() and loop.time() < deadline:
+        await asyncio.sleep(0.05)
+    return result["items"] if done.is_set() else []
 
 
 async def _scan_uia_fast(
-    win: Any, max_nodes: int = 250, timeout_s: float = 1.5
+    win: Any,
+    max_nodes: int = 250,
+    timeout_s: float = 1.5,
+    control_types: Optional[Tuple[str, ...]] = None,
 ) -> List[Dict[str, Any]]:
     """Run UIA scan on a daemon thread with hard timeout so stuck COM calls never hang."""
     import threading
@@ -338,7 +454,7 @@ async def _scan_uia_fast(
     def _worker() -> None:
         try:
             result["items"] = _scan_uia_controls_sync(
-                win, max_nodes, max(0.5, timeout_s - 0.2)
+                win, max_nodes, max(0.5, timeout_s - 0.2), control_types=control_types
             )
         except Exception:
             result["items"] = []
@@ -759,7 +875,9 @@ async def _search_and_play_impl(song_name: str) -> str:
     bottom = _win_bottom(win)
 
     # 1. Focus #global-search (UIA first, else ByTune's real Ctrl+F shortcut).
-    items = await _scan_uia_fast(win)
+    items = await _scan_uia_fast(
+        win, max_nodes=120, timeout_s=1.4, control_types=("Edit",)
+    )
     search_box = _find_matching_control(
         items,
         lambda it: (
@@ -792,7 +910,9 @@ async def _search_and_play_impl(song_name: str) -> str:
     result_play: Optional[Dict[str, Any]] = None
     for _attempt in range(9):
         await asyncio.sleep(0.6)
-        items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
+        items = await _scan_uia_fast(
+            win, max_nodes=300, timeout_s=2.0, control_types=("Button",)
+        )
         result_play = _select_result_play_button(items, query, top, bottom)
         if result_play and await asyncio.to_thread(_click_uia_item_sync, result_play):
             clicked = True
@@ -812,7 +932,9 @@ async def _search_and_play_impl(song_name: str) -> str:
         )
 
     async def _is_playing_now() -> bool:
-        items_after = await _scan_uia_fast(win, max_nodes=600, timeout_s=1.8)
+        items_after = await _scan_uia_fast(
+            win, max_nodes=200, timeout_s=1.5, control_types=("Button",)
+        )
         return (
             _find_matching_control(
                 items_after,
@@ -890,7 +1012,9 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
         async def _try_click_play_liked(
             *, allow_generic_play: bool = False
         ) -> Optional[Dict[str, Any]]:
-            items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
+            items = await _scan_uia_fast(
+                win, max_nodes=250, timeout_s=1.8, control_types=("Button",)
+            )
             btn = _select_liked_songs_play_button(
                 items,
                 shuffle,
@@ -904,7 +1028,9 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
 
         async def _confirm_or_retry_click(btn: Dict[str, Any]) -> None:
             await asyncio.sleep(0.6)
-            items_after = await _scan_uia_fast(win, max_nodes=600, timeout_s=1.8)
+            items_after = await _scan_uia_fast(
+                win, max_nodes=200, timeout_s=1.5, control_types=("Button",)
+            )
             playing = _find_matching_control(
                 items_after,
                 lambda it: (
@@ -933,19 +1059,36 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
                 " (shuffled)" if shuffle else ""
             )
 
-        # Navigate via sidebar: Open Your Library -> Liked Songs.
-        items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
-        liked_nav = _find_matching_control(
-            items,
-            lambda it: _is_liked_songs_nav_item(it, top, bottom),
-            prefer=lambda it: (
-                (it.get("name") or "").strip().lower() == "liked songs",
-                int(it.get("cy", 0)),
-            ),
+        # Navigate via sidebar using fast provider-side title search first (avoids full-DOM timeout).
+        def _pick_liked_nav(
+            candidates: List[Dict[str, Any]],
+        ) -> Optional[Dict[str, Any]]:
+            return _find_matching_control(
+                candidates,
+                lambda it: _is_liked_songs_nav_item(it, top, bottom),
+                prefer=lambda it: (
+                    (it.get("name") or "").strip().lower() == "liked songs",
+                    int(it.get("cy", 0)),
+                ),
+            )
+
+        liked_nav = _pick_liked_nav(
+            await _find_uia_by_title_fast(
+                win,
+                r"(?i).*liked songs.*",
+                control_types=("Button", "ListItem", "Hyperlink", "Text"),
+                timeout_s=1.8,
+            )
         )
         if liked_nav is None:
+            lib_items = await _find_uia_by_title_fast(
+                win,
+                r"(?i).*(your library|^library$).*",
+                control_types=("Button", "ListItem", "TabItem"),
+                timeout_s=1.5,
+            )
             lib_btn = _find_matching_control(
-                items,
+                lib_items,
                 lambda it: (
                     "your library" in it["name"].lower()
                     or "library" == it["name"].lower()
@@ -954,14 +1097,13 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
             if lib_btn:
                 await asyncio.to_thread(_click_uia_item_sync, lib_btn)
                 await asyncio.sleep(0.5)
-                items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
-                liked_nav = _find_matching_control(
-                    items,
-                    lambda it: _is_liked_songs_nav_item(it, top, bottom),
-                    prefer=lambda it: (
-                        (it.get("name") or "").strip().lower() == "liked songs",
-                        int(it.get("cy", 0)),
-                    ),
+                liked_nav = _pick_liked_nav(
+                    await _find_uia_by_title_fast(
+                        win,
+                        r"(?i).*liked songs.*",
+                        control_types=("Button", "ListItem", "Hyperlink", "Text"),
+                        timeout_s=1.8,
+                    )
                 )
 
         navigated = False

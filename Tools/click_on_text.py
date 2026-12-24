@@ -662,6 +662,11 @@ async def click_on_screen_text(
             "  pip install pytesseract pillow opencv-python mss\n"
             "  Tesseract: https://github.com/UB-Mannheim/tesseract/wiki"
         )
+    import shutil
+
+    _tess_cmd = getattr(getattr(pytesseract, "pytesseract", None), "tesseract_cmd", "tesseract")
+    if not (os.path.isfile(_tess_cmd) or shutil.which(_tess_cmd)):
+        return "Tesseract not installed or not in PATH (skipping OCR passes)."
 
     t0 = time.time()
     command = command.strip()
