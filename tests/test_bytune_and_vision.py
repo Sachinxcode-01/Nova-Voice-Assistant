@@ -56,6 +56,67 @@ class TestByTuneControls(unittest.TestCase):
         self.assertFalse(bytune._is_player_bar_area({"cy": 320}, win_bottom=800))
         self.assertTrue(bytune._is_player_bar_area({"cy": 750}, win_bottom=800))
 
+    def test_select_result_play_button_ignores_playlist_and_sidebar(self) -> None:
+        items = [
+            {"type": "Button", "name": "Playlists", "cy": 160, "cx": 90},
+            {"type": "Button", "name": "Playlist", "cy": 280, "cx": 420},
+            {"type": "Button", "name": "Play Liked Songs", "cy": 210, "cx": 300},
+            {"type": "Button", "name": "Play Downloads", "cy": 220, "cx": 300},
+            {"type": "Button", "name": "Play all your local music", "cy": 230, "cx": 300},
+            {"type": "Button", "name": "Play queue", "cy": 240, "cx": 300},
+            {"type": "Button", "name": "Play", "cy": 745, "cx": 600},  # player bar
+            {"type": "Button", "name": "Play", "cy": 280, "cx": 330},  # Top result song Play pill
+        ]
+        chosen = bytune._select_result_play_button(items, "Kesariya", top=0, bottom=800)
+        self.assertIsNotNone(chosen)
+        assert chosen is not None
+        self.assertEqual((chosen["name"], chosen["cx"], chosen["cy"]), ("Play", 330, 280))
+
+        # When a matching 'Play <title>' button exists, prefer it over generic 'Play'.
+        items.append({"type": "Button", "name": "Play Kesariya", "cy": 360, "cx": 350})
+        chosen_exact = bytune._select_result_play_button(items, "Kesariya", top=0, bottom=800)
+        self.assertIsNotNone(chosen_exact)
+        assert chosen_exact is not None
+        self.assertEqual(chosen_exact["name"], "Play Kesariya")
+
+    def test_liked_songs_nav_and_play_helpers(self) -> None:
+        items = [
+            {"type": "Button", "name": "Add to Liked Songs", "cy": 745, "cx": 260},
+            {"type": "Button", "name": "Remove from Liked Songs", "cy": 300, "cx": 600},
+            {"type": "Button", "name": "Play Liked Songs", "cy": 260, "cx": 360},
+            {"type": "Button", "name": "Liked Songs", "cy": 200, "cx": 110},
+        ]
+        nav = bytune._find_matching_control(
+            items, lambda it: bytune._is_liked_songs_nav_item(it, top=0, bottom=800)
+        )
+        self.assertIsNotNone(nav)
+        assert nav is not None
+        self.assertEqual(nav["name"], "Liked Songs")
+
+        play_btn = bytune._select_liked_songs_play_button(
+            items, shuffle=False, top=0, bottom=800, allow_generic_play=False
+        )
+        self.assertIsNotNone(play_btn)
+        assert play_btn is not None
+        self.assertEqual(play_btn["name"], "Play Liked Songs")
+
+        # Fallback generic 'Play' works only when explicitly enabled after navigation
+        only_generic = [
+            {"type": "Button", "name": "Play", "cy": 260, "cx": 360},
+            {"type": "Button", "name": "Play", "cy": 745, "cx": 600},  # player bar
+        ]
+        self.assertIsNone(
+            bytune._select_liked_songs_play_button(
+                only_generic, shuffle=False, top=0, bottom=800, allow_generic_play=False
+            )
+        )
+        fallback = bytune._select_liked_songs_play_button(
+            only_generic, shuffle=False, top=0, bottom=800, allow_generic_play=True
+        )
+        self.assertIsNotNone(fallback)
+        assert fallback is not None
+        self.assertEqual(fallback["cy"], 260)
+
     def test_get_bytune_window_ignores_ide_titles(self) -> None:
         from types import SimpleNamespace
         from unittest import mock

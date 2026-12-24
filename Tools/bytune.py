@@ -92,7 +92,9 @@ def _find_bytune_exe() -> Optional[str]:
     prog_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
     candidates = [
         env_override,
-        os.path.join(local_app, "Programs", "ByTune", "ByTune.exe") if local_app else "",
+        os.path.join(local_app, "Programs", "ByTune", "ByTune.exe")
+        if local_app
+        else "",
         os.path.join(local_app, "ByTune", "ByTune.exe") if local_app else "",
         os.path.join(prog_files, "ByTune", "ByTune.exe"),
         os.path.join(prog_x86, "ByTune", "ByTune.exe"),
@@ -200,6 +202,7 @@ async def _ensure_bytune_open(wait_s: float = 7.0) -> Tuple[Optional[Any], str]:
     if exe:
         await asyncio.to_thread(subprocess.Popen, [exe], close_fds=True)
     else:
+
         def _start_menu_launch() -> None:
             with safety_gate.internal_action():
                 pyautogui.press("win")
@@ -248,7 +251,9 @@ def _get_bytune_uia_window_sync(win: Any) -> Optional[Any]:
         for dw in desktop.windows():
             try:
                 title = (dw.window_text() or "").lower()
-                if "bytune" in title and not any(h in title for h in _EXCLUDED_TITLE_HINTS):
+                if "bytune" in title and not any(
+                    h in title for h in _EXCLUDED_TITLE_HINTS
+                ):
                     return dw
             except Exception:
                 continue
@@ -262,7 +267,9 @@ def _elem_info(ctrl: Any) -> Dict[str, Any]:
     ctype = ""
     rect = (0, 0, 0, 0)
     try:
-        name = (ctrl.window_text() or getattr(ctrl.element_info, "name", "") or "").strip()
+        name = (
+            ctrl.window_text() or getattr(ctrl.element_info, "name", "") or ""
+        ).strip()
     except Exception:
         pass
     try:
@@ -305,7 +312,15 @@ def _scan_uia_controls_sync(
         if _t.monotonic() >= deadline:
             break
         info = _elem_info(ctrl)
-        if info["type"] in ("Button", "Edit", "ListItem", "Hyperlink", "MenuItem", "TabItem", "Text"):
+        if info["type"] in (
+            "Button",
+            "Edit",
+            "ListItem",
+            "Hyperlink",
+            "MenuItem",
+            "TabItem",
+            "Text",
+        ):
             if info["w"] > 0 and info["h"] > 0:
                 out.append(info)
     return out
@@ -362,7 +377,9 @@ def _click_uia_item_sync(item: Dict[str, Any]) -> bool:
     return False
 
 
-def _select_best_like_button(items: List[Dict[str, Any]], win_bottom: int) -> Optional[Dict[str, Any]]:
+def _select_best_like_button(
+    items: List[Dict[str, Any]], win_bottom: int
+) -> Optional[Dict[str, Any]]:
     """Pick the Like button for the currently playing song (prefer bottom player bar)."""
     candidates = [
         it
@@ -382,6 +399,104 @@ def _select_best_like_button(items: List[Dict[str, Any]], win_bottom: int) -> Op
 
 def _is_player_bar_area(item: Dict[str, Any], win_bottom: int) -> bool:
     return win_bottom > 0 and item["cy"] >= win_bottom - 115
+
+
+def _is_result_play_button(item: Dict[str, Any], top: int, bottom: int) -> bool:
+    """True only for playable search-result Play buttons (never Playlist/sidebar/player bar)."""
+    if item.get("type") != "Button":
+        return False
+    cy = int(item.get("cy", 0))
+    if cy <= top + 85 or _is_player_bar_area(item, bottom):
+        return False
+    name = (item.get("name") or "").strip().lower()
+    if name != "play" and not name.startswith("play "):
+        return False
+    if any(
+        bad in name
+        for bad in (
+            "liked",
+            "downloads",
+            "local music",
+            "all your local",
+            "queue",
+            "playlist",
+        )
+    ):
+        return False
+    return True
+
+
+def _select_result_play_button(
+    items: List[Dict[str, Any]], query: str, top: int, bottom: int
+) -> Optional[Dict[str, Any]]:
+    """Pick the best search-result Play button (exact Top-result 'Play' or matching 'Play <title>')."""
+    q_low = (query or "").strip().lower()
+    return _find_matching_control(
+        items,
+        lambda it: _is_result_play_button(it, top, bottom),
+        prefer=lambda it: (
+            bool(q_low) and q_low in (it.get("name") or "").lower(),
+            (it.get("name") or "").strip().lower() == "play",
+            -int(it.get("cy", 0)),
+            -int(it.get("cx", 0)),
+        ),
+    )
+
+
+def _is_liked_songs_nav_item(item: Dict[str, Any], top: int, bottom: int) -> bool:
+    """True only for the Liked Songs sidebar/library entry (never the player-bar heart button)."""
+    if item.get("type") not in ("Button", "ListItem", "Hyperlink", "Text"):
+        return False
+    if _is_player_bar_area(item, bottom):
+        return False
+    cy = int(item.get("cy", 0))
+    if top and cy <= top + 60:
+        return False
+    name = (item.get("name") or "").strip().lower()
+    if "liked songs" not in name:
+        return False
+    if any(bad in name for bad in ("add to", "remove from", "play liked songs")):
+        return False
+    return True
+
+
+def _select_liked_songs_play_button(
+    items: List[Dict[str, Any]],
+    shuffle: bool,
+    top: int,
+    bottom: int,
+    *,
+    allow_generic_play: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Pick the 'Play Liked Songs' (or Shuffle) button outside the player bar."""
+
+    def _pred(it: Dict[str, Any]) -> bool:
+        if it.get("type") != "Button":
+            return False
+        if _is_player_bar_area(it, bottom):
+            return False
+        cy = int(it.get("cy", 0))
+        if top and cy <= top + 85:
+            return False
+        name = (it.get("name") or "").strip().lower()
+        if shuffle and name == "shuffle":
+            return True
+        if name == "play liked songs":
+            return True
+        if allow_generic_play and not shuffle and name == "play":
+            return True
+        return False
+
+    return _find_matching_control(
+        items,
+        _pred,
+        prefer=lambda it: (
+            (it.get("name") or "").strip().lower()
+            == ("shuffle" if shuffle else "play liked songs"),
+            (it.get("name") or "").strip().lower() == "play liked songs",
+            -int(it.get("cy", 0)),
+        ),
+    )
 
 
 def _find_matching_control(
@@ -509,17 +624,21 @@ async def bytune_play() -> str:
         # If player bar already shows a Pause button, music is already playing.
         already_playing = _find_matching_control(
             items,
-            lambda it: it["type"] == "Button"
-            and it["name"].lower() == "pause"
-            and _is_player_bar_area(it, bottom),
+            lambda it: (
+                it["type"] == "Button"
+                and it["name"].lower() == "pause"
+                and _is_player_bar_area(it, bottom)
+            ),
         )
         if already_playing:
             return "▶️ ByTune is already playing."
         play_btn = _find_matching_control(
             items,
-            lambda it: it["type"] == "Button"
-            and it["name"].lower() == "play"
-            and _is_player_bar_area(it, bottom),
+            lambda it: (
+                it["type"] == "Button"
+                and it["name"].lower() == "play"
+                and _is_player_bar_area(it, bottom)
+            ),
         )
         if play_btn and await asyncio.to_thread(_click_uia_item_sync, play_btn):
             return "▶️ Playing ByTune."
@@ -544,17 +663,21 @@ async def bytune_pause() -> str:
         items = await _scan_uia_fast(win, timeout_s=1.5)
         already_paused = _find_matching_control(
             items,
-            lambda it: it["type"] == "Button"
-            and it["name"].lower() == "play"
-            and _is_player_bar_area(it, bottom),
+            lambda it: (
+                it["type"] == "Button"
+                and it["name"].lower() == "play"
+                and _is_player_bar_area(it, bottom)
+            ),
         )
         if already_paused:
             return "⏸️ ByTune is already paused."
         pause_btn = _find_matching_control(
             items,
-            lambda it: it["type"] == "Button"
-            and it["name"].lower() == "pause"
-            and _is_player_bar_area(it, bottom),
+            lambda it: (
+                it["type"] == "Button"
+                and it["name"].lower() == "pause"
+                and _is_player_bar_area(it, bottom)
+            ),
         )
         if pause_btn and await asyncio.to_thread(_click_uia_item_sync, pause_btn):
             return "⏸️ ByTune paused."
@@ -579,9 +702,11 @@ async def bytune_next() -> str:
         items = await _scan_uia_fast(win, timeout_s=1.2)
         next_btn = _find_matching_control(
             items,
-            lambda it: it["type"] == "Button"
-            and "next" in it["name"].lower()
-            and _is_player_bar_area(it, bottom),
+            lambda it: (
+                it["type"] == "Button"
+                and "next" in it["name"].lower()
+                and _is_player_bar_area(it, bottom)
+            ),
         )
         if next_btn and await asyncio.to_thread(_click_uia_item_sync, next_btn):
             return "⏭️ Skipped to next song in ByTune."
@@ -606,9 +731,11 @@ async def bytune_previous() -> str:
         items = await _scan_uia_fast(win, timeout_s=1.2)
         prev_btn = _find_matching_control(
             items,
-            lambda it: it["type"] == "Button"
-            and "previous" in it["name"].lower()
-            and _is_player_bar_area(it, bottom),
+            lambda it: (
+                it["type"] == "Button"
+                and "previous" in it["name"].lower()
+                and _is_player_bar_area(it, bottom)
+            ),
         )
         if prev_btn and await asyncio.to_thread(_click_uia_item_sync, prev_btn):
             return "⏮️ Went to previous song in ByTune."
@@ -635,8 +762,13 @@ async def _search_and_play_impl(song_name: str) -> str:
     items = await _scan_uia_fast(win)
     search_box = _find_matching_control(
         items,
-        lambda it: it["type"] == "Edit"
-        and ("what do you want to play" in it["name"].lower() or "search" in it["name"].lower()),
+        lambda it: (
+            it["type"] == "Edit"
+            and (
+                "what do you want to play" in it["name"].lower()
+                or "search" in it["name"].lower()
+            )
+        ),
     )
     if search_box is not None:
         await asyncio.to_thread(_click_uia_item_sync, search_box)
@@ -655,36 +787,22 @@ async def _search_and_play_impl(song_name: str) -> str:
     await asyncio.sleep(0.25)
     await asyncio.to_thread(pyautogui.press, "enter")
 
-    # 3. Wait for results to load and click the first playable result (NOT player bar).
-    q_low = query.lower()
+    # 3. Wait for results to load and click the Top Result Play button (NOT Playlist/sidebar/player bar).
     clicked = False
-    for _attempt in range(5):
+    result_play: Optional[Dict[str, Any]] = None
+    for _attempt in range(9):
         await asyncio.sleep(0.6)
-        items = await _scan_uia_fast(win)
-        result_play = _find_matching_control(
-            items,
-            lambda it: it["type"] == "Button"
-            and "play" in it["name"].lower()
-            and "liked" not in it["name"].lower()
-            and "downloads" not in it["name"].lower()
-            and "local music" not in it["name"].lower()
-            and it["cy"] > top + 85
-            and not _is_player_bar_area(it, bottom),
-            prefer=lambda it: (
-                q_low in it["name"].lower(),
-                -it["cy"],
-                -it["cx"],
-            ),
-        )
+        items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
+        result_play = _select_result_play_button(items, query, top, bottom)
         if result_play and await asyncio.to_thread(_click_uia_item_sync, result_play):
             clicked = True
             break
 
     if not clicked:
-        # Try clicking the matching song text via OCR.
-        if await _click_ocr_fallback(query):
-            await asyncio.sleep(0.3)
-            await asyncio.to_thread(pyautogui.press, "enter")
+        # Try clicking the visible Play pill via OCR first, then the matching song title.
+        if await _click_ocr_fallback("Play"):
+            clicked = True
+        elif await _click_ocr_fallback(query):
             clicked = True
 
     if not clicked:
@@ -693,15 +811,37 @@ async def _search_and_play_impl(song_name: str) -> str:
             "Check the search results on screen or click Play once."
         )
 
-    await asyncio.sleep(0.6)
-    items_after = await _scan_uia_fast(win)
-    pause_visible = _find_matching_control(
-        items_after,
-        lambda it: it["type"] == "Button"
-        and it["name"].lower() == "pause"
-        and _is_player_bar_area(it, bottom),
-    )
-    if pause_visible is not None:
+    async def _is_playing_now() -> bool:
+        items_after = await _scan_uia_fast(win, max_nodes=600, timeout_s=1.8)
+        return (
+            _find_matching_control(
+                items_after,
+                lambda it: (
+                    it["type"] == "Button"
+                    and it["name"].lower() == "pause"
+                    and _is_player_bar_area(it, bottom)
+                ),
+            )
+            is not None
+        )
+
+    await asyncio.sleep(0.7)
+    pause_found = await _is_playing_now()
+    # If Electron ignored UIA invoke(), retry once with a direct coordinate click on the Play button.
+    if not pause_found and result_play is not None:
+        cx, cy = int(result_play.get("cx", 0)), int(result_play.get("cy", 0))
+        if cx > 0 and cy > 0:
+
+            def _coord_click() -> None:
+                _activate_window_sync(win)
+                with safety_gate.internal_action():
+                    pyautogui.click(cx, cy)
+
+            await asyncio.to_thread(_coord_click)
+            await asyncio.sleep(0.7)
+            pause_found = await _is_playing_now()
+
+    if pause_found:
         try:
             from Tools.shared_memory import shared_memory
 
@@ -744,58 +884,103 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
         if win is None:
             return status
 
+        top = _win_top(win)
         bottom = _win_bottom(win)
-        target_label = "shuffle" if shuffle else "play liked songs"
 
-        async def _try_click_play_liked() -> bool:
-            items = await _scan_uia_fast(win)
-            btn = _find_matching_control(
+        async def _try_click_play_liked(
+            *, allow_generic_play: bool = False
+        ) -> Optional[Dict[str, Any]]:
+            items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
+            btn = _select_liked_songs_play_button(
                 items,
-                lambda it: it["type"] == "Button"
-                and (
-                    it["name"].lower() == "play liked songs"
-                    or (shuffle and it["name"].lower() == "shuffle" and not _is_player_bar_area(it, bottom))
-                ),
-                prefer=lambda it: (target_label in it["name"].lower(), -it["cy"]),
+                shuffle,
+                top,
+                bottom,
+                allow_generic_play=allow_generic_play,
             )
-            if btn:
-                return await asyncio.to_thread(_click_uia_item_sync, btn)
-            return False
+            if btn and await asyncio.to_thread(_click_uia_item_sync, btn):
+                return btn
+            return None
 
-        # Already on Liked Songs view?
-        if await _try_click_play_liked():
-            return "❤️ Playing Liked Songs in ByTune." + (" (shuffled)" if shuffle else "")
+        async def _confirm_or_retry_click(btn: Dict[str, Any]) -> None:
+            await asyncio.sleep(0.6)
+            items_after = await _scan_uia_fast(win, max_nodes=600, timeout_s=1.8)
+            playing = _find_matching_control(
+                items_after,
+                lambda it: (
+                    it["type"] == "Button"
+                    and it["name"].lower() == "pause"
+                    and _is_player_bar_area(it, bottom)
+                ),
+            )
+            if playing is not None:
+                return
+            cx, cy = int(btn.get("cx", 0)), int(btn.get("cy", 0))
+            if cx > 0 and cy > 0:
+
+                def _coord_click() -> None:
+                    _activate_window_sync(win)
+                    with safety_gate.internal_action():
+                        pyautogui.click(cx, cy)
+
+                await asyncio.to_thread(_coord_click)
+
+        # Already on Liked Songs view? (Strict label match before navigating.)
+        clicked_btn = await _try_click_play_liked(allow_generic_play=False)
+        if clicked_btn is not None:
+            await _confirm_or_retry_click(clicked_btn)
+            return "❤️ Playing Liked Songs in ByTune." + (
+                " (shuffled)" if shuffle else ""
+            )
 
         # Navigate via sidebar: Open Your Library -> Liked Songs.
-        items = await _scan_uia_fast(win)
+        items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
         liked_nav = _find_matching_control(
             items,
-            lambda it: "liked songs" in it["name"].lower()
-            and it["type"] in ("Button", "ListItem", "Hyperlink", "Text"),
+            lambda it: _is_liked_songs_nav_item(it, top, bottom),
+            prefer=lambda it: (
+                (it.get("name") or "").strip().lower() == "liked songs",
+                int(it.get("cy", 0)),
+            ),
         )
         if liked_nav is None:
             lib_btn = _find_matching_control(
                 items,
-                lambda it: "your library" in it["name"].lower() or "library" == it["name"].lower(),
+                lambda it: (
+                    "your library" in it["name"].lower()
+                    or "library" == it["name"].lower()
+                ),
             )
             if lib_btn:
                 await asyncio.to_thread(_click_uia_item_sync, lib_btn)
                 await asyncio.sleep(0.5)
-                items = await _scan_uia_fast(win)
+                items = await _scan_uia_fast(win, max_nodes=800, timeout_s=2.0)
                 liked_nav = _find_matching_control(
                     items,
-                    lambda it: "liked songs" in it["name"].lower()
-                    and it["type"] in ("Button", "ListItem", "Hyperlink", "Text"),
+                    lambda it: _is_liked_songs_nav_item(it, top, bottom),
+                    prefer=lambda it: (
+                        (it.get("name") or "").strip().lower() == "liked songs",
+                        int(it.get("cy", 0)),
+                    ),
                 )
 
+        navigated = False
         if liked_nav:
             await asyncio.to_thread(_click_uia_item_sync, liked_nav)
-            await asyncio.sleep(0.6)
-            if await _try_click_play_liked():
-                return "❤️ Playing Liked Songs in ByTune." + (" (shuffled)" if shuffle else "")
+            navigated = True
         elif await _click_ocr_fallback("Liked Songs"):
-            await asyncio.sleep(0.6)
-            if await _try_click_play_liked() or await _click_ocr_fallback("Play"):
+            navigated = True
+
+        if navigated:
+            for _attempt in range(6):
+                await asyncio.sleep(0.5)
+                clicked_btn = await _try_click_play_liked(allow_generic_play=True)
+                if clicked_btn is not None:
+                    await _confirm_or_retry_click(clicked_btn)
+                    return "❤️ Playing Liked Songs in ByTune." + (
+                        " (shuffled)" if shuffle else ""
+                    )
+            if await _click_ocr_fallback("Play"):
                 return "❤️ Opened Liked Songs and started playback in ByTune."
 
         return "⚠️ Opened ByTune, but could not find the 'Play Liked Songs' button (check if you have liked songs saved)."
@@ -846,8 +1031,10 @@ async def bytune_lyrics() -> str:
         items = await _scan_uia_fast(win)
         lyrics_btn = _find_matching_control(
             items,
-            lambda it: it["type"] == "Button"
-            and it["name"].lower() in ("lyrics", "close lyrics", "open lyrics"),
+            lambda it: (
+                it["type"] == "Button"
+                and it["name"].lower() in ("lyrics", "close lyrics", "open lyrics")
+            ),
         )
         if lyrics_btn and await asyncio.to_thread(_click_uia_item_sync, lyrics_btn):
             action = "Closed" if "close" in lyrics_btn["name"].lower() else "Opened"
