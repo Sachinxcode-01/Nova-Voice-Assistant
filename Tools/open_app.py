@@ -232,6 +232,13 @@ async def open_app(app_name: str, profile: str = "") -> str:
         if is_aborted():
             return "⛔ Stopped (abort active)."
 
+        app_key = _norm_key(app_name)
+        if app_key in ("youtubedownloader", "ytdownloader", "youtubedownloadtool"):
+            return (
+                "ℹ️ YouTube Downloader is built directly into Nova — no separate app needed. "
+                "Just give me the YouTube URL or song/video name and I'll run download_youtube."
+            )
+
         is_chrome, req_profile = _parse_chrome_request(app_name, profile)
         if is_chrome:
             chrome_reply = await asyncio.to_thread(_handle_chrome_open, req_profile)

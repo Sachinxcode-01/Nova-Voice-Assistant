@@ -397,6 +397,7 @@ from Tools.bytune import (
     bytune_play_song,
     bytune_play_liked,
     bytune_search_play_quick,
+    bytune_is_liked,
     bytune_like_song,
     bytune_lyrics,
     bytune_toggle_shuffle,
@@ -965,6 +966,7 @@ class UltimateAdvancedNova(Agent):
             bytune_play_song,
             bytune_play_liked,
             bytune_search_play_quick,
+            bytune_is_liked,
             bytune_like_song,
             bytune_lyrics,
             bytune_toggle_shuffle,
@@ -1538,7 +1540,7 @@ class UltimateAdvancedNova(Agent):
                 for reminder_id, reminder in due:
                     await self._trigger_reminder(reminder_id, reminder)
                     self._reminders.pop(reminder_id, None)
-                due_db = pop_due_reminders()
+                due_db = await asyncio.to_thread(pop_due_reminders)
                 for db_rid, db_text in due_db:
                     await self._trigger_reminder(
                         f"db_{db_rid}", {"text": db_text, "type": "persistent"}
@@ -1657,12 +1659,14 @@ class UltimateAdvancedNova(Agent):
         try:
             import aiohttp
 
+            sess = getattr(self, "_bridge_http", None)
+            if sess is None or sess.closed:
+                sess = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1.0))
+                self._bridge_http = sess
             ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
             headers = {"X-Nova-IPC-Token": ipc_tok} if ipc_tok else None
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=1.0)
-            ) as s:
-                await s.post(f"{bridge}/agent/event", json=payload, headers=headers)
+            async with sess.post(f"{bridge}/agent/event", json=payload, headers=headers):
+                pass
         except Exception:
             pass
 
@@ -2848,6 +2852,7 @@ async def entrypoint(ctx: agents.JobContext):
                     final
                     and txt.lower() != "<noise>"
                     and sum(1 for ch in txt if ch.isalnum()) >= 2
+                    and len(txt.split()) >= 3
                     and str(getattr(session, "agent_state", "") or "").lower()
                     == "speaking"
                 ):
@@ -3644,6 +3649,18 @@ async def entrypoint(ctx: agents.JobContext):
         try:
             proactive_presence.restore_volume()
             error_watcher.stop()
+            clipboard_monitor.stop()
+        except Exception:
+            pass
+        try:
+            if continuity_bridge.is_running():
+                continuity_bridge.stop()
+        except Exception:
+            pass
+        try:
+            bridge_http = getattr(agent, "_bridge_http", None)
+            if bridge_http is not None and not bridge_http.closed:
+                await bridge_http.close()
         except Exception:
             pass
         try:

@@ -203,6 +203,7 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
         self.assertIn('"min_duration": 0.45', src)
         self.assertIn("user_final_at", src)
         for tool_name in (
+            "bytune_is_liked",
             "bytune_like_song",
             "bytune_lyrics",
             "bytune_toggle_shuffle",

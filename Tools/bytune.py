@@ -1131,6 +1131,36 @@ async def bytune_play_liked(shuffle: bool = False) -> str:
 
 
 @function_tool()
+async def bytune_is_liked() -> str:
+    """Check (read-only) whether the currently playing song in ByTune is liked or not."""
+    try:
+        win = await asyncio.to_thread(_get_bytune_window_sync)
+        if win is None:
+            return "⚠️ ByTune window is not open right now."
+        bottom = _win_bottom(win)
+        items = await _scan_uia_fast(
+            win, max_nodes=250, timeout_s=1.8, control_types=("Button",)
+        )
+        like_btn = _select_best_like_button(items, bottom)
+        if like_btn is None:
+            return "⚠️ Could not read the Like button in ByTune (no song loaded or UI busy)."
+        name_low = like_btn["name"].lower()
+        liked = "remove from liked" in name_low
+        if not liked:
+            try:
+                liked = bool(like_btn["ctrl"].iface_toggle.CurrentToggleState == 1)
+            except Exception:
+                pass
+        return (
+            "❤️ Yes, this song is in your Liked Songs."
+            if liked
+            else "🤍 No, this song is not liked yet."
+        )
+    except Exception as exc:
+        return f"❌ Error checking like status in ByTune: {exc}"
+
+
+@function_tool()
 async def bytune_like_song() -> str:
     """Like or unlike (toggle heart) the currently playing song in ByTune."""
     try:
