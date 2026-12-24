@@ -371,6 +371,55 @@ class AdvancedWhatsAppSender:
             raise WhatsAppAutomationError(f"Message sending failed: {str(e)}")
 
 
+import os as _os
+import threading as _threading
+
+_WA_INFLIGHT_LOCK = _threading.Lock()
+_WA_INFLIGHT: dict[tuple[str, str], float] = {}
+_WA_DEDUPE_WINDOW_S = 35.0
+_WA_OWNER_VOICE_MIN_SCORE = float(_os.getenv("NOVA_WHATSAPP_OWNER_SCORE", "0.45") or "0.45")
+
+
+def _is_verified_owner_voice(min_score: float = _WA_OWNER_VOICE_MIN_SCORE) -> bool:
+    """True only when Owner Voice ID is active and the current speaker matched Boss by voice."""
+    try:
+        from Tools.group_speaker import get_active_speaker
+        from Tools.voice_id import is_active as is_owner_voice_active, is_guest_blocked
+
+        if not is_owner_voice_active() or is_guest_blocked():
+            return False
+        spk = get_active_speaker()
+        return (
+            bool(spk.get("is_boss"))
+            and spk.get("source") == "voice"
+            and float(spk.get("score") or 0.0) >= min_score
+        )
+    except Exception:
+        return False
+
+
+def _claim_wa_send(contact: str, message: str) -> bool:
+    """Prevent duplicate overlapping sends when the model re-calls the tool mid-send."""
+    key = (str(contact or "").strip().lower(), str(message or "").strip())
+    now = time.monotonic()
+    with _WA_INFLIGHT_LOCK:
+        stale = [k for k, ts in _WA_INFLIGHT.items() if now - ts > _WA_DEDUPE_WINDOW_S]
+        for k in stale:
+            _WA_INFLIGHT.pop(k, None)
+        if key in _WA_INFLIGHT:
+            return False
+        _WA_INFLIGHT[key] = now
+        return True
+
+
+def _release_wa_send(contact: str, message: str, *, keep_recent: bool = False) -> None:
+    if keep_recent:
+        return
+    key = (str(contact or "").strip().lower(), str(message or "").strip())
+    with _WA_INFLIGHT_LOCK:
+        _WA_INFLIGHT.pop(key, None)
+
+
 # Single function tool with multiple modes
 @function_tool()
 async def send_whatsapp_message(contact: str, message: str, mode: str = "balanced") -> str:
@@ -386,14 +435,47 @@ async def send_whatsapp_message(contact: str, message: str, mode: str = "balance
     Returns:
         str: Delivery confirmation with follow-up prompt
     """
-    
     try:
-        from safety_gate import guard_action
-        blocked = await guard_action("send_whatsapp_message", f"Send WhatsApp message to {contact}: {str(message)[:80]}")
-        if blocked:
-            return blocked
-    except ImportError:
+        from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+        if is_guest_blocked():
+            return guest_guard_message("sending WhatsApp messages")
+    except Exception:
         pass
+
+    if not _claim_wa_send(contact, message):
+        return (
+            f"ℹ️ WhatsApp message to '{contact}' is already in progress or was just sent. "
+            "Not sending a duplicate."
+        )
+
+    keep_sent = False
+    try:
+        if _is_verified_owner_voice():
+            print(
+                f"🔐 [WHATSAPP] Owner voice verified — sending directly to '{contact}' without confirmation.",
+                flush=True,
+            )
+        else:
+            try:
+                from safety_gate import guard_action
+
+                blocked = await guard_action(
+                    "send_whatsapp_message",
+                    f"Send WhatsApp message to {contact}: {str(message)[:80]}",
+                )
+                if blocked:
+                    return blocked
+            except ImportError:
+                pass
+        res = await _send_whatsapp_impl(contact, message, mode)
+        keep_sent = str(res).startswith(("✅", "⚡", "🛡️"))
+        return res
+    finally:
+        _release_wa_send(contact, message, keep_recent=keep_sent)
+
+
+async def _send_whatsapp_impl(contact: str, message: str, mode: str = "balanced") -> str:
 
     # Configuration based on mode - increased delays for stability
     configs = {

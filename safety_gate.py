@@ -70,13 +70,16 @@ MODIFIER_KEYS = (
 )
 
 _YES_RE = re.compile(
-    r"^\s*(?:yes|yeah|yep|yup|allow(?:\s+it)?|confirm(?:ed)?|approved?|go\s+ahead|"
-    r"do\s+it|ok(?:ay)?|sure|haan?|han|ha|kar\s+do|karo|theek\s+hai)\b"
-    r"(?!.*\b(?:don'?t|do\s+not|wait|stop|cancel|nahi+n?|mat|no)\b)",
+    r"^(?!.*(?:\b(?:don'?t|do\s+not|wait|stop|cancel|nahi+n?|mat|no)\b|नहीं|मत|ಬೇಡ|ನಿಲ್ಲಿಸಿ))"
+    r"(?:\s*(?:yes|yeah|yep|yup|allow(?:\s+it)?|confirm(?:ed)?|approved?|go\s+ahead|"
+    r"do\s+it|send(?:\s+it)?|ok(?:ay)?|sure|haan?|han|ha|bhej\s+do|kar\s+do|karo|theek\s+hai|"
+    r"हाँ|हां|भेज\s+दो|कर\s+दो|ठीक\s+है|ಹೌದು|ಕಳುಹಿಸಿ|ಮಾಡಿ|ಸರಿ)\b|"
+    r".*(?:हाँ|हां|भेज\s+दो|फटाफट\s+भेज\s+दो|bhej\s+do|send\s+it|ಹೌದು|ಕಳುಹಿಸಿ)\s*[।.!?]*\s*$)",
     re.I,
 )
 _NO_RE = re.compile(
-    r"^\s*(?:no|nope|deny|decline|cancel|stop|don'?t|do\s+not|nahi+n?|mat\s+karo|ruko)\b",
+    r"^\s*(?:no|nope|deny|decline|cancel|stop|don'?t|do\s+not|nahi+n?|mat\s+(?:karo|bhejo)|ruko|"
+    r"नहीं|मत\s*(?:करो|भेजो)|रद्द|रुको|ಬೇಡ|ಇಲ್ಲ|ನಿಲ್ಲಿಸಿ)\b",
     re.I,
 )
 
@@ -475,6 +478,17 @@ class SafetyGate:
 
         cid = uuid.uuid4().hex[:12]
         with self._confirm_lock:
+            existing = self.pending_confirm
+            if (
+                existing
+                and existing.get("tool") == tool_name
+                and existing.get("summary") == summary[:300]
+            ):
+                print(
+                    f"ℹ️ [CONFIRM] Ignoring duplicate {tool_name} confirmation (already waiting).",
+                    flush=True,
+                )
+                return False
             self._confirm_event.clear()
             self._confirm_approved = False
             self.pending_confirm = {
@@ -517,8 +531,9 @@ class SafetyGate:
                 approved = bool(decision)
                 break
         with self._confirm_lock:
-            self.pending_confirm = None
-            self._confirm_event.clear()
+            if self.pending_confirm and self.pending_confirm.get("id") == cid:
+                self.pending_confirm = None
+                self._confirm_event.clear()
         print(
             f"[safety] {tool_name} {'approved' if approved else 'declined or timed out'}: {summary[:120]}",
             flush=True,
