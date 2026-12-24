@@ -139,8 +139,9 @@ class TestPresenceBridgeAndOverlay(unittest.TestCase):
         self.assertIn("0.3", obs_src)
 
         agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
-        self.assertIn('play_cue("listen_start"', agent_src)
-        self.assertIn('play_cue("ack_nod"', agent_src)
+        self.assertIn("play_cue(", agent_src)
+        self.assertIn('"listen_start"', agent_src)
+        self.assertNotIn('play_cue("ack_nod"', agent_src)
         self.assertIn('play_cue("night_settle"', agent_src)
 
         body_src = (ROOT / "nova_ui" / "src" / "orb" / "presenceBody.ts").read_text(encoding="utf-8")

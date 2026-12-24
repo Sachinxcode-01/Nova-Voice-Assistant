@@ -79,6 +79,10 @@ def read_calendar_range(day: str = "today", days: int = 1) -> list[dict[str, str
 @function_tool()
 async def get_calendar_events(day: str = "today", days: int = 1) -> str:
     """Fetch Google Calendar events (supports recurring events) for 'today', 'kal', or YYYY-MM-DD."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("calendar events")
     try:
         items = await asyncio.to_thread(read_calendar_range, day=day, days=days)
         if not items:
@@ -91,6 +95,10 @@ async def get_calendar_events(day: str = "today", days: int = 1) -> str:
 @function_tool()
 async def add_calendar_event(title: str, start: str, minutes: int = 30) -> str:
     """Open Google Calendar pre-filled with a new event so the user can review and save."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("adding calendar events")
     clean = (title or "").strip()[:120]
     raw = (start or "").strip().replace("T", " ")
     dt: datetime | None = None
@@ -159,6 +167,10 @@ def _quick_weather(city: str) -> str:
 @function_tool()
 async def get_morning_brief(city: str = "") -> str:
     """Get a complete morning briefing: weather, calendar, reminders, unread email, and top news."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("personal morning brief")
     import asyncio
 
     target_city = (

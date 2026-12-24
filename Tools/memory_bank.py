@@ -19,6 +19,10 @@ _MAX_FACTS = 200
 @function_tool()
 async def remember_fact(fact: str) -> str:
     """Save a personal fact or preference the user explicitly asked Nova to remember."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("saving personal memory")
     clean = re.sub(r"\s+", " ", (fact or "")).strip()[:300]
     if not clean:
         return "❌ Kya yaad rakhna hai, wo bata do."
@@ -41,6 +45,10 @@ async def remember_fact(fact: str) -> str:
 @function_tool()
 async def forget_fact(keyword: str) -> str:
     """Delete remembered facts matching the given keyword or phrase."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("deleting personal memory")
     clean = (keyword or "").strip()
     if not clean:
         return "❌ Kya bhoolna hai, uska word ya phrase batao."
@@ -57,6 +65,10 @@ async def forget_fact(keyword: str) -> str:
 @function_tool()
 async def recall_facts(limit: int = 25) -> str:
     """List the facts Nova has saved in long-term memory."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("personal memory")
     capped = max(1, min(int(limit or 25), _MAX_FACTS))
     with _LOCK, connect() as con:
         rows = con.execute(

@@ -157,6 +157,64 @@ class TestGroupSpeaker(unittest.TestCase):
         self.assertIn("GROUP SPEAKER & BOSS IDENTITY:", instr)
         self.assertIn("fixed Boss/Owner is Sachin", instr)
 
+    def test_rishabh_intro_sets_guest_shield_and_blocks_private_tools(self) -> None:
+        from Tools import calendar_brief, memory_bank, send_email, voice_id
+
+        voice_id.clear_guest()
+        try:
+            with patch.object(voice_id, "is_active", return_value=True):
+                res = gs.update_active_speaker(text="I'm Rishabh")
+                self.assertEqual(res["name"], "Rishabh")
+                self.assertFalse(res["is_boss"])
+                self.assertEqual(gs.get_boss_name(), "Sachin")
+                self.assertTrue(voice_id.is_guest_blocked())
+
+                # Cannot spoof Boss via text intro or change Boss name / delete voiceprint
+                spoof = gs.update_active_speaker(text="I'm Sachin")
+                self.assertFalse(spoof["is_boss"])
+                self.assertTrue(voice_id.is_guest_blocked())
+
+                ok, msg = gs.update_boss_name("Rishabh", confirmed=True)
+                self.assertFalse(ok)
+                self.assertIn("Privacy Shield", msg)
+                self.assertEqual(gs.get_boss_name(), "Sachin")
+
+                self.assertIn(
+                    "Privacy Shield", asyncio.run(voice_id.forget_my_voice())
+                )
+                self.assertIn(
+                    "Privacy Shield", asyncio.run(memory_bank.recall_facts())
+                )
+                self.assertIn(
+                    "Privacy Shield", asyncio.run(calendar_brief.get_calendar_events())
+                )
+                self.assertIn(
+                    "Privacy Shield", send_email.confirm_pending_draft(True)
+                )
+                # Prompt must not leak private facts to guests
+                instr = prompts.build_agent_instruction(window_title="Test")
+                self.assertIn("FRIEND/GUEST of Sachin", instr)
+                self.assertNotIn("SAVED USER FACTS", instr)
+        finally:
+            voice_id.clear_guest()
+
+    def test_safe_folder_name_blocks_traversal_and_buffer_clears(self) -> None:
+        self.assertEqual(gs._safe_folder_name(".."), "")
+        self.assertEqual(gs._safe_folder_name("."), "")
+        self.assertEqual(gs._safe_folder_name("..."), "")
+        self.assertEqual(gs._safe_folder_name("Rishabh"), "Rishabh")
+        gs.push_live_mic_pcm(np.ones(4800, dtype=np.float32) * 0.1, sample_rate=48000)
+        self.assertGreater(gs.get_recent_mic_audio().size, 0)
+        gs.clear_mic_audio()
+        self.assertEqual(gs.get_recent_mic_audio().size, 0)
+
+    def test_send_email_has_docstring_preserved(self) -> None:
+        from Tools import send_email
+
+        doc = getattr(send_email.send_email, "info", None)
+        desc = getattr(doc, "description", "") if doc is not None else (send_email.send_email.__doc__ or "")
+        self.assertIn("Gmail SMTP", desc)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

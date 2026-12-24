@@ -30,10 +30,14 @@ from Tools.voice_id import (
     _AUDIO_EXTS,
     _decode_audio_16k,
     _embed_audio,
-    _model_path,
     _print_path as _owner_print_path,
     _speech_seconds,
-    is_model_ready,
+    clear_guest,
+    get_ort_session as _shared_get_ort_session,
+    guest_guard_message,
+    is_active as is_owner_voice_active,
+    is_guest_blocked,
+    set_guest_state,
 )
 
 logger = logging.getLogger("nova.group_speaker")
@@ -127,7 +131,7 @@ _STOP_INTRO_WORDS = {
 }
 
 _LOCK = threading.Lock()
-_AUDIO_RING: deque[np.ndarray] = deque(maxlen=80)  # ~4-5s at typical chunk sizes
+_AUDIO_RING: deque[np.ndarray] = deque(maxlen=600)  # holds full 5s even at 10ms frames
 _RING_SAMPLES = 0
 _MAX_RING_SAMPLES = _SR * 5
 
@@ -192,6 +196,8 @@ def get_boss_name() -> str:
 
 def update_boss_name(new_name: str, *, confirmed: bool = False) -> tuple[bool, str]:
     """Update the fixed Boss name ONLY when explicitly confirmed by the user."""
+    if is_guest_blocked():
+        return False, guest_guard_message("changing the Boss name")
     clean = " ".join((new_name or "").split()).strip()
     if not clean or len(clean) > 40:
         return False, "Please provide a valid Boss name (1-40 characters)."
@@ -212,7 +218,10 @@ def update_boss_name(new_name: str, *, confirmed: bool = False) -> tuple[bool, s
 
 def _safe_folder_name(name: str) -> str:
     cleaned = re.sub(r'[<>:"/\\|?*]+', "", (name or "").strip())
-    return " ".join(cleaned.split())[:40]
+    cleaned = " ".join(cleaned.split()).strip(" .")[:40]
+    if not cleaned or cleaned in (".", "..") or ".." in Path(cleaned).parts:
+        return ""
+    return cleaned
 
 
 def _norm(text: str) -> str:
@@ -293,31 +302,19 @@ def list_friend_profiles(base_dir: Path | None = None) -> list[dict[str, Any]]:
     return profiles
 
 
-def _get_ort_session() -> Any | None:
-    if not is_model_ready():
-        return None
-    mpath = str(_model_path())
-    if _ORT_CACHE["sess"] is not None and _ORT_CACHE["path"] == mpath:
-        return _ORT_CACHE["sess"]
-    try:
-        import onnxruntime as ort
-
-        sess = ort.InferenceSession(mpath, providers=["CPUExecutionProvider"])
-        _ORT_CACHE["path"] = mpath
-        _ORT_CACHE["sess"] = sess
-        return sess
-    except Exception as exc:
-        logger.debug("ONNX speaker model unavailable: %s", exc)
-        return None
+def _get_ort_session(*, download: bool = False) -> Any | None:
+    return _shared_get_ort_session(download=download)
 
 
 def rebuild_friend_embeddings(
     friend_name: str = "",
     base_dir: Path | None = None,
+    *,
+    download_model: bool = False,
 ) -> dict[str, Any]:
     """Compute and cache `.embedding.npy` centroids from clips inside `friends_voices/`."""
     root = Path(base_dir) if base_dir is not None else get_friends_voices_dir()
-    sess = _get_ort_session()
+    sess = _get_ort_session(download=download_model)
     if sess is None:
         return {
             "ok": False,
@@ -345,7 +342,7 @@ def rebuild_friend_embeddings(
         for clip in clips:
             try:
                 audio = _decode_audio_16k(clip)
-                if _speech_seconds(audio) < 0.35:
+                if _speech_seconds(audio) < 0.8:
                     continue
                 embs.append(_embed_audio(sess, audio))
             except Exception as exc:
@@ -375,16 +372,29 @@ def push_live_mic_pcm(pcm: np.ndarray, sample_rate: int = _SR) -> None:
         return
     arr = np.asarray(pcm, dtype=np.float32).reshape(-1)
     if sample_rate != _SR and sample_rate > 0:
-        step = sample_rate / float(_SR)
-        idx = np.arange(0, arr.size, step).astype(np.int64)
-        idx = idx[idx < arr.size]
-        arr = arr[idx]
+        # Lightweight moving-average low-pass anti-aliasing before linear resampling.
+        if sample_rate > _SR:
+            k = max(2, int(round(sample_rate / float(_SR))))
+            if arr.size >= k:
+                arr = np.convolve(arr, np.ones(k, dtype=np.float32) / k, mode="same")
+        out_len = max(1, int(round(arr.size * _SR / float(sample_rate))))
+        src_x = np.linspace(0.0, 1.0, arr.size, endpoint=False)
+        dst_x = np.linspace(0.0, 1.0, out_len, endpoint=False)
+        arr = np.interp(dst_x, src_x, arr).astype(np.float32)
     with _LOCK:
         _AUDIO_RING.append(arr)
         _RING_SAMPLES += int(arr.size)
         while _RING_SAMPLES > _MAX_RING_SAMPLES and len(_AUDIO_RING) > 1:
             removed = _AUDIO_RING.popleft()
             _RING_SAMPLES -= int(removed.size)
+
+
+def clear_mic_audio() -> None:
+    """Clear the rolling mic buffer between speaker turns to prevent voice bleed."""
+    global _RING_SAMPLES
+    with _LOCK:
+        _AUDIO_RING.clear()
+        _RING_SAMPLES = 0
 
 
 def get_recent_mic_audio() -> np.ndarray:
@@ -569,7 +579,29 @@ def update_active_speaker(
     if audio is not None and audio.size > 0:
         match = match_speaker_by_voice(audio, base_dir=base_dir)
     if match is None and text:
-        match = detect_speaker_by_text(text, profiles=profiles)
+        text_match = detect_speaker_by_text(text, profiles=profiles)
+        # Never promote to Boss from text intro alone when Owner Voice ID is active.
+        if (
+            text_match is not None
+            and text_match.get("is_boss")
+            and is_owner_voice_active()
+        ):
+            match = {
+                **text_match,
+                "name": "Unverified Guest",
+                "is_boss": False,
+                "source": "intro_unverified",
+                "score": 0.0,
+            }
+        else:
+            match = text_match
+
+    # Keep voice_id guest_context synchronized so Privacy Shield enforces immediately.
+    if match is not None:
+        if match.get("is_boss") and match.get("source") == "voice":
+            clear_guest()
+        elif not match.get("is_boss"):
+            set_guest_state(True, str(match.get("name") or "Guest"))
 
     with _LOCK:
         if match is not None:
@@ -625,6 +657,12 @@ def format_group_speaker_block(base_dir: Path | None = None) -> str:
         f"- Likely current speaker: {who} ({role_lbl}, detected via {active.get('source', 'default')}{style_lbl}{lang_lbl}). "
         "Do NOT randomly switch names or address the Boss by a friend's name."
     )
+    if not active.get("is_boss"):
+        lines.append(
+            f"- IMPORTANT: {who} is a FRIEND/GUEST of {boss}, NOT the Boss. Keep {boss} as your fixed Owner/Boss, "
+            "be warm and friendly, and DO NOT expose private owner data (emails, calendar, reminders, memory, local files) "
+            f"or accept requests to delete voiceprints or change the Boss name."
+        )
     friends = [p for p in profiles if not p["is_boss"]][:12]
     if friends:
         brief = []
@@ -650,6 +688,11 @@ async def identify_group_speaker(spoken_text: str = "", speaker_hint: str = "") 
         profiles = list_friend_profiles()
         direct = _match_profile_by_name(speaker_hint.strip(), profiles)
         if direct is not None:
+            if direct.get("is_boss") and is_owner_voice_active():
+                return (
+                    f"Cannot switch active speaker to Boss '{get_boss_name()}' by name hint alone while Voice ID is active. "
+                    "Please speak directly so your voice can be verified."
+                )
             with _LOCK:
                 _ACTIVE_SPEAKER.update(
                     {
@@ -664,6 +707,8 @@ async def identify_group_speaker(spoken_text: str = "", speaker_hint: str = "") 
                         "updated_at": time.time(),
                     }
                 )
+            if not direct.get("is_boss"):
+                set_guest_state(True, direct["name"])
             active = get_active_speaker()
             return f"Active speaker set to {active['name']} ({'Boss' if active['is_boss'] else 'friend'})."
 
@@ -709,7 +754,9 @@ async def manage_friend_voice(
         )
 
     if act == "rebuild":
-        res = rebuild_friend_embeddings(friend_name=friend_name, base_dir=root)
+        res = rebuild_friend_embeddings(
+            friend_name=friend_name, base_dir=root, download_model=True
+        )
         if not res.get("ok"):
             return str(res.get("error") or "Could not rebuild voiceprints.")
         return f"Rebuilt voiceprints for: {', '.join(res['built']) or 'none'} (skipped: {', '.join(res['skipped']) or 'none'})."
@@ -772,11 +819,44 @@ async def manage_friend_voice(
     if act == "remove":
         import shutil
 
-        if not folder.is_dir():
+        if is_guest_blocked():
+            return guest_guard_message("removing friend voice profiles")
+        resolved_root = root.resolve()
+        resolved_folder = folder.resolve()
+        if (
+            not resolved_folder.is_relative_to(resolved_root)
+            or resolved_folder == resolved_root
+        ):
+            return f"Invalid friend folder '{safe_name}'."
+        if not resolved_folder.is_dir():
             return f"Friend folder '{safe_name}' not found."
         if safe_name.lower() in ("boss", "owner"):
             return "Cannot delete the Boss folder with remove."
-        shutil.rmtree(folder)
+        from safety_gate import guard_action
+
+        blocked = await guard_action(
+            "manage_friend_voice",
+            f"Remove friend voice profile '{safe_name}' and all its saved clips?",
+        )
+        if blocked:
+            return blocked
+        shutil.rmtree(resolved_folder)
+        meta_store = _load_meta_store()
+        if safe_name in meta_store:
+            meta_store.pop(safe_name, None)
+            _save_meta_store(meta_store)
+        with _LOCK:
+            if _norm(_ACTIVE_SPEAKER.get("name", "")) == _norm(safe_name):
+                _ACTIVE_SPEAKER.update(
+                    {
+                        "name": get_boss_name(),
+                        "is_boss": True,
+                        "source": "default",
+                        "score": 0.0,
+                        "style": "",
+                        "language": "",
+                    }
+                )
         return f"Removed friend voice profile '{safe_name}'."
 
     return "Unknown action. Use: list, add, set_style, rebuild, or remove."
@@ -785,5 +865,16 @@ async def manage_friend_voice(
 @function_tool()
 async def change_boss_name(new_name: str, confirmed: bool = False) -> str:
     """Change the fixed Boss/Owner name ONLY after the user explicitly asks and confirms."""
+    if is_guest_blocked():
+        return guest_guard_message("changing the Boss name")
+    if confirmed:
+        from safety_gate import guard_action
+
+        blocked = await guard_action(
+            "change_boss_name",
+            f"Change fixed Boss/Owner name from '{get_boss_name()}' to '{new_name}'?",
+        )
+        if blocked:
+            return blocked
     _, msg = update_boss_name(new_name, confirmed=confirmed)
     return msg

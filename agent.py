@@ -232,6 +232,7 @@ from Tools.time_volume_bright import (
 )
 from Tools.group_speaker import (
     change_boss_name,
+    clear_mic_audio,
     get_active_speaker,
     get_friends_voices_dir,
     get_recent_mic_audio,
@@ -1327,9 +1328,11 @@ class UltimateAdvancedNova(Agent):
                 data = data[-200:]
             store["turns"] = data
             store.setdefault("app_notes", {})
-            p.write_text(
+            tmp_p = p.with_suffix(".json.tmp")
+            tmp_p.write_text(
                 json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8"
             )
+            os.replace(tmp_p, p)
         except Exception as e:
             logger.debug(f"Memory save skipped: {e}")
 
@@ -1783,9 +1786,9 @@ async def entrypoint(ctx: agents.JobContext):
         "no",
     )
     try:
-        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "300").strip() or "300")
+        pause_raw = int(os.getenv("NOVA_PAUSE_MS", "600").strip() or "600")
     except ValueError:
-        pause_raw = 300
+        pause_raw = 600
     endpoint_delay = max(0.15, min(1.5, pause_raw / 1000.0))
     mic_silence_hold = max(0.25, min(0.5, endpoint_delay))
 
@@ -2005,6 +2008,18 @@ async def entrypoint(ctx: agents.JobContext):
         if not force and state == "speaking":
             instr_queue["pending"] = instr
             app_notes_state["instructions"] = instr
+            return False
+        # Skip marking as sent when the active RealtimeModel drops mid-session updates (e.g. Gemini 3.1 Live).
+        llm_caps = getattr(getattr(agent, "llm", None), "capabilities", None)
+        if (
+            llm_caps is not None
+            and getattr(llm_caps, "mutable_instructions", True) is False
+        ):
+            instr_queue["pending"] = instr
+            app_notes_state["instructions"] = instr
+            logger.debug(
+                "Skipping live update_instructions (unsupported by active model)"
+            )
             return False
         instr_queue["pending"] = None
         instr_queue["last_sent"] = instr
@@ -2357,7 +2372,6 @@ async def entrypoint(ctx: agents.JobContext):
                     emotion_state["rms_sum"] = 0.0
                     emotion_state["rms_count"] = 0
                     agent._emotion.observe_acoustic(avg_rms, latency["detect_s"])
-                play_cue("ack_nod", respect_night_mode=True)
         except Exception:
             pass
 
@@ -2499,7 +2513,9 @@ async def entrypoint(ctx: agents.JobContext):
                 if st == "speaking":
                     human_core.on_agent_speaking()
                 elif st == "listening":
-                    play_cue("listen_start", respect_night_mode=True)
+                    play_cue(
+                        "listen_start", respect_night_mode=True, min_interval_s=12.0
+                    )
                 if st in ("listening", "thinking", "speaking", "idle"):
                     asyncio.create_task(
                         agent._emit_bridge_event({"type": "agent_state", "state": st})
@@ -2896,12 +2912,19 @@ async def entrypoint(ctx: agents.JobContext):
                         record_user_utterance_for_time_guard(clean_text)
                         _spk_name = ""
                         _spk_is_boss = False
+                        _prev_spk = get_active_speaker()
                         try:
+                            _turn_audio = get_recent_mic_audio()
                             _spk = update_active_speaker(
-                                text=clean_text, audio=get_recent_mic_audio()
+                                text=clean_text, audio=_turn_audio
                             )
+                            clear_mic_audio()
                             _spk_name = str(_spk.get("name") or "")
                             _spk_is_boss = bool(_spk.get("is_boss"))
+                            if _spk_name != _prev_spk.get(
+                                "name"
+                            ) or _spk_is_boss != bool(_prev_spk.get("is_boss")):
+                                _need_instr_refresh = True
                             if _spk.get("source") in ("voice", "intro"):
                                 print(
                                     f"🗣️ [SPEAKER] {_spk['name']} ({'Boss' if _spk.get('is_boss') else 'friend'}, via {_spk['source']})",
@@ -2936,11 +2959,10 @@ async def entrypoint(ctx: agents.JobContext):
                                         from_tool=False,
                                         store_cue=True,
                                     )
-                                    if (
-                                        res.get("skipped")
-                                        or truth_verifier.was_tool_verified_since(
-                                            _started_at
-                                        )
+                                    if res.get(
+                                        "skipped"
+                                    ) or truth_verifier.was_tool_verified_since(
+                                        _started_at
                                     ):
                                         return
                                     if res.get("verdict") == "contradicted":
@@ -3068,6 +3090,8 @@ async def entrypoint(ctx: agents.JobContext):
                                     night_context=agent._night_mode.format_prompt_block(),
                                     presence_context=agent._presence.format_presence_block(),
                                     auto_roast_context=format_auto_roast_block(),
+                                    proactive_context=proactive_presence.format_prompt_block(),
+                                    emotion_engine_obj=agent._emotion,
                                 )
                                 asyncio.create_task(
                                     _queue_instruction_update(_live_instr, force=True)
@@ -3093,6 +3117,8 @@ async def entrypoint(ctx: agents.JobContext):
                                 presence_context=agent._presence.format_presence_block(),
                                 auto_roast_context="",
                                 truth_check_context="",
+                                proactive_context=proactive_presence.format_prompt_block(),
+                                emotion_engine_obj=agent._emotion,
                             )
                             asyncio.create_task(
                                 _queue_instruction_update(_clean_instr, force=True)
@@ -3212,6 +3238,10 @@ async def entrypoint(ctx: agents.JobContext):
                                 ).astype(_np.float32)
                                 / 32768.0
                             )
+                            _n_ch = int(getattr(frame, "num_channels", 1) or 1)
+                            if _n_ch > 1 and _pcm.size >= _n_ch:
+                                _usable = (_pcm.size // _n_ch) * _n_ch
+                                _pcm = _pcm[:_usable].reshape(-1, _n_ch).mean(axis=1)
                             push_live_mic_pcm(
                                 _pcm, int(getattr(frame, "sample_rate", 16000) or 16000)
                             )
@@ -3507,8 +3537,8 @@ async def entrypoint(ctx: agents.JobContext):
                     get_active_window_info().get("title") or ""
                 ),
                 is_night_mode_fn=lambda: agent._night_mode.is_active(),
-                is_busy_fn=lambda: (
-                    str(getattr(session, "agent_state", "") or "").lower()
+                is_busy_fn=lambda _sess=session: (
+                    str(getattr(_sess, "agent_state", "") or "").lower()
                     in ("speaking", "thinking")
                     or bool(latency.get("user_speaking"))
                     or proactive_presence.should_suppress_idle()

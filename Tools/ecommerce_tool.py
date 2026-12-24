@@ -1428,7 +1428,14 @@ async def check_price_watches_once() -> list[dict[str, Any]]:
             elif in_stock and not old_stock:
                 reason = "Back in stock!"
 
-            def _update_row() -> None:
+            def _update_row(
+                _new_price=new_price,
+                _in_stock=in_stock,
+                _page_title=page_title,
+                _reason=reason,
+                _now=now,
+                _watch_id=int(w["id"]),
+            ) -> None:
                 with _DB_LOCK, connect() as con:
                     con.execute(
                         """
@@ -1441,14 +1448,14 @@ async def check_price_watches_once() -> list[dict[str, Any]]:
                         WHERE id = ?
                         """,
                         (
-                            new_price,
-                            1 if in_stock else 0,
-                            page_title,
-                            page_title,
-                            reason,
-                            now,
-                            now,
-                            int(w["id"]),
+                            _new_price,
+                            1 if _in_stock else 0,
+                            _page_title,
+                            _page_title,
+                            _reason,
+                            _now,
+                            _now,
+                            _watch_id,
                         ),
                     )
 

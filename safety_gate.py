@@ -350,9 +350,12 @@ class SafetyGate:
         """Write state atomically to disk and post it to the bridge (best effort)."""
         state = self.state_dict()
         try:
-            tmp_path = STATE_PATH.with_suffix(".tmp")
-            tmp_path.write_text(json.dumps(state), encoding="utf-8")
-            os.replace(tmp_path, STATE_PATH)
+            with self._publish_lock:
+                tmp_path = STATE_PATH.with_suffix(
+                    f".{threading.get_ident()}.tmp"
+                )
+                tmp_path.write_text(json.dumps(state), encoding="utf-8")
+                os.replace(tmp_path, STATE_PATH)
         except OSError:
             pass
         threading.Thread(

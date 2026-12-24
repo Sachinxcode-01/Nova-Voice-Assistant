@@ -204,6 +204,10 @@ async def set_reminder(
       - time_duration="1 hour"
       - time_duration="2026-12-21 19:00" or "19:00"
     """
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("reminders")
     try:
         clean_text = (reminder_text or "").strip()[:200]
         if not clean_text:
@@ -267,6 +271,10 @@ async def set_reminder(
 @function_tool()
 async def view_reminders(include_history: bool = False) -> str:
     """View active persistent reminders (and optionally recent reminder history)."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("reminders")
     try:
         with _LOCK, connect() as con:
             rows = con.execute(
@@ -300,6 +308,10 @@ async def view_reminders(include_history: bool = False) -> str:
 @function_tool()
 async def view_reminder_history(limit: int = 25, status: str = "") -> str:
     """Recall past, completed/triggered, cancelled, and scheduled reminder history from memory."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("reminder history")
     try:
         rows = get_reminder_history(limit=limit, status=status)
         if not rows:
@@ -324,6 +336,10 @@ async def view_reminder_history(limit: int = 25, status: str = "") -> str:
 @function_tool()
 async def cancel_reminder(reminder_id: str) -> str:
     """Cancel a reminder by ID (e.g. 'rem_1' or '1') or matching words, preserving history."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("cancelling reminders")
     try:
         needle = (reminder_id or "").strip()
         if not needle:

@@ -735,18 +735,27 @@ async def delete_item(
             f"⚠️ This action CANNOT be undone."
         )
 
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("deleting files")
+
     try:
         from safety_gate import guard_action
-        blocked = await guard_action("delete_item", f"Delete '{item_name}' in {base_path or 'the current folder'}")
-        if blocked:
-            return blocked
     except ImportError:
-        pass
+        return "🛑 Deletion blocked: safety_gate module unavailable."
+
+    blocked = await guard_action("delete_item", f"Delete '{item_name}' in {base_path or 'the current folder'}")
+    if blocked:
+        return blocked
 
     if not base_path:
         base_path, _ = await _resolve_best_path()
 
-    target = Path(base_path) / item_name
+    base_resolved = Path(base_path).resolve()
+    target = (base_resolved / item_name).resolve()
+    if not target.is_relative_to(base_resolved) or target == base_resolved:
+        return f"🛑 Blocked path traversal: '{item_name}' escapes '{base_resolved}'."
     if not target.exists():
         return f"❌ '{item_name}' not found in '{base_path}'"
 

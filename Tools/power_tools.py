@@ -128,6 +128,10 @@ clipboard_monitor = ClipboardMonitor()
 @function_tool()
 async def search_clipboard_history(query: str = "", limit: int = 5) -> str:
     """Search recent redacted clipboard history stored locally on this PC."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("clipboard history")
     rows = await asyncio.to_thread(_query_clipboard_history, query, limit)
     if not rows:
         return "No matching clipboard entries found."
@@ -141,6 +145,10 @@ async def search_clipboard_history(query: str = "", limit: int = 5) -> str:
 @function_tool()
 async def paste_clipboard_entry(index_or_query: str = "1") -> str:
     """Restore a saved clipboard entry (by 1-based number or keyword) and paste it."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("clipboard history")
     raw = (index_or_query or "1").strip()
     if raw.isdigit():
         rows = await asyncio.to_thread(_query_clipboard_history, "", int(raw))

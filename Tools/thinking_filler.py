@@ -152,7 +152,9 @@ def _play_local_wav_or_sapi(phrase: str, category: str, *, quiet: bool) -> None:
 
     if _STOP_EVENT.is_set():
         return
-    # Lightweight non-blocking Windows SAPI5 fallback (zero cloud call).
+    # Skip robotic Windows SAPI5 voice by default so it never clashes with Gemini's Leda voice.
+    if os.getenv("NOVA_ALLOW_SAPI_FILLER", "0").strip().lower() not in ("1", "true", "yes"):
+        return
     co_init = False
     try:
         import pythoncom

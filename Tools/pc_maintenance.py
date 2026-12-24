@@ -292,6 +292,10 @@ def _temp_candidates(max_age_s: float = 86400.0) -> tuple[list[Path], int]:
 @function_tool()
 async def clean_temp_files() -> str:
     """Clean Windows temp files older than 24 hours (shows size and asks confirmation first)."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("cleaning system temp files")
     from safety_gate import guard_action
 
     files, total_bytes = _temp_candidates()
@@ -386,6 +390,10 @@ async def set_startup_app(name: str, enabled: bool) -> str:
 @function_tool()
 async def lock_pc() -> str:
     """Lock the Windows PC screen immediately."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("locking the PC")
     if sys.platform != "win32":
         return "ℹ️ Screen lock sirf Windows pe available hai."
     ctypes.windll.user32.LockWorkStation()

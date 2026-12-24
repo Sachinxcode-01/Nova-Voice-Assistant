@@ -271,11 +271,15 @@ def get_user_env_path() -> str:
 
 
 def get_voiceprint_dir() -> str:
-    base = os.path.join(
-        os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
-        "NovaVoiceAssistant",
-        "voiceprint",
-    )
+    env_data = os.environ.get("NOVA_DATA_DIR", "").strip()
+    if env_data:
+        base = os.path.join(env_data, "voiceprint")
+    else:
+        base = os.path.join(
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+            "NovaVoiceAssistant",
+            "voiceprint",
+        )
     os.makedirs(base, exist_ok=True)
     return base
 
@@ -1543,6 +1547,14 @@ class BridgeHub:
             if entry and isinstance(entry.get("event"), asyncio.Event):
                 entry["approved"] = approved
                 entry["event"].set()
+            if item_id:
+                self.safety_decisions[item_id] = approved
+                pending = self.safety_state.get("pending")
+                if isinstance(pending, dict) and pending.get("id") == item_id:
+                    self.safety_state["pending"] = None
+                await self.broadcast(
+                    {"type": "safety_state", "state": self.safety_state}
+                )
             await self.broadcast(
                 {
                     "type": "approvals",
@@ -1591,6 +1603,14 @@ class BridgeHub:
             return
 
         if mtype == "voiceprint_reset":
+            if not _check_owner_lock(data.get("ownerKey")):
+                await self.broadcast(
+                    {
+                        "type": "error",
+                        "message": "Voiceprint reset locked by Owner Lock.",
+                    }
+                )
+                return
             vp_dir = get_voiceprint_dir()
             for fn in os.listdir(vp_dir):
                 try:
@@ -2229,6 +2249,9 @@ async def handle_ws(request: web.Request) -> web.WebSocketResponse:
     if origin and not _is_allowed_origin(origin):
         audit_security_event("BLOCKED_WS_ORIGIN", origin)
         raise web.HTTPForbidden(text="Origin not allowed")
+    if not _is_authorized(request, ipc_only=False):
+        audit_security_event("WS_AUTH_DENIED", f"origin={origin or 'none'}")
+        raise web.HTTPUnauthorized(text="Authentication required")
     ws = web.WebSocketResponse(heartbeat=20.0)
     await ws.prepare(request)
     HUB.clients.add(ws)
@@ -2554,7 +2577,18 @@ async def handle_analyze_screen(request: web.Request) -> web.Response:
 
 
 async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
-    reader = await request.multipart()
+    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+        return web.json_response(
+            {"ok": False, "error": "Voiceprint enrollment locked by Owner Lock."},
+            status=403,
+        )
+    _ALLOWED_VP_EXTS = (".webm", ".wav", ".ogg", ".mp3", ".m4a")
+    try:
+        reader = await request.multipart()
+    except Exception as exc:
+        return web.json_response(
+            {"ok": False, "error": f"Invalid multipart upload: {exc}"}, status=400
+        )
     saved: list[dict[str, Any]] = []
     vp_dir = get_voiceprint_dir()
     meta_actual_name = ""
@@ -2569,7 +2603,15 @@ async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
         if part.name == "callUser":
             meta_call_user = (await part.text()).strip()
             continue
+        if len(saved) >= 12:
+            break
         fname = os.path.basename(part.filename or f"sample_{len(saved)}.webm")
+        ext = os.path.splitext(fname)[1].lower()
+        if ext not in _ALLOWED_VP_EXTS:
+            return web.json_response(
+                {"ok": False, "error": f"Unsupported audio format: {ext or 'none'}"},
+                status=400,
+            )
         out_path = os.path.join(vp_dir, fname)
         total_bytes = 0
         with open(out_path, "wb") as fh:
@@ -2577,8 +2619,18 @@ async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
                 chunk = await part.read_chunk()
                 if not chunk:
                     break
-                fh.write(chunk)
                 total_bytes += len(chunk)
+                if total_bytes > 10 * 1024 * 1024:
+                    fh.close()
+                    os.remove(out_path)
+                    return web.json_response(
+                        {
+                            "ok": False,
+                            "error": f"Audio clip '{fname}' exceeds 10 MB limit.",
+                        },
+                        status=413,
+                    )
+                fh.write(chunk)
         saved.append({"name": fname, "bytes": total_bytes})
 
     enrolled_at = datetime.now().isoformat()
@@ -2643,7 +2695,12 @@ async def handle_voiceprint_status(_request: web.Request) -> web.Response:
     return web.json_response({"ok": True, **_read_voiceprint_status()})
 
 
-async def handle_voiceprint_reset(_request: web.Request) -> web.Response:
+async def handle_voiceprint_reset(request: web.Request) -> web.Response:
+    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+        return web.json_response(
+            {"ok": False, "error": "Voiceprint reset locked by Owner Lock."},
+            status=403,
+        )
     vp_dir = get_voiceprint_dir()
     for fn in os.listdir(vp_dir):
         try:

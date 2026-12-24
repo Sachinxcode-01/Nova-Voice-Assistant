@@ -1417,6 +1417,10 @@ async def pair_continuity_device(rotate: bool = False) -> str:
 @function_tool()
 async def send_to_phone(kind: str, content: str, file_path: str = "") -> str:
     """Queue a URL, text note, clipboard snippet, or local PC file for your paired phone."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("phone handoff")
     k = (kind or "text").strip().lower()
     if k == "clipboard":
         if looks_secret(content):
@@ -1450,6 +1454,10 @@ async def send_to_phone(kind: str, content: str, file_path: str = "") -> str:
 @function_tool()
 async def get_phone_inbox(limit: int = 5) -> str:
     """List recent URLs, notes, and files sent from your paired phone to this PC."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("phone inbox")
     items = _list_handoff_items(direction="phone_to_pc", limit=limit)
     if not items:
         return "Phone inbox is empty."
@@ -1463,6 +1471,10 @@ async def get_phone_inbox(limit: int = 5) -> str:
 @function_tool()
 async def send_screenshot_to_phone() -> str:
     """Capture a PC screenshot (Privacy Shield gated) and send it to the paired phone."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("sending screenshots to the owner's phone")
     res = await asyncio.to_thread(_capture_screenshot_for_phone, "pc")
     if res.get("privacy_blocked"):
         return str(res["error"])
@@ -1475,6 +1487,10 @@ async def send_screenshot_to_phone() -> str:
 @function_tool()
 async def revoke_continuity_device(device_id_or_name: str = "", revoke_all: bool = False) -> str:
     """Revoke one paired phone/tablet token by ID or name, or revoke all devices."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("revoking paired devices")
     res = await asyncio.to_thread(revoke_device, device_id_or_name, revoke_all)
     if not res.get("ok"):
         return str(res.get("error") or "Could not revoke device.")

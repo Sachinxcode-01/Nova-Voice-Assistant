@@ -26,8 +26,10 @@ logger = logging.getLogger(__name__)
 
 _SR = 16000
 _MIN_SPEECH_S = 0.8
-_DEFAULT_THRESHOLD = float(os.getenv("NOVA_VOICE_ID_THRESHOLD", "0.30"))
+_DEFAULT_THRESHOLD = float(os.getenv("NOVA_VOICE_ID_THRESHOLD", "0.38"))
 _AUDIO_EXTS = (".webm", ".wav", ".ogg", ".mp3", ".m4a")
+_ORT_CACHE: dict[str, Any] = {"path": "", "sess": None}
+_ORT_LOCK = threading.Lock()
 
 MODEL_URL = (
     "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM"
@@ -208,8 +210,51 @@ def _decode_audio_16k(path: Path) -> np.ndarray:
     return np.frombuffer(proc.stdout, dtype=np.float32).copy()
 
 
+def get_ort_session(*, download: bool = False) -> Any | None:
+    """Return a cached CPU ONNX InferenceSession for WeSpeaker ResNet34."""
+    try:
+        mpath = ensure_model(download=download) if download else _model_path()
+    except Exception as exc:
+        logger.warning("Voice ID model setup failed: %s", exc)
+        return None
+    if not mpath.is_file() or mpath.stat().st_size != MODEL_SIZE_BYTES:
+        return None
+    mstr = str(mpath)
+    with _ORT_LOCK:
+        if _ORT_CACHE["sess"] is not None and _ORT_CACHE["path"] == mstr:
+            return _ORT_CACHE["sess"]
+        try:
+            import onnxruntime as ort
+
+            sess = ort.InferenceSession(mstr, providers=["CPUExecutionProvider"])
+            _ORT_CACHE["path"] = mstr
+            _ORT_CACHE["sess"] = sess
+            return sess
+        except Exception as exc:
+            logger.warning("ONNX speaker session unavailable: %s", exc)
+            return None
+
+
+def _trim_silence(audio: np.ndarray) -> np.ndarray:
+    """Drop low-energy silence frames before CMN so noise does not skew embeddings."""
+    n_frames = len(audio) // 320
+    if n_frames <= 0:
+        return audio
+    frames = audio[: n_frames * 320].reshape(-1, 320)
+    rms = np.sqrt((frames.astype(np.float64) ** 2).mean(axis=1))
+    ref = float(np.percentile(rms, 95)) if rms.size else 0.0
+    if ref <= 0.0:
+        return audio
+    thresh = max(0.008, 0.15 * ref)
+    keep = frames[rms > thresh]
+    if keep.size >= int(0.25 * _SR):
+        return keep.reshape(-1).astype(np.float32)
+    return audio
+
+
 def _embed_audio(sess: Any, audio: np.ndarray) -> np.ndarray:
-    emb = sess.run(None, {"feats": compute_fbank(audio)[None]})[0][0]
+    trimmed = _trim_silence(audio)
+    emb = sess.run(None, {"feats": compute_fbank(trimmed)[None]})[0][0]
     norm = float(np.linalg.norm(emb))
     if norm <= 0.0:
         raise ValueError("Zero-norm speaker embedding")
@@ -246,7 +291,7 @@ def build_owner_voiceprint(
     for sample in samples:
         try:
             audio = _decode_audio_16k(sample)
-            if _speech_seconds(audio) < 0.35:
+            if _speech_seconds(audio) < 0.8:
                 skipped.append(sample.name)
                 continue
             embeddings.append(_embed_audio(sess, audio))
@@ -289,7 +334,12 @@ def _speech_seconds(audio: np.ndarray) -> float:
     if not len(frames):
         return 0.0
     rms = np.sqrt((frames.astype(np.float64) ** 2).mean(axis=1))
-    return float((rms > 0.15 * rms.max()).sum() * 0.02) if rms.max() > 0 else 0.0
+    ref = float(np.percentile(rms, 95)) if rms.size else 0.0
+    if ref <= 0.0:
+        return 0.0
+    # Absolute RMS floor prevents quiet hiss passing as speech; 95th percentile resists single claps.
+    thresh = max(0.008, 0.15 * ref)
+    return float((rms > thresh).sum() * 0.02)
 
 
 def verify_owner(audio: np.ndarray) -> bool:
@@ -297,9 +347,9 @@ def verify_owner(audio: np.ndarray) -> bool:
     if not is_active() or _speech_seconds(audio) < _MIN_SPEECH_S:
         return True
     try:
-        import onnxruntime as ort
-
-        sess = ort.InferenceSession(str(_model_path()), providers=["CPUExecutionProvider"])
+        sess = get_ort_session(download=False)
+        if sess is None:
+            return True
         emb = _embed_audio(sess, audio)
         owner = np.load(_print_path())
         score = float(emb @ owner)
@@ -404,13 +454,24 @@ async def voice_id_status() -> str:
     if is_active():
         return f"🔐 Voice ID active hai (threshold {_DEFAULT_THRESHOLD:.2f})."
     if has_samples:
-        return "ℹ️ Voice samples saved hain; ONNX model file (`voiceid/voxceleb_resnet34_LM.onnx`) enroll hone pe active hoga."
+        return f"ℹ️ Voice samples saved hain; ONNX model file (`{_model_path()}`) enroll hone pe active hoga."
     return "ℹ️ Voice ID abhi enrolled nahi hai — Settings → Your voice se record kar sakte ho."
 
 
 @function_tool()
 async def forget_my_voice() -> str:
     """Remove the saved Voice ID print so Nova listens to any voice again."""
+    if is_guest_blocked():
+        return guest_guard_message("deleting the owner's voiceprint")
+    from safety_gate import guard_action
+
+    blocked = await guard_action(
+        "forget_my_voice",
+        "Delete the owner's saved Voice ID print (owner.npy)?",
+    )
+    if blocked:
+        return blocked
     if forget_voiceprint():
+        clear_guest()
         return "✅ Done — voiceprint hata diya, ab main sabki awaaz sununga."
     return "ℹ️ Abhi koi saved voiceprint nahi mila."

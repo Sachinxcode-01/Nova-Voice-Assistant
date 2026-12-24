@@ -147,6 +147,10 @@ def has_pending_draft() -> bool:
 
 def confirm_pending_draft(approved: bool) -> str:
     """Send or discard the currently drafted email."""
+    from Tools.voice_id import guest_guard_message, is_guest_blocked
+
+    if is_guest_blocked():
+        return guest_guard_message("confirming or sending email drafts")
     if not has_pending_draft():
         return "ℹ️ Koi pending email draft nahi hai."
     draft = dict(_PENDING_DRAFT)
@@ -176,11 +180,11 @@ async def send_email(
     message: str,
     cc_email: Optional[str] = None,
 ) -> str:
+    """Send an email via Gmail SMTP after safety confirmation."""
     from Tools.voice_id import guest_guard_message, is_guest_blocked
 
     if is_guest_blocked():
         return guest_guard_message("sending email")
-    """Send an email via Gmail SMTP after safety confirmation."""
     try:
         from safety_gate import guard_action
 

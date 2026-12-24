@@ -32,7 +32,7 @@ _SAMPLE_RATE = 22050
 _SETTING_KEY = "sound_cues_enabled"
 
 CUE_NAMES = ("listen_start", "ack_nod", "proactive_tap", "night_settle")
-_NON_ESSENTIAL_CUES = frozenset({"ack_nod"})
+_NON_ESSENTIAL_CUES = frozenset({"ack_nod", "listen_start"})
 
 _LOCK = threading.Lock()
 _LAST_PLAYED: dict[str, float] = {}

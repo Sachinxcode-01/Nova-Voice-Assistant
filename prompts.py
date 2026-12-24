@@ -3,6 +3,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 LAN = os.getenv("LAN", "Hindi")
 USER_NAME = os.getenv("USER_NAME", "").strip()
@@ -465,7 +466,7 @@ def _human_communication_rules(
 - ACTIVE LISTENING & NATURAL HUMAN SOUNDS:
   - When the user shares a story, vents feelings, explains something longer, or thinks out loud, sound genuinely present — occasionally open gently with a soft, natural human listening sound ("hmm...", "mm-hmm...", "हम्म...", "ಹ್ಮ್...") or a subtle soft sigh/chuckle matching the mood, take a brief calm breath pause, and respond softly. Echo one key word naturally when it shows you really heard them.
   - Follow any `LISTENING CUE` block appearing below smoothly without naming it. Never spam "hmm" on quick commands ("open chrome", "time", "volume up") or stack repeated fillers in a single reply.
-- Do not rush to fill silence with filler lead-ins ("ओಹೋ", "सರಿ, ಆಯ್ತು", etc.) on every turn. Take a calm beat if needed, answer directly and briefly, and pause naturally when finished.
+- Do not rush to fill silence with filler lead-ins ("ओहो", "ಸರಿ, ಆಯ್ತು", etc.) on every turn. Take a calm beat if needed, answer directly and briefly, and pause naturally when finished.
 - {reply_guidance}
 {language_rules}
 - {user_line}{prefs_line}
@@ -491,10 +492,16 @@ def build_agent_instruction(
     proactive_context: str | None = None,
     shared_memory_context: str | None = None,
     truth_check_context: str | None = None,
+    emotion_engine_obj: Any = None,
 ) -> str:
     assistant_name = os.getenv("NOVA_NAME", ASSISTANT_NAME).strip() or "Nova"
     creator_name = os.getenv("NOVA_CREATOR", CREATOR_NAME).strip() or "Sachin"
-    owner_name = os.getenv("NOVA_OWNER", creator_name).strip() or creator_name
+    try:
+        from Tools.group_speaker import get_boss_name as _get_boss_name
+
+        owner_name = _get_boss_name() or creator_name
+    except Exception:
+        owner_name = os.getenv("NOVA_OWNER", creator_name).strip() or creator_name
     user_name = os.getenv("USER_NAME", USER_NAME).strip()
     call_user = os.getenv("NOVA_CALL_USER", "").strip()
     lan = os.getenv("LAN", "Hindi").strip() or "Hindi"
@@ -578,14 +585,22 @@ def build_agent_instruction(
             is_greeting=False,
             mood=_h_mood,
             intensity=_h_int,
+            emotion_engine_obj=emotion_engine_obj,
         )
     except Exception:
         human_ctx = ""
     human_line = f"\n\n{human_ctx}" if human_ctx else ""
+    _guest_blocked = False
+    try:
+        from Tools.voice_id import is_guest_blocked as _is_guest_blocked
+
+        _guest_blocked = bool(_is_guest_blocked())
+    except Exception:
+        _guest_blocked = False
     try:
         from Tools.memory_bank import get_memory_facts
 
-        facts = get_memory_facts(limit=15)
+        facts = [] if _guest_blocked else get_memory_facts(limit=15)
         facts_line = (
             "\nSAVED USER FACTS (read-only memory):\n"
             + "\n".join(f"- {f}" for f in facts)
@@ -597,7 +612,7 @@ def build_agent_instruction(
     try:
         from Tools.reminder import get_recent_reminder_history_lines
 
-        rem_hist = get_recent_reminder_history_lines(limit=8)
+        rem_hist = [] if _guest_blocked else get_recent_reminder_history_lines(limit=8)
         reminders_line = (
             "\nRECENT REMINDER HISTORY (saved memory — set, triggered, cancelled):\n"
             + "\n".join(f"- {line}" for line in rem_hist)

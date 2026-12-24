@@ -263,9 +263,14 @@ async def vscode_get_current_file_path() -> str:
 @function_tool()
 async def vscode_replace_code(file_path: str, new_code: str) -> str:
     """Replace the entire content of a file with new code."""
-    p = Path(file_path).expanduser()
+    from safety_gate import guard_action
+
+    p = Path(file_path).expanduser().resolve()
     if not p.exists():
         return f"❌ File not found: {file_path}"
+    blocked = await guard_action("vscode_replace_code", f"Overwrite file '{p}'?")
+    if blocked:
+        return blocked
     p.write_text(new_code, encoding="utf-8")
     return f"✅ Code replaced in {file_path}"
 
@@ -341,6 +346,14 @@ async def vscode_format_code() -> str:
 @function_tool()
 async def vscode_install_python_packages(packages: str) -> str:
     """Install Python packages in VS Code integrated terminal."""
+    from safety_gate import guard_action
+
+    blocked = await guard_action(
+        "vscode_install_python_packages",
+        f"Run 'pip install {packages}' in VS Code terminal?",
+    )
+    if blocked:
+        return blocked
     if not _activate_vscode():
         return "❌ VS Code is not running."
     _hotkey("ctrl", "`")              # Ctrl+` = Toggle Terminal
@@ -504,21 +517,30 @@ async def vscode_find_replace(find_text: str, replace_text: str, filename: str) 
 @function_tool()
 async def vscode_git_commit_push(message: str) -> str:
     """git add . → commit → push in VS Code terminal."""
+    from safety_gate import guard_action
+
+    message = await translate_to_english_free(message)
+    safe_msg = message.replace('"', "'").replace("\n", " ").replace("\r", " ").strip()
+    blocked = await guard_action(
+        "vscode_git_commit_push",
+        f"Stage all changes, commit '{safe_msg}', and push to remote?",
+    )
+    if blocked:
+        return blocked
     if not _activate_vscode():
         return "❌ VS Code is not running."
-    message = await translate_to_english_free(message)
     _hotkey("ctrl", "`")
     await asyncio.sleep(1.2)
     cmds = [
         ("git add .", 1.0),
-        (f'git commit -m "{message}"', 1.5),
+        (f'git commit -m "{safe_msg}"', 1.5),
         ("git push", 3.0),
     ]
     for cmd_text, wait in cmds:
         _type_text(cmd_text)
         _press("enter")
         await asyncio.sleep(wait)
-    return f"✅ Git commit & push done: '{message}'"
+    return f"✅ Git commit & push done: '{safe_msg}'"
 
 
 # ─── 19. Open recent (Ctrl+R) ────────────────────────────────────────────────
@@ -726,9 +748,17 @@ async def vscode_new_terminal() -> str:
 @function_tool()
 async def vscode_run_terminal_command(command: str) -> str:
     """Run any shell command in VS Code integrated terminal."""
+    from safety_gate import guard_action
+
+    command = await translate_to_english_free(command)
+    blocked = await guard_action(
+        "vscode_run_terminal_command",
+        f"Execute command in VS Code terminal: {command}",
+    )
+    if blocked:
+        return blocked
     if not _activate_vscode():
         return "❌ VS Code is not running."
-    command = await translate_to_english_free(command)
     _hotkey("ctrl", "`")
     await asyncio.sleep(0.8)
     _type_text(command)
@@ -1092,11 +1122,21 @@ async def vscode_run_python_file(filename: str) -> str:
 @function_tool()
 async def vscode_create_file_with_content(filename: str, content: str, location: str = "") -> str:
     """Create a new file with given content and open it in VS Code."""
-    base = Path(location).expanduser() if location else Path(os.getcwd())
-    base.mkdir(parents=True, exist_ok=True)
+    from safety_gate import guard_action
+
+    base = (Path(location).expanduser() if location else Path(os.getcwd())).resolve()
     if "." not in filename:
         filename += ".txt"
-    file_path = base / filename
+    file_path = (base / filename).resolve()
+    if not file_path.is_relative_to(base):
+        return f"🛑 Blocked path traversal: '{filename}' escapes '{base}'."
+    blocked = await guard_action(
+        "vscode_create_file_with_content",
+        f"Create/overwrite file '{file_path}'?",
+    )
+    if blocked:
+        return blocked
+    base.mkdir(parents=True, exist_ok=True)
     file_path.write_text(content, encoding="utf-8")
     ok, err = _run_cmd(["code", str(file_path)])
     return f"✅ Created and opened: {file_path}" if ok else f"✅ Created: {file_path}"
