@@ -229,6 +229,11 @@ async def download_youtube(
         bitrate: Audio bitrate in kbps (e.g. '128', '192', '320') for audio formats.
         output_dir: Optional custom destination folder (default: ~/Downloads/YouTube).
     """
+    if not (url_or_query or "").strip():
+        return (
+            "Sure — just tell me the YouTube link or the song/video name you want to download, "
+            "and I'll grab it right away."
+        )
     try:
         return await asyncio.to_thread(
             _download_youtube_sync,
@@ -248,6 +253,8 @@ async def download_youtube(
 @function_tool()
 async def get_youtube_info(url_or_query: str) -> str:
     """Fetch YouTube video title, channel, duration, views, and available resolutions without downloading."""
+    if not (url_or_query or "").strip():
+        return "Just give me a YouTube link or video name and I'll look up its details."
     try:
         return await asyncio.to_thread(_get_youtube_info_sync, url_or_query)
     except Exception as exc:

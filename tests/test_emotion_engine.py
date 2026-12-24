@@ -105,6 +105,19 @@ class TestEmotionEngineState(unittest.TestCase):
         snap, _ = eng.observe_text("hmm okay", now=t0 + 15.0, hour=22)
         self.assertEqual(snap.mood, "heartbreak")
 
+    def test_feeling_really_low_and_angry_decays_naturally(self) -> None:
+        self.assertEqual(detect_text_emotion("Feeling a really low today.")[0], "sad")
+        eng = EmotionEngine(persist=False)
+        t0 = 5000.0
+        snap, _ = eng.observe_text("This is so frustrating", now=t0, hour=13)
+        self.assertEqual(snap.mood, "angry")
+        # Repeated neutral turns must NOT reset updated_at forever; mood decays back to neutral.
+        t = t0
+        for _ in range(5):
+            t += 20.0
+            snap, _ = eng.observe_text("Checking your screen now.", now=t, hour=13)
+        self.assertEqual(snap.mood, "neutral")
+
     def test_voice_tone_fusion_and_acoustic_hint(self) -> None:
         eng = EmotionEngine(persist=False)
         t0 = 3000.0

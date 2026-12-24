@@ -681,6 +681,24 @@ from Tools.widget_forge import (
 from Tools.screen_peeler import peel_screen_region
 from Tools.smart_dropzone import organize_folder, undo_last_folder_sort
 from Tools.wormhole_tunnel import close_wormhole, list_wormholes, open_wormhole
+from Tools.antigravity_controller import (
+    antigravity_ai_prompt,
+    antigravity_cli_launch_interactive,
+    antigravity_cli_manage,
+    antigravity_cli_run,
+    antigravity_command_palette,
+    antigravity_conversations,
+    antigravity_diff_or_merge,
+    antigravity_extensions,
+    antigravity_focus_or_window,
+    antigravity_ide_action,
+    antigravity_open,
+    antigravity_open_file,
+    antigravity_remove_folder,
+    antigravity_run_terminal_command,
+    antigravity_status,
+    antigravity_type_or_edit,
+)
 
 
 def _get_log_path() -> str:
@@ -1190,6 +1208,23 @@ class UltimateAdvancedNova(Agent):
             # Smart Dropzone: preview-first folder organizer with undo journal
             organize_folder,
             undo_last_folder_sort,
+            # Full Antigravity IDE / App / CLI end-to-end voice controller
+            antigravity_status,
+            antigravity_open,
+            antigravity_open_file,
+            antigravity_diff_or_merge,
+            antigravity_remove_folder,
+            antigravity_focus_or_window,
+            antigravity_ide_action,
+            antigravity_command_palette,
+            antigravity_ai_prompt,
+            antigravity_type_or_edit,
+            antigravity_run_terminal_command,
+            antigravity_extensions,
+            antigravity_cli_run,
+            antigravity_cli_launch_interactive,
+            antigravity_cli_manage,
+            antigravity_conversations,
         ]
 
         super().__init__(
@@ -1728,6 +1763,7 @@ def _print_startup_panel(
         _row(
             f"VAD   : pause={silence_ms}ms | Affective: {'ON' if affective else 'OFF'} | Vision: {vision_label}"
         ),
+        _row("Stop  : Ctrl+C in terminal (2x force quit) | double-Esc aborts action"),
         f"╠{bar}╣",
         _row("API & INTEGRATION STATUS (values hidden)"),
         _row(
@@ -1899,6 +1935,39 @@ async def entrypoint(ctx: agents.JobContext):
         safety_gate.publish_state()
 
     room_closed = asyncio.Event()
+    entry_started_at = time.monotonic()
+
+    # Windows Ctrl+C / Ctrl+Break handler: works even though LiveKit CLI overrides signal.SIGINT.
+    _ctrl_handler_ref = None
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            _ctrl_hits = {"n": 0}
+            _handler_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)
+
+            def _on_console_ctrl(ctrl_type: int) -> bool:
+                if ctrl_type not in (0, 1):  # CTRL_C_EVENT, CTRL_BREAK_EVENT
+                    return False
+                _ctrl_hits["n"] += 1
+                if _ctrl_hits["n"] >= 2:
+                    print("\n🛑 [EXIT] Force-stopping Nova...", flush=True)
+                    os._exit(0)
+                print("\n🛑 [EXIT] Ctrl+C pressed — stopping Nova...", flush=True)
+                try:
+                    safety_gate.trigger_abort("Ctrl+C")
+                except Exception:
+                    pass
+                try:
+                    event_loop.call_soon_threadsafe(room_closed.set)
+                except Exception:
+                    pass
+                return False  # Also let LiveKit CLI run its own shutdown.
+
+            _ctrl_handler_ref = _handler_type(_on_console_ctrl)
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(_ctrl_handler_ref, True)
+        except Exception:
+            _ctrl_handler_ref = None
 
     # Turn timing from real mic audio, final transcript, and model turn events.
     # detect = user speech start -> last voiced frame (end of user speech).
@@ -2858,32 +2927,38 @@ async def entrypoint(ctx: agents.JobContext):
                 ):
                     if idle.get("assistant_text"):
                         agent._presence.record_interrupted_reply(idle["assistant_text"])
-                    record_interruption()
+                    _int_streak = record_interruption()
                     try:
-                        _cur_spk = get_active_speaker()
-                        _ar_int = evaluate_auto_roast(
-                            txt,
-                            speaker_name=str(_cur_spk.get("name") or ""),
-                            is_boss=bool(_cur_spk.get("is_boss")),
-                            is_interruption=True,
-                            language=os.getenv("LAN", "auto"),
-                        )
-                        if _ar_int is not None:
-                            print(
-                                f"🔥 [AUTO-ROAST] target={_ar_int['target']} "
-                                f"trigger={_ar_int['trigger']} flavor={_ar_int['flavor']}",
-                                flush=True,
+                        if (
+                            os.getenv("NOVA_INTERRUPTION_ROAST", "1").strip().lower()
+                            not in ("0", "false", "no", "off")
+                            and _int_streak >= 2
+                            and (time.monotonic() - entry_started_at) > 20.0
+                        ):
+                            _cur_spk = get_active_speaker()
+                            _ar_int = evaluate_auto_roast(
+                                txt,
+                                speaker_name=str(_cur_spk.get("name") or ""),
+                                is_boss=bool(_cur_spk.get("is_boss")),
+                                is_interruption=True,
+                                language=os.getenv("LAN", "auto"),
                             )
-                            _ar_instr = build_agent_instruction(
-                                app_notes_state.get("title") or "",
-                                emotion_context=agent._emotion.format_prompt_block(),
-                                night_context=agent._night_mode.format_prompt_block(),
-                                presence_context=agent._presence.format_presence_block(),
-                                auto_roast_context=format_auto_roast_block(),
-                            )
-                            asyncio.create_task(
-                                _queue_instruction_update(_ar_instr, force=True)
-                            )
+                            if _ar_int is not None:
+                                print(
+                                    f"🔥 [AUTO-ROAST] target={_ar_int['target']} "
+                                    f"trigger={_ar_int['trigger']} flavor={_ar_int['flavor']}",
+                                    flush=True,
+                                )
+                                _ar_instr = build_agent_instruction(
+                                    app_notes_state.get("title") or "",
+                                    emotion_context=agent._emotion.format_prompt_block(),
+                                    night_context=agent._night_mode.format_prompt_block(),
+                                    presence_context=agent._presence.format_presence_block(),
+                                    auto_roast_context=format_auto_roast_block(),
+                                )
+                                asyncio.create_task(
+                                    _queue_instruction_update(_ar_instr, force=True)
+                                )
                     except Exception:
                         pass
             except Exception:
@@ -3215,7 +3290,12 @@ async def entrypoint(ctx: agents.JobContext):
                 rt = None
 
             if rt is None:
-                if auto_reconnect and time.monotonic() - started_at > 20:
+                if (
+                    auto_reconnect
+                    and not room_closed.is_set()
+                    and not restart_needed.is_set()
+                    and time.monotonic() - started_at > 20
+                ):
                     print(
                         "♻️ [GEMINI] No voice link found. Restarting voice session...",
                         flush=True,
@@ -3646,6 +3726,13 @@ async def entrypoint(ctx: agents.JobContext):
             safety_gate.stop_listener()
         except Exception:
             pass
+        if os.name == "nt" and _ctrl_handler_ref is not None:
+            try:
+                import ctypes
+
+                ctypes.windll.kernel32.SetConsoleCtrlHandler(_ctrl_handler_ref, False)
+            except Exception:
+                pass
         try:
             proactive_presence.restore_volume()
             error_watcher.stop()
@@ -3696,12 +3783,15 @@ async def entrypoint(ctx: agents.JobContext):
 # RUNNER
 # =========================
 if __name__ == "__main__":
-    agents.cli.run_app(
-        agents.WorkerOptions(
-            entrypoint_fnc=entrypoint,
-            agent_name=os.getenv("NOVA_AGENT_NAME", "").strip(),
-            load_threshold=float("inf"),
-            num_idle_processes=1,
-            port=0,
+    try:
+        agents.cli.run_app(
+            agents.WorkerOptions(
+                entrypoint_fnc=entrypoint,
+                agent_name=os.getenv("NOVA_AGENT_NAME", "").strip(),
+                load_threshold=float("inf"),
+                num_idle_processes=1,
+                port=0,
+            )
         )
-    )
+    except KeyboardInterrupt:
+        print("\nNova stopped cleanly.", flush=True)

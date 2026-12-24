@@ -127,6 +127,16 @@ class TestYouTubeDownloader(unittest.TestCase):
         self.assertTrue(hasattr(yv.download_youtube, "__livekit_tool_info"))
         self.assertTrue(hasattr(yv.get_youtube_info, "__livekit_tool_info"))
 
+    def test_empty_query_returns_friendly_prompt(self) -> None:
+        import asyncio
+
+        res = asyncio.run(yv.download_youtube("   "))
+        self.assertNotIn("Error", res)
+        self.assertIn("YouTube link", res)
+        info_res = asyncio.run(yv.get_youtube_info(""))
+        self.assertNotIn("Error", info_res)
+        self.assertIn("YouTube link", info_res)
+
 
 if __name__ == "__main__":
     unittest.main()

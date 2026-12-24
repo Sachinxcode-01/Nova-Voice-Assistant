@@ -116,7 +116,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
         re.compile(
             r"(?:\b(?:sad|depressed|heartache|unhappy|miserable|crying|cried|tears|"
             r"sob(?:bing)?|devastated|grief|passed\s+away|funeral|rough\s+day|"
-            r"bad\s+day|feeling\s+(?:down|low|blue|empty|broken|hopeless|awful|terrible)|"
+            r"bad\s+day|feeling\s+(?:(?:so|very|really|super|pretty|kinda|kind\s+of|a\s+bit|a\s+little|a|too)\s+){0,3}(?:down|low|blue|empty|broken|hopeless|awful|terrible)|"
             r"not\s+(?:okay|ok|fine|doing\s+well)|failed|disappointed|hurt\s+so|"
             r"udaas|dukhi|dukh|bura\s+lag|rona\s+aa|ro\s+rah[ai]|mood\s+off|"
             r"haar\s+gaya|haar\s+gayi|bejaar|bejar|bejaru|dukkha|aluthidini|"
@@ -722,6 +722,7 @@ class EmotionEngine:
             vt_conf = float(vt["confidence"]) if vt_fresh and vt else 0.0
 
             source = "text"
+            carry_over = False
             if crisis:
                 mood, conf, source = "sad", 1.0, "text"
             elif text_mood != "neutral":
@@ -736,12 +737,17 @@ class EmotionEngine:
                         mood, conf, source = vt_mood, max(0.55, vt_conf), "fused"
             elif vt_fresh and vt_mood != "neutral" and vt_conf >= 0.45:
                 mood, conf, source = vt_mood, vt_conf, "voice"
-            elif prev_mood != "neutral" and prev_age < 180.0:
-                # Emotional continuity: let the mood linger gently instead of snapping to neutral
-                # on a short follow-up like "hmm", "okay", or "tell me more".
+            elif prev_mood != "neutral" and prev_age < (
+                180.0 if prev_mood in ("heartbreak", "sad", "lonely") else 120.0
+            ):
+                # Emotional continuity: let the mood linger gently without resetting its decay clock.
                 mood = prev_mood
-                conf = max(0.3, self._current.confidence * 0.85)
-                source = self._current.source
+                conf = self._current.confidence * 0.78
+                if conf < 0.35:
+                    mood, conf, source = "neutral", 0.0, "text"
+                else:
+                    source = self._current.source
+                    carry_over = True
             else:
                 mood, conf, source = "neutral", 0.0, "text"
 
@@ -759,7 +765,7 @@ class EmotionEngine:
                 acoustic_hint=self._last_acoustic_hint,
                 crisis=effective_crisis,
                 honesty_requested=honesty_req,
-                updated_at=ts,
+                updated_at=self._current.updated_at if carry_over else ts,
             )
             self._current = snap
             changed = snap.signature() != prev_sig

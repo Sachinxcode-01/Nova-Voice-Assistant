@@ -141,6 +141,113 @@ _TASKY = re.compile(
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
 
+_AG_NAME = r"anti[\s-]?gravity(?:\s+(?:ide|app))?"
+_AG_OPEN_RE = re.compile(rf"^(?:open|launch|start)\s+(?:the\s+|my\s+)?{_AG_NAME}$", re.I)
+_AG_WINDOW_RE = re.compile(
+    rf"^(focus|switch\s+to|bring\s+up|minimize|maximize|restore|fullscreen|close)\s+(?:the\s+|my\s+)?{_AG_NAME}(?:\s+window)?$",
+    re.I,
+)
+_AG_STATUS_RE = re.compile(rf"^{_AG_NAME}\s+status$", re.I)
+_AG_PROMPT_RE = re.compile(
+    rf"^(?:{_AG_NAME}\s+(ask|chat|new\s+chat|inline(?:\s+edit|\s+command)?)|ask\s+{_AG_NAME})\s+(.+)$",
+    re.I,
+)
+_AG_CMD_PALETTE_RE = re.compile(
+    rf"^{_AG_NAME}\s+(?:command|run\s+command)\s+(.+)$", re.I
+)
+_AG_IDE_SHORTCUTS = {
+    "command palette": "command_palette",
+    "new chat": "new_chat",
+    "new conversation": "new_chat",
+    "chat": "agent_chat",
+    "open chat": "agent_chat",
+    "sidebar chat": "agent_chat",
+    "agent chat": "agent_chat",
+    "inline command": "inline_command",
+    "inline edit": "inline_command",
+    "inline": "inline_command",
+    "accept": "accept_tab",
+    "accept suggestion": "accept_tab",
+    "cancel": "cancel_ai",
+    "quick open": "quick_open",
+    "new file": "new_file",
+    "save": "save",
+    "save file": "save",
+    "save all": "save_all",
+    "close tab": "close_tab",
+    "reopen tab": "reopen_tab",
+    "next tab": "next_tab",
+    "previous tab": "prev_tab",
+    "prev tab": "prev_tab",
+    "toggle sidebar": "toggle_sidebar",
+    "sidebar": "toggle_sidebar",
+    "toggle terminal": "toggle_terminal",
+    "open terminal": "toggle_terminal",
+    "terminal": "toggle_terminal",
+    "new terminal": "new_terminal",
+    "explorer": "explorer",
+    "source control": "source_control",
+    "git": "source_control",
+    "debug": "debug_panel",
+    "debug panel": "debug_panel",
+    "extensions": "extensions",
+    "problems": "problems",
+    "output": "output_panel",
+    "search": "search_project",
+    "split editor": "split_editor",
+    "zen mode": "zen_mode",
+    "settings": "settings",
+    "keybindings": "keybindings",
+    "format": "format_document",
+    "format code": "format_document",
+    "format document": "format_document",
+    "run": "run_no_debug",
+    "run file": "run_no_debug",
+    "start debug": "start_debug",
+    "stop debug": "stop_debug",
+    "zoom in": "zoom_in",
+    "zoom out": "zoom_out",
+    "word wrap": "word_wrap",
+}
+_AG_PREFIX_RE = re.compile(rf"^{_AG_NAME}\s+(.+)$", re.I)
+
+
+def _match_antigravity(text: str) -> Optional[InstantAction]:
+    if _AG_OPEN_RE.match(text):
+        return InstantAction("antigravity_open", reply="Opening Antigravity.")
+    m = _AG_WINDOW_RE.match(text)
+    if m:
+        verb = m.group(1).lower()
+        act = "focus" if verb in ("focus", "switch to", "bring up") else (
+            "close_window" if verb == "close" else verb
+        )
+        return InstantAction("antigravity_window", value=act, reply=f"Antigravity: {act}.")
+    if _AG_STATUS_RE.match(text):
+        return InstantAction("antigravity_status", reply="Checking Antigravity status.")
+    m = _AG_CMD_PALETTE_RE.match(text)
+    if m:
+        cmd = m.group(1).strip()
+        if cmd:
+            return InstantAction("antigravity_palette", value=cmd, reply=f"Running {cmd} in Antigravity.")
+    m = _AG_PREFIX_RE.match(text)
+    if m:
+        rest = " ".join(m.group(1).lower().split())
+        if rest in _AG_IDE_SHORTCUTS:
+            action = _AG_IDE_SHORTCUTS[rest]
+            return InstantAction("antigravity_action", value=action, reply=f"Antigravity: {action}.")
+    m = _AG_PROMPT_RE.match(text)
+    if m:
+        raw_mode = (m.group(1) or "chat").lower()
+        prompt_text = (m.group(2) or "").strip()
+        if prompt_text:
+            mode = (
+                "inline"
+                if "inline" in raw_mode
+                else ("new_chat" if "new" in raw_mode else "chat")
+            )
+            return InstantAction("antigravity_prompt", value=f"{mode}\n{prompt_text}", reply="Sending prompt to Antigravity.")
+    return None
+
 
 @dataclass
 class InstantAction:
@@ -184,6 +291,10 @@ def match(text: str, now: Optional[float] = None) -> Optional[InstantAction]:
 
     if is_developer_mode_command(s):
         return InstantAction("developer_mode", reply="Turning on developer mode.")
+
+    ag_action = _match_antigravity(s)
+    if ag_action is not None:
+        return ag_action
 
     if _CONTINUITY_START_RE.match(low):
         return InstantAction("continuity_start", reply="Starting continuity bridge.")
@@ -347,6 +458,31 @@ async def execute_instant(text: str) -> tuple[bool, str]:
 
             result = await turn_on_developer_mode()
             return True, str(result)
+        if action.kind == "antigravity_open":
+            from Tools.antigravity_controller import antigravity_open
+
+            return True, str(await antigravity_open())
+        if action.kind == "antigravity_window":
+            from Tools.antigravity_controller import antigravity_focus_or_window
+
+            return True, str(await antigravity_focus_or_window(action=action.value))
+        if action.kind == "antigravity_status":
+            from Tools.antigravity_controller import antigravity_status
+
+            return True, str(await antigravity_status())
+        if action.kind == "antigravity_action":
+            from Tools.antigravity_controller import antigravity_ide_action
+
+            return True, str(await antigravity_ide_action(action=action.value))
+        if action.kind == "antigravity_palette":
+            from Tools.antigravity_controller import antigravity_command_palette
+
+            return True, str(await antigravity_command_palette(command_text=action.value))
+        if action.kind == "antigravity_prompt":
+            from Tools.antigravity_controller import antigravity_ai_prompt
+
+            mode, _, prompt_text = action.value.partition("\n")
+            return True, str(await antigravity_ai_prompt(prompt=prompt_text, mode=mode))
         if action.kind == "continuity_start":
             from Tools.continuity_bridge import start_continuity_bridge
 

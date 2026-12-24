@@ -42,7 +42,7 @@ class TestTimeRequestGuard(unittest.TestCase):
     def test_get_time_info_blocks_unrequested_calls(self) -> None:
         tvb.record_user_utterance_for_time_guard("para curar")
         blocked = asyncio.run(tvb.get_time_info(None))
-        self.assertIn("NOT requested", blocked)
+        self.assertIn("BLOCKED", blocked)
 
         tvb.record_user_utterance_for_time_guard("what time is it?")
         allowed = asyncio.run(tvb.get_time_info(None))
@@ -211,6 +211,32 @@ class TestGroupSpeaker(unittest.TestCase):
         self.assertGreater(gs.get_recent_mic_audio().size, 0)
         gs.clear_mic_audio()
         self.assertEqual(gs.get_recent_mic_audio().size, 0)
+
+    def test_exhausted_and_state_phrases_do_not_switch_speaker(self) -> None:
+        from Tools import voice_id
+
+        voice_id.clear_guest()
+        try:
+            for phrase in (
+                "I am exhausted and I am over welded.",
+                "I'm really stressed today",
+                "I'm overwhelmed with assignments",
+                "it's working fine",
+                "I am studying right now",
+                "I'm feeling a really low today",
+            ):
+                self.assertIsNone(gs.detect_speaker_by_text(phrase), msg=phrase)
+                gs.update_active_speaker(text=phrase)
+                self.assertFalse(voice_id.is_guest_blocked(), msg=phrase)
+
+            # Names ending in -ed (e.g. Ahmed) and Rishabh must still be recognized
+            ahmed = gs.detect_speaker_by_text("I'm Ahmed")
+            self.assertIsNotNone(ahmed)
+            assert ahmed is not None
+            self.assertEqual(ahmed["name"], "Ahmed")
+            self.assertFalse(ahmed["is_boss"])
+        finally:
+            voice_id.clear_guest()
 
     def test_send_email_has_docstring_preserved(self) -> None:
         from Tools import send_email

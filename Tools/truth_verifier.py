@@ -722,14 +722,18 @@ def clear_truth_check() -> bool:
 
 @function_tool()
 async def verify_user_claim(claim: str, source: str = "auto") -> str:
-    """Verify whether the user is telling the truth about what they are doing right now.
+    """Verify a concrete claim the USER made about what THEY are doing right now.
+
+    ONLY call when the user explicitly claims a verifiable screen or physical state
+    (e.g. "I am studying", "I closed YouTube", "I am drinking water").
+    NEVER call for meta-questions about Nova's honesty or capabilities (e.g. "can you tell the truth?"),
+    and NEVER invent a claim the user did not actually say.
 
     Automatically picks screen analysis, camera analysis, or switches from screen to camera
-    depending on the situation (e.g. "I am studying" checks screen first to catch gaming,
-    then camera if the screen is idle; "I am drinking water" checks the camera directly).
+    depending on the situation.
 
     Args:
-        claim: What the user claimed they are doing (e.g. "I am studying", "I closed YouTube", "I am drinking water").
+        claim: Exact verifiable claim the user just made.
         source: "auto" (recommended), "screen", "camera", or "both".
     """
     if not is_truth_check_enabled():
