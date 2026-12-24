@@ -33,12 +33,15 @@ except ImportError:
 
 _LAST_USER_UTTERANCE: dict[str, object] = {"text": "", "at": 0.0}
 _TIME_ASK_RE = re.compile(
-    r"(?:\b(?:what(?:'s|\s+is)?\s+(?:the\s+)?time|current\s+time|tell\s+(?:me\s+)?(?:the\s+)?time|"
-    r"time\s+(?:now|please|kya|kitna|yeshtu|yestu|estu|check)|kitne\s+baje|kya\s+baj|baj\s+rahe|"
-    r"samay\s+kya|kya\s+samay|time\s+kya\s+hai|samaya\s+yeshtu|gante\s+yeshtu|yestu\s+gante|yeshtu\s+gante)\b|"
-    r"^\s*time\s*\??\s*$|"
-    r"(?:कितने\s*बजे|टाइम\s*क्या|क्या\s*बजे|समय\s*क्या|अभी\s*कितना\s*बजा)|"
-    r"(?:ಟೈಮ್\s*ಎಷ್ಟು|ಎಷ್ಟು\s*ಗಂಟೆ|ಸಮಯ\s*ಎಷ್ಟು|ಈಗ\s*ಟೈಮ್|ಗಂಟೆ\s*ಆಯ್ತು))",
+    r"(?:\b(?:what(?:'s|\s+is)?\s+(?:the\s+|today(?:'s)?\s+)?(?:time|date|day)|current\s+(?:time|date)|"
+    r"tell\s+(?:me\s+)?(?:the\s+)?(?:time|date|day)|today(?:'s)?\s+(?:date|day)|what\s+day\s+is\s+(?:it|today)|"
+    r"time\s+(?:now|please|kya|kitna|yeshtu|yestu|estu|check)|date\s+(?:today|kya|please|batao|bata|check)|"
+    r"kitne\s+baje|kya\s+baj|baj\s+rahe|samay\s+kya|kya\s+samay|time\s+kya\s+hai|"
+    r"aaj\s+(?:ki|kya)\s+(?:date|tareekh|tarikh|din|dinank)|tareekh\s+kya|tarikh\s+kya|dinank\s+kya|"
+    r"samaya\s+yeshtu|gante\s+yeshtu|yestu\s+gante|yeshtu\s+gante)\b|"
+    r"^\s*(?:time|date)\s*\??\s*$|"
+    r"(?:कितने\s*बजे|टाइम\s*क्या|क्या\s*बजे|समय\s*क्या|अभी\s*कितना\s*बजा|तारीख\s*क्या|क्या\s*तारीख|आज\s*(?:की|क्या)\s*(?:तारीख|डेट|दिन)|दिनांक\s*क्या)|"
+    r"(?:ಟೈಮ್\s*ಎಷ್ಟು|ಎಷ್ಟು\s*ಗಂಟೆ|ಸಮಯ\s*ಎಷ್ಟು|ಈಗ\s*ಟೈಮ್|ಗಂಟೆ\s*ಆಯ್ತು|ದಿನಾಂಕ\s*ಏನು|ಇವತ್ತಿನ\s*ದಿನಾಂಕ|ಇವತ್ತು\s*ಏನು\s*(?:ದಿನ|ಡೇಟ್|ದಿನಾಂಕ)|ಡೇಟ್\s*ಏನು))",
     re.IGNORECASE,
 )
 
@@ -58,8 +61,9 @@ def user_explicitly_asked_time(text: str) -> bool:
 async def get_time_info(context: RunContext) -> str:
     """
     Returns the PC's local current time and date.
-    ONLY call when the user explicitly asks for the current time (e.g. 'what time is it',
-    'time kya hai', 'ಟೈಮ್ ಎಷ್ಟು'). NEVER call on greetings, background noise, or unrelated chat.
+    ONLY call when the user explicitly asks for the current time or date (e.g. 'what time is it',
+    'what is today's date', 'time kya hai', 'aaj ki tareekh', 'ಟೈಮ್ ಎಷ್ಟು', 'ಇವತ್ತಿನ ದಿನಾಂಕ').
+    NEVER call on greetings, startup, background noise, or unrelated chat.
     """
     from datetime import datetime
 
@@ -71,7 +75,7 @@ async def get_time_info(context: RunContext) -> str:
         and not user_explicitly_asked_time(last_txt)
     ):
         return (
-            "Time was NOT requested by the user. Do NOT mention, guess, or repeat the time — "
+            "Time/date was NOT requested by the user. Do NOT mention, guess, or repeat the time or date — "
             "just respond naturally to what they actually said."
         )
 

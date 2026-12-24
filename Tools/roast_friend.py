@@ -129,6 +129,50 @@ _PLAIN_TASK_RE = re.compile(
     re.IGNORECASE,
 )
 
+_OWNER_THIRD_PERSON_RE = re.compile(
+    r"(?:\b(?:your\s+(?:boss|owner|creator|master)|tera\s+(?:boss|malik|owner)|tere\s+(?:boss|malik|owner)|"
+    r"tumhara\s+(?:boss|malik|owner)|ninna\s+(?:boss|owner|malik))\b|"
+    r"तुम्हारा\s+(?:बॉस|मालिक|ओनर)|तेरा\s+(?:बॉस|मालिक|ओनर)|ನಿನ್ನ\s+(?:ಬಾಸ್|ಓನರ್))",
+    re.IGNORECASE,
+)
+
+_INSULT_WORDS_RE = re.compile(
+    r"(?:\b(?:idiot|stupid|dumb|loser|useless|trash|garbage|worst|pathetic|clown|joke|fake|"
+    r"noob|moron|fool|jerk|sucks?|bad|worst|lazy|worthless|waste|cringe|arrogant|irritating|"
+    r"bekar|bekaar|bewakoof|bevkoof|gadha|gadhe|pagal|nikamma|nikamme|nalla|nalli|bakwas|"
+    r"kuch\s+nahi\s+aata|kachra|faltu|ghatiya|fattu|dhakkan|chutiya|harami|kamina|kamine|"
+    r"ullu|waste\s+body|dadda|bewarsi|moorkha|luchha)\b|"
+    r"बेकार|बेवकूफ|गधा|गधे|पागल|निकम्मा|निकम्मे|नल्ला|बकवास|कचरा|फालतू|घटिया|ढक्कन|उल्लू|"
+    r"ಬೇವರ್ಸಿ|ದಡ್ಡ|ಮೂರ್ಖ|ವೇಸ್ಟ್|ಕೆಟ್ಟ|ಬೊಗಳೆ)",
+    re.IGNORECASE,
+)
+
+
+def _is_insulting_owner(text: str, *, is_boss: bool) -> bool:
+    """Detect when someone talks badly about or roasts the fixed Boss/Owner."""
+    if not text or not _INSULT_WORDS_RE.search(text):
+        return False
+    # Always catch explicit third-person attacks ("your boss is an idiot", "tera malik bekar hai").
+    if _OWNER_THIRD_PERSON_RE.search(text):
+        return True
+    try:
+        from Tools.group_speaker import get_boss_name
+
+        boss_name = get_boss_name()
+    except Exception:
+        boss_name = os.getenv("NOVA_OWNER", "Sachin").strip() or "Sachin"
+    mentions_owner = bool(
+        re.search(rf"\b{re.escape(boss_name)}\b", text, re.IGNORECASE)
+        or re.search(r"\b(?:boss|owner)\b", text, re.IGNORECASE)
+    )
+    if not mentions_owner:
+        return False
+    # Do not treat the Boss joking about themselves as an attack, unless someone else speaks.
+    if is_boss:
+        return False
+    return True
+
+
 _AUTO_TRIGGER_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "boast",
@@ -404,7 +448,9 @@ def evaluate_auto_roast(
     if not is_interruption and _PLAIN_TASK_RE.match(clean):
         return None
 
-    # Cooldown prevents spam — Nova picks moments like a real friend.
+    defend_owner = (not is_interruption) and _is_insulting_owner(clean, is_boss=is_boss)
+
+    # Cooldown prevents spam — Nova picks moments like a real friend (defend_owner fires immediately).
     env_cooldown = os.getenv("NOVA_AUTO_ROAST_COOLDOWN_SEC", "").strip()
     default_cd = _AUTO_ROAST_MODE_COOLDOWNS.get(mode, _AUTO_ROAST_DEFAULT_COOLDOWN_S)
     cooldown_s = (
@@ -413,21 +459,24 @@ def evaluate_auto_roast(
         else (_auto_roast_cooldown_s() if env_cooldown else default_cd)
     )
     last_ts = _last_interruption_roast_ts if is_interruption else _last_auto_roast_ts
-    if last_ts > 0 and (ts - last_ts) < cooldown_s:
+    if not defend_owner and last_ts > 0 and (ts - last_ts) < cooldown_s:
         return None
 
     profiles = _load_profiles()
     mentioned = _find_mentioned_tracked_friend(clean, profiles)
     raw_target = mentioned or " ".join((speaker_name or "").split()).strip()
     canonical = _resolve_canonical_key(raw_target, profiles) if raw_target else ""
-    if canonical and canonical in {_norm_key(n) for n in profiles["opt_out"]}:
+    if not defend_owner and canonical and canonical in {_norm_key(n) for n in profiles["opt_out"]}:
         return None
 
     trigger = ""
     flavor_key = ""
     streak = recent_interruption_count(ts)
 
-    if is_interruption:
+    if defend_owner:
+        trigger = "defend_owner"
+        flavor_key = "village_scold"
+    elif is_interruption:
         trigger = "interruption"
         flavor_key = "mock_scold" if streak >= 2 else "sarcastic_comeback"
     else:
@@ -451,18 +500,20 @@ def evaluate_auto_roast(
         return None
 
     # Adjust flavor by active runtime mode while keeping Boss banter affectionate.
-    if mode == "chill" and flavor_key in ("mock_scold", "village_scold"):
+    if defend_owner:
+        flavor_key = "village_scold"
+    elif mode == "chill" and flavor_key in ("mock_scold", "village_scold"):
         flavor_key = "light_tease"
     elif mode == "savage" and not (is_boss and not mentioned):
         flavor_key = "village_scold" if trigger in ("excuse_or_late", "self_own_fail", "interruption") else flavor_key
     elif is_boss and not mentioned and flavor_key == "mock_scold":
         flavor_key = "teasing_comedy"
 
-    target_label = raw_target or "the speaker"
+    target_label = ("the speaker" if defend_owner and is_boss else raw_target) or "the speaker"
     cue: dict[str, Any] = {
         "target": target_label,
-        "canonical": canonical,
-        "is_boss": bool(is_boss and not mentioned),
+        "canonical": canonical if not (defend_owner and is_boss) else "",
+        "is_boss": False if defend_owner else bool(is_boss and not mentioned),
         "trigger": trigger,
         "flavor": flavor_key,
         "language": language or "auto",
@@ -501,7 +552,9 @@ def format_auto_roast_block(now: float | None = None) -> str:
     native_hint = _native_style_hint(str(cue.get("language", "auto")))
     target = str(cue.get("target") or "the speaker")
     boss_note = (
-        " (Playful cheeky banter with the Boss — affectionate and sharp, never disrespectful.)"
+        " (DEFEND THE BOSS — someone talked badly about your Owner! Fire back HARD right now with a savage, razor-sharp comeback: flip it onto them — 'what about you, what are you even doing?' — in authentic raw friend-group roasting style.)"
+        if cue.get("trigger") == "defend_owner"
+        else " (Playful cheeky banter with the Boss — affectionate and sharp, never disrespectful.)"
         if cue.get("is_boss")
         else ""
     )

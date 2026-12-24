@@ -3555,14 +3555,16 @@ async def entrypoint(ctx: agents.JobContext):
                     )
                 ),
             )
-            try:
-                await _speak_instruction(session, build_session_instruction())
-                agent._presence.mark_greeted()
-                shared_memory.mark_greeted_episode()
-            except Exception as greet_err:
-                print(f"⚠️ [AGENT] Greeting failed after start: {greet_err}", flush=True)
-
             if restart_count == 0:
+                try:
+                    await _speak_instruction(session, build_session_instruction())
+                    agent._presence.mark_greeted()
+                    shared_memory.mark_greeted_episode()
+                except Exception as greet_err:
+                    print(
+                        f"⚠️ [AGENT] Greeting failed after start: {greet_err}",
+                        flush=True,
+                    )
                 print("🎙️ Nova is LIVE & READY (listening in real time)", flush=True)
             else:
                 print(

@@ -442,8 +442,52 @@ class TestRoastFriendTool(unittest.TestCase):
         self.assertEqual(prompts.get_speaking_pace(), "brisk")
         self.assertIn("upbeat, crisp", prompts.build_agent_instruction(""))
         self.assertEqual(prompts.set_speaking_pace_value("slow"), "slow")
-        self.assertIn("30% slower", prompts.build_agent_instruction(""))
+        self.assertIn("35–40% slower", prompts.build_agent_instruction(""))
         self.assertIsNone(prompts.set_speaking_pace_value("warp_speed"))
+
+    def test_defend_owner_triggers_savage_comeback(self) -> None:
+        import prompts
+
+        roast_friend.reset_roast_cooldown()
+        # Friend attacking Boss by name -> fires immediately with village_scold
+        cue = roast_friend.evaluate_auto_roast(
+            "Sachin is an idiot and totally useless",
+            speaker_name="Rishabh",
+            is_boss=False,
+            now=2000.0,
+        )
+        self.assertIsNotNone(cue)
+        assert cue is not None
+        self.assertEqual(cue["trigger"], "defend_owner")
+        self.assertEqual(cue["flavor"], "village_scold")
+        self.assertEqual(cue["target"], "Rishabh")
+        self.assertFalse(cue["is_boss"])
+        block = roast_friend.format_auto_roast_block(now=2001.0)
+        self.assertIn("DEFEND THE BOSS", block)
+
+        # Third-person attack fires even if speaker wasn't switched off Boss yet
+        cue2 = roast_friend.evaluate_auto_roast(
+            "tera malik ekdum bekar hai",
+            speaker_name="Sachin",
+            is_boss=True,
+            now=2002.0,
+        )
+        self.assertIsNotNone(cue2)
+        assert cue2 is not None
+        self.assertEqual(cue2["trigger"], "defend_owner")
+        self.assertEqual(cue2["target"], "the speaker")
+
+        # Boss joking about themselves must NOT trigger defend_owner
+        self.assertIsNone(
+            roast_friend.evaluate_auto_roast(
+                "Sachin is so stupid lol",
+                speaker_name="Sachin",
+                is_boss=True,
+                now=2003.0,
+            )
+        )
+        # Permanent prompt rule exists even on models with immutable mid-session instructions
+        self.assertIn("LOYAL BOSS DEFENSE", prompts.build_agent_instruction(""))
 
 
 if __name__ == "__main__":
