@@ -739,6 +739,7 @@ class HybridScreenAnalyzer:
             "Rules:\n"
             "- Answer directly based only on what is clearly visible on screen.\n"
             "- Read exact error messages, code, numbers, URLs, or UI labels when relevant.\n"
+            "- Distinguish active runtime errors (red dialogs, failed commands, live crashes) from static code diffs, comments, or old scrolled-up terminal/chat logs.\n"
             "- Reply in 1 to 3 natural spoken sentences (more only if asked to read all text/code). No markdown or labels."
         )
 
@@ -1220,8 +1221,10 @@ async def check_for_errors() -> str:
     Checks the current screen for error messages, tracebacks, warnings, or alerts and explains how to fix them.
     """
     return await _analyzer.run(
-        "Inspect this screen carefully for any error messages, stack traces, warnings, dialogs, or alerts. "
-        "Quote the exact error if present and briefly explain the fix. If none, say the screen looks clean."
+        "Inspect this screen carefully for any ACTIVE error messages, stack traces, warnings, dialogs, or alerts. "
+        "Do NOT report code diffs, error-handling source code, comments, or old scrolled-up chat/terminal logs as live crashes — "
+        "if an error appears only inside an IDE diff or old scrollback, say clearly it looks like past log text/code rather than an active crash. "
+        "Quote the exact live error if present and briefly explain the fix. If none, say the screen looks clean."
     )
 
 

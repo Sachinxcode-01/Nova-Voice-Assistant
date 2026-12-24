@@ -234,6 +234,10 @@ async def _ensure_bytune_open(wait_s: float = 7.0) -> Tuple[Optional[Any], str]:
 
 
 def _get_bytune_uia_window_sync(win: Any) -> Optional[Any]:
+    import sys
+
+    if not hasattr(sys, "coinit_flags"):
+        sys.coinit_flags = 2  # STA matches pythoncom.CoInitialize() and avoids COM revert warnings.
     try:
         from pywinauto import Desktop
     except Exception:
@@ -908,10 +912,10 @@ async def _search_and_play_impl(song_name: str) -> str:
     # 3. Wait for results to load and click the Top Result Play button (NOT Playlist/sidebar/player bar).
     clicked = False
     result_play: Optional[Dict[str, Any]] = None
-    for _attempt in range(9):
-        await asyncio.sleep(0.6)
+    for _attempt in range(6):
+        await asyncio.sleep(0.35 if _attempt == 0 else 0.45)
         items = await _scan_uia_fast(
-            win, max_nodes=300, timeout_s=2.0, control_types=("Button",)
+            win, max_nodes=300, timeout_s=1.6, control_types=("Button",)
         )
         result_play = _select_result_play_button(items, query, top, bottom)
         if result_play and await asyncio.to_thread(_click_uia_item_sync, result_play):
@@ -947,7 +951,7 @@ async def _search_and_play_impl(song_name: str) -> str:
             is not None
         )
 
-    await asyncio.sleep(0.7)
+    await asyncio.sleep(0.5)
     pause_found = await _is_playing_now()
     # If Electron ignored UIA invoke(), retry once with a direct coordinate click on the Play button.
     if not pause_found and result_play is not None:
@@ -960,7 +964,7 @@ async def _search_and_play_impl(song_name: str) -> str:
                     pyautogui.click(cx, cy)
 
             await asyncio.to_thread(_coord_click)
-            await asyncio.sleep(0.7)
+            await asyncio.sleep(0.5)
             pause_found = await _is_playing_now()
 
     if pause_found:

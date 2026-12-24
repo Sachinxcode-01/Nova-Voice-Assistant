@@ -301,6 +301,12 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
         with mock.patch.object(notification_monitor, "_read_wpndatabase", return_value=sample):
             self.assertEqual(notification_monitor.get_active_notifications(), sample)
 
+    def test_screen_prompt_distinguishes_diffs_from_live_errors(self) -> None:
+        sa = screen_analyzer.HybridScreenAnalyzer()
+        prompt = sa._build_prompt("check for errors", {"active_window": "Antigravity IDE", "width": 1280, "height": 720})
+        self.assertIn("code diffs", prompt)
+        self.assertIn("old scrolled-up", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()
