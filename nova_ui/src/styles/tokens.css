@@ -7,7 +7,8 @@
   --line: color-mix(in srgb, var(--acc) 28%, transparent);
   --text: #ffe8e4;
   --muted: #c49a95;
-  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  --nova-safety-h: 36px;
 
   /* Workspace light mode defaults */
   --color-bg: #f6f8fc;
@@ -22,9 +23,9 @@
   --color-accent-purple: #7c3aed;
   --color-success: #16a34a;
   --color-border: rgba(15, 23, 42, 0.12);
-  --font-display: "Space Grotesk", "Chakra Petch", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif;
   --font-body: "Plus Jakarta Sans", "Segoe UI Variable", system-ui, sans-serif;
-  --font-hud-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+  --font-hud-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
   --jv-panel-gap: 12px;
   --jv-panel-padding: 18px;
   --jv-card-radius: 14px;
@@ -71,9 +72,17 @@ html, body, #root {
   padding: 0;
 }
 
+@media (max-width: 640px) {
+  :root {
+    --nova-safety-h: 32px;
+  }
+}
+
 body {
   background: #050811;
   color: #f4f7fb;
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }

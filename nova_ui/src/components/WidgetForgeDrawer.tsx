@@ -223,16 +223,21 @@ export function WidgetForgeDrawer() {
   return (
     <>
       <div
-        class="fixed inset-0 z-40"
-        style={{ background: 'rgba(5, 2, 3, 0.45)', 'backdrop-filter': 'blur(3px)' }}
+        class="fixed inset-x-0 bottom-0 z-40"
+        style={{
+          top: 'var(--nova-safety-h, 0px)',
+          background: 'rgba(5, 2, 3, 0.45)',
+          'backdrop-filter': 'blur(3px)',
+        }}
         onClick={() => ultronStore.setWidgetsOpen(false)}
       />
 
       <aside
         role="dialog"
         aria-label="Live Widget Forge"
-        class="fixed right-0 top-0 bottom-0 z-50 flex w-full max-w-105 flex-col"
+        class="fixed right-0 bottom-0 z-50 flex w-full max-w-105 flex-col"
         style={{
+          top: 'var(--nova-safety-h, 0px)',
           background: 'linear-gradient(180deg, rgba(22, 6, 8, 0.96) 0%, rgba(10, 3, 4, 0.98) 100%)',
           'border-left': '1px solid rgba(255, 42, 31, 0.35)',
           'box-shadow': '-16px 0 48px rgba(0, 0, 0, 0.65)',

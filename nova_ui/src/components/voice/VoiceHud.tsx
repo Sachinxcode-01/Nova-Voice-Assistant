@@ -1215,7 +1215,7 @@ export function VoiceHud() {
           role="status"
           style={{
             position: 'fixed',
-            bottom: '92px',
+            bottom: '76px',
             left: '50%',
             transform: 'translateX(-50%)',
             'z-index': 40,
@@ -1277,7 +1277,7 @@ export function VoiceHud() {
             role="alert"
             style={{
               position: 'fixed',
-              top: '68px',
+              top: 'calc(var(--nova-safety-h, 0px) + 70px)',
               right: '20px',
               'z-index': 60,
               display: 'flex',

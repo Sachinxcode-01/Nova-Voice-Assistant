@@ -11,90 +11,147 @@
       rel="stylesheet"
     />
     <style>
+      :root {
+        --nova-safety-h: 36px;
+      }
       #nova-safety-pill {
         position: fixed;
-        top: 10px;
-        right: 12px;
-        z-index: 2147483647;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: var(--nova-safety-h);
+        z-index: 35;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 0 16px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        background: rgba(6, 9, 17, 0.92);
+        color: #cbd5e1;
+        font-family: 'Plus Jakarta Sans', 'Segoe UI Variable', system-ui, sans-serif;
+        font-size: 11.5px;
+        font-weight: 500;
+        line-height: 1.2;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        user-select: none;
+        box-sizing: border-box;
+      }
+      #nova-safety-pill .ns-left,
+      #nova-safety-pill .ns-right {
         display: flex;
         align-items: center;
         gap: 8px;
-        max-width: min(92vw, 460px);
-        padding: 6px 10px;
-        border-radius: 999px;
-        border: 1px solid rgba(148, 163, 184, 0.35);
-        background: rgba(15, 23, 42, 0.86);
-        color: #e2e8f0;
-        font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
-        font-size: 11px;
-        line-height: 1.2;
-        box-shadow: 0 6px 18px rgba(2, 6, 23, 0.28);
-        backdrop-filter: blur(8px);
-        pointer-events: none;
-        user-select: none;
+        min-width: 0;
+      }
+      #nova-safety-pill .ns-left {
+        flex: 1 1 auto;
+        overflow: hidden;
+      }
+      #nova-safety-pill .ns-right {
+        flex: 0 0 auto;
       }
       #nova-safety-pill .ns-dot {
-        width: 8px;
-        height: 8px;
+        width: 7px;
+        height: 7px;
         border-radius: 50%;
         background: #22c55e;
+        box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
         flex: 0 0 auto;
       }
       #nova-safety-pill[data-state='aborted'] {
-        border-color: rgba(248, 113, 113, 0.7);
-        background: rgba(69, 10, 10, 0.9);
+        border-bottom-color: rgba(248, 113, 113, 0.65);
+        background: rgba(69, 10, 10, 0.95);
+        color: #fee2e2;
       }
-      #nova-safety-pill[data-state='aborted'] .ns-dot { background: #ef4444; }
+      #nova-safety-pill[data-state='aborted'] .ns-dot {
+        background: #ef4444;
+        box-shadow: 0 0 8px rgba(239, 68, 68, 0.8);
+      }
       #nova-safety-pill[data-state='confirm'] {
-        border-color: rgba(251, 191, 36, 0.8);
-        background: rgba(69, 43, 4, 0.92);
+        border-bottom-color: rgba(251, 191, 36, 0.72);
+        background: rgba(58, 36, 4, 0.95);
+        color: #fef3c7;
       }
-      #nova-safety-pill[data-state='confirm'] .ns-dot { background: #f59e0b; }
-      #nova-safety-pill .ns-mode { font-weight: 700; letter-spacing: 0.02em; }
-      #nova-safety-pill .ns-sep { opacity: 0.4; }
+      #nova-safety-pill[data-state='confirm'] .ns-dot {
+        background: #f59e0b;
+        box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
+      }
+      #nova-safety-pill .ns-mode {
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        flex: 0 0 auto;
+      }
+      #nova-safety-pill .ns-sep { opacity: 0.35; flex: 0 0 auto; }
       #nova-safety-pill .ns-target {
-        max-width: 150px;
+        max-width: 320px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        opacity: 0.85;
+        opacity: 0.78;
       }
-      #nova-safety-pill .ns-flag { font-weight: 700; }
+      #nova-safety-pill .ns-flag {
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 320px;
+      }
       #nova-safety-pill[data-state='aborted'] .ns-flag { color: #fecaca; }
       #nova-safety-pill[data-state='confirm'] .ns-flag { color: #fde68a; }
-      #nova-safety-pill .ns-actions { display: none; gap: 4px; pointer-events: auto; }
+      #nova-safety-pill .ns-actions { display: none; gap: 6px; }
       #nova-safety-pill[data-state='confirm'] .ns-actions { display: inline-flex; }
       #nova-safety-pill button {
-        font: inherit;
-        font-weight: 700;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 600;
         border-radius: 999px;
         border: 0;
-        padding: 3px 8px;
+        padding: 3px 10px;
         cursor: pointer;
+        line-height: 1.3;
+        transition: opacity 0.15s ease, background 0.15s ease;
       }
+      #nova-safety-pill button:hover { opacity: 0.9; }
       #nova-safety-pill .ns-allow { background: #22c55e; color: #052e16; }
-      #nova-safety-pill .ns-deny { background: #ef4444; color: #450a0a; }
-      @media (max-width: 520px) {
-        #nova-safety-pill { font-size: 10px; padding: 5px 8px; top: 6px; right: 6px; }
-        #nova-safety-pill .ns-target { max-width: 92px; }
+      #nova-safety-pill .ns-deny { background: #ef4444; color: #fef2f2; }
+      #nova-safety-pill #nc-open-btn {
+        background: rgba(129, 140, 248, 0.16);
+        color: #e0e7ff;
+        border: 1px solid rgba(129, 140, 248, 0.38);
+      }
+      #nova-safety-pill #nc-open-btn:hover {
+        background: rgba(129, 140, 248, 0.28);
+      }
+      @media (max-width: 640px) {
+        :root { --nova-safety-h: 32px; }
+        #nova-safety-pill { font-size: 10.5px; padding: 0 10px; gap: 6px; }
+        #nova-safety-pill .ns-target { max-width: 110px; }
+        #nova-safety-pill .ns-flag { max-width: 140px; }
       }
     </style>
   </head>
   <body>
     <div id="root"></div>
     <div id="nova-safety-pill" data-state="idle" role="status" aria-live="polite">
-      <span class="ns-dot"></span>
-      <span class="ns-mode">Mode: <span id="ns-mode">Background</span></span>
-      <span class="ns-sep">•</span>
-      <span class="ns-target" id="ns-target" title="">Target: —</span>
-      <span class="ns-flag" id="ns-flag" hidden></span>
-      <span class="ns-actions" id="ns-actions">
-        <button class="ns-allow" id="ns-allow" type="button">Allow</button>
-        <button class="ns-deny" id="ns-deny" type="button">Deny</button>
-      </span>
-      <button type="button" id="nc-open-btn" style="pointer-events:auto;background:rgba(124,140,255,0.22);color:#e0e7ff;border:1px solid rgba(124,140,255,0.45);border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer">Phone</button>
+      <div class="ns-left">
+        <span class="ns-dot"></span>
+        <span class="ns-mode">Mode: <span id="ns-mode">Background</span></span>
+        <span class="ns-sep">•</span>
+        <span class="ns-target" id="ns-target" title="">Target: —</span>
+      </div>
+      <div class="ns-right">
+        <span class="ns-flag" id="ns-flag" hidden></span>
+        <span class="ns-actions" id="ns-actions">
+          <button class="ns-allow" id="ns-allow" type="button">Allow</button>
+          <button class="ns-deny" id="ns-deny" type="button">Deny</button>
+        </span>
+        <button type="button" id="nc-open-btn">Phone</button>
+      </div>
     </div>
-    <div id="nc-modal" style="display:none;position:fixed;inset:0;z-index:2147483647;background:rgba(6,8,14,0.72);backdrop-filter:blur(6px);align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif">
+    <div id="nc-modal" style="display:none;position:fixed;inset:0;z-index:2147483647;background:rgba(6,8,14,0.72);backdrop-filter:blur(6px);align-items:center;justify-content:center;font-family:'Plus Jakarta Sans','Segoe UI Variable',system-ui,sans-serif">
       <div style="width:min(360px,92vw);background:#141822;color:#f1f5f9;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.5)">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
           <strong style="font-size:14px">Cross-Device Continuity</strong>
