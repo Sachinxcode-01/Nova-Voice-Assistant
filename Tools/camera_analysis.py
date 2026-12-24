@@ -951,15 +951,20 @@ _analyzer = OllamaVisionAnalyzer()
 @function_tool()
 async def camera_analysis(query: str) -> str:
     """
-    Capture a photo from the webcam and analyze it using a local Ollama vision model.
-    Shows a real-time progress window during the pipeline.
+    Capture a photo from the webcam and analyze what is physically in front of the camera.
+    ONLY call when the user explicitly asks to look through the webcam or verify something
+    physically in front of them (e.g. 'check my camera', 'what am I holding', 'do I look tired').
+    Never call for screen questions, software features, or unrelated chat.
 
     Args:
-        query: What to analyze or ask about the image (any language).
+        query: What to look for in the webcam image (any language).
 
     Returns:
-        Text description or answer from the local vision model.
+        Text description or answer from the vision model.
     """
+    from Tools.human_core import human_core
+
+    human_core.on_tool_start("camera_analysis", {"query": query})
     return await _analyzer.run_with_ui(query)
 
 

@@ -2646,7 +2646,7 @@ async def entrypoint(ctx: agents.JobContext):
                         _parsed_args = json.loads(args) if args else {}
                         if not isinstance(_parsed_args, dict):
                             _parsed_args = {}
-                        human_core.on_tool_start(name, _parsed_args)
+                        human_core.on_tool_start(name, _parsed_args, skip_filler=True)
                     except Exception:
                         pass
                     print(

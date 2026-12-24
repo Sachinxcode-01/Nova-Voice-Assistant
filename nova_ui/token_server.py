@@ -72,6 +72,7 @@ _SESSION_PROTECTED_GETS = frozenset(
         "/token",
         "/diagnostics/export",
         "/remote/audit",
+        "/friends/voices",
     }
 )
 _PUBLIC_POSTS = frozenset(
@@ -2723,6 +2724,197 @@ async def handle_voiceprint_reset(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "enrolled": False, "dir": vp_dir})
 
 
+async def handle_friends_voices_list(_request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.group_speaker import (
+        get_boss_name,
+        get_friends_voices_dir,
+        list_friend_profiles,
+    )
+
+    return web.json_response(
+        {
+            "ok": True,
+            "boss": get_boss_name(),
+            "dir": str(get_friends_voices_dir()),
+            "profiles": list_friend_profiles(),
+        }
+    )
+
+
+async def handle_friends_voices_upload(request: web.Request) -> web.Response:
+    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+        return web.json_response(
+            {"ok": False, "error": "Friend voice upload locked by Owner Lock."},
+            status=403,
+        )
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.group_speaker import (
+        _safe_folder_name,
+        get_friends_voices_dir,
+        list_friend_profiles,
+        rebuild_friend_embeddings,
+    )
+
+    allowed_exts = (".webm", ".wav", ".ogg", ".mp3", ".m4a")
+    try:
+        reader = await request.multipart()
+    except Exception as exc:
+        return web.json_response(
+            {"ok": False, "error": f"Invalid multipart upload: {exc}"}, status=400
+        )
+
+    friend_name = ""
+    style = ""
+    language = ""
+    topics = ""
+    chunks_to_save: list[tuple[str, bytes]] = []
+    while True:
+        part = await reader.next()
+        if part is None:
+            break
+        if part.name == "name":
+            friend_name = (await part.text()).strip()
+        elif part.name == "style":
+            style = (await part.text()).strip()
+        elif part.name == "language":
+            language = (await part.text()).strip()
+        elif part.name == "topics":
+            topics = (await part.text()).strip()
+        else:
+            if len(chunks_to_save) >= 12:
+                continue
+            fname = os.path.basename(part.filename or f"clip_{len(chunks_to_save)}.wav")
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in allowed_exts:
+                return web.json_response(
+                    {"ok": False, "error": f"Unsupported audio format: {ext or 'none'}"},
+                    status=400,
+                )
+            buf = bytearray()
+            while True:
+                c = await part.read_chunk()
+                if not c:
+                    break
+                buf.extend(c)
+                if len(buf) > 10 * 1024 * 1024:
+                    return web.json_response(
+                        {"ok": False, "error": f"Clip '{fname}' exceeds 10 MB limit."},
+                        status=413,
+                    )
+            chunks_to_save.append((fname, bytes(buf)))
+
+    safe_name = _safe_folder_name(friend_name)
+    if not safe_name:
+        return web.json_response(
+            {"ok": False, "error": "Please enter a valid friend name."}, status=400
+        )
+    root = get_friends_voices_dir().resolve()
+    folder = (root / safe_name).resolve()
+    if not folder.is_relative_to(root) or folder == root:
+        return web.json_response(
+            {"ok": False, "error": "Invalid friend folder name."}, status=400
+        )
+    folder.mkdir(parents=True, exist_ok=True)
+    for fname, data in chunks_to_save:
+        (folder / fname).write_bytes(data)
+
+    prof_path = folder / "profile.json"
+    existing: dict[str, Any] = {}
+    if prof_path.is_file():
+        try:
+            existing = json.loads(prof_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            existing = {}
+    existing.update(
+        {
+            "name": safe_name,
+            "is_boss": safe_name.lower() in ("boss", "owner"),
+            "style": style or existing.get("style", ""),
+            "language": language or existing.get("language", ""),
+            "topics": [t.strip() for t in topics.split(",") if t.strip()]
+            or existing.get("topics", []),
+        }
+    )
+    prof_path.write_text(
+        json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    rebuild_res: dict[str, Any] = {"ok": False, "built": [], "skipped": []}
+    if chunks_to_save:
+        rebuild_res = await asyncio.to_thread(
+            rebuild_friend_embeddings, safe_name, None, download_model=True
+        )
+    return web.json_response(
+        {
+            "ok": True,
+            "name": safe_name,
+            "savedClips": len(chunks_to_save),
+            "rebuild": rebuild_res,
+            "profiles": list_friend_profiles(),
+        }
+    )
+
+
+async def handle_friends_voices_rebuild(request: web.Request) -> web.Response:
+    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+        return web.json_response(
+            {"ok": False, "error": "Friend voice rebuild locked by Owner Lock."},
+            status=403,
+        )
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    name = str(data.get("name") or "").strip()
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.group_speaker import list_friend_profiles, rebuild_friend_embeddings
+
+    res = await asyncio.to_thread(
+        rebuild_friend_embeddings, name, None, download_model=True
+    )
+    return web.json_response({**res, "profiles": list_friend_profiles()})
+
+
+async def handle_friends_voices_remove(request: web.Request) -> web.Response:
+    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+        return web.json_response(
+            {"ok": False, "error": "Friend voice remove locked by Owner Lock."},
+            status=403,
+        )
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    raw_name = str(data.get("name") or "").strip()
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    import shutil
+    from Tools.group_speaker import (
+        _safe_folder_name,
+        get_friends_voices_dir,
+        list_friend_profiles,
+    )
+
+    safe_name = _safe_folder_name(raw_name)
+    if not safe_name or safe_name.lower() in ("boss", "owner"):
+        return web.json_response(
+            {"ok": False, "error": "Cannot remove Boss or invalid profile name."},
+            status=400,
+        )
+    root = get_friends_voices_dir().resolve()
+    folder = (root / safe_name).resolve()
+    if not folder.is_relative_to(root) or folder == root or not folder.is_dir():
+        return web.json_response(
+            {"ok": False, "error": f"Friend profile '{safe_name}' not found."},
+            status=404,
+        )
+    shutil.rmtree(folder)
+    return web.json_response({"ok": True, "removed": safe_name, "profiles": list_friend_profiles()})
+
+
 def _parse_version_tuple(raw: str) -> tuple[int, ...]:
     cleaned = (raw or "").strip().lstrip("vV")
     nums: list[int] = []
@@ -4582,6 +4774,10 @@ def build_app() -> web.Application:
     app.router.add_get("/voiceprint/status", handle_voiceprint_status)
     app.router.add_post("/voiceprint/enroll", handle_voiceprint_enroll)
     app.router.add_post("/voiceprint/reset", handle_voiceprint_reset)
+    app.router.add_get("/friends/voices", handle_friends_voices_list)
+    app.router.add_post("/friends/voices/upload", handle_friends_voices_upload)
+    app.router.add_post("/friends/voices/rebuild", handle_friends_voices_rebuild)
+    app.router.add_post("/friends/voices/remove", handle_friends_voices_remove)
     app.router.add_get("/diagnostics/export", handle_diagnostics_export)
     app.router.add_get("/update/check", handle_update_check)
     app.router.add_post("/agent/event", handle_agent_event)

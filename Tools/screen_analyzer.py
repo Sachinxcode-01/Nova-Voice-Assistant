@@ -1188,6 +1188,9 @@ async def analyze_screen(query: str = "What's visible on my screen?") -> str:
     Returns:
         Clear analysis of the visible screen content.
     """
+    from Tools.human_core import human_core
+
+    human_core.on_tool_start("analyze_screen", {"query": query})
     return await _analyzer.run(query)
 
 

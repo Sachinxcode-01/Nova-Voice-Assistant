@@ -1,5 +1,5 @@
 import { X } from 'lucide-solid';
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createSignal, onMount } from 'solid-js';
 import { ultronStore } from '../../state/ultronStore';
 import { CORE_EDITIONS, THEMES, type CoreMode, type LookMode, type ThemeId } from '../../types/ultron';
 
@@ -12,6 +12,113 @@ export function SettingsDrawer() {
   const [supporterInput, setSupporterInput] = createSignal('');
   const [syncStatus, setSyncStatus] = createSignal('');
   const [diagStatus, setDiagStatus] = createSignal('');
+  const [friends, setFriends] = createSignal<
+    Array<{ folder: string; name: string; is_boss: boolean; sample_count: number; has_embedding: boolean; style?: string }>
+  >([]);
+  const [friendName, setFriendName] = createSignal('');
+  const [friendStyle, setFriendStyle] = createSignal('');
+  const [friendStatus, setFriendStatus] = createSignal('');
+  let friendFileInput: HTMLInputElement | undefined;
+
+  const ownerHeaders = (): Record<string, string> => {
+    const key = (s().ownerKey || '').trim();
+    return key ? { 'X-Owner-Key': key } : {};
+  };
+
+  const loadFriends = async () => {
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      const res = await fetch(`${base}/friends/voices`, { credentials: 'include' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.profiles)) setFriends(data.profiles);
+    } catch {
+      // ignore when backend is offline
+    }
+  };
+
+  onMount(() => {
+    void loadFriends();
+  });
+
+  const handleUploadFriendVoice = async () => {
+    const fname = friendName().trim();
+    if (!fname) {
+      setFriendStatus('Enter a friend name first.');
+      return;
+    }
+    const files = friendFileInput?.files;
+    if (!files || files.length === 0) {
+      setFriendStatus('Choose one or more audio clips (.wav/.mp3/.m4a/.ogg/.webm).');
+      return;
+    }
+    setFriendStatus(`Uploading & enrolling ${fname}...`);
+    try {
+      const fd = new FormData();
+      fd.append('name', fname);
+      if (friendStyle().trim()) fd.append('style', friendStyle().trim());
+      for (const f of Array.from(files)) fd.append('clips', f);
+      const base = ultronStore.getBackendHttpBase();
+      const res = await fetch(`${base}/friends/voices/upload`, {
+        method: 'POST',
+        headers: ownerHeaders(),
+        credentials: 'include',
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setFriendStatus(data.error || `Upload failed (HTTP ${res.status})`);
+        return;
+      }
+      if (Array.isArray(data.profiles)) setFriends(data.profiles);
+      setFriendName('');
+      setFriendStyle('');
+      if (friendFileInput) friendFileInput.value = '';
+      setFriendStatus(`Saved ${data.savedClips || 0} clip(s) for ${data.name}.`);
+    } catch (err) {
+      setFriendStatus(ultronStore.friendlyErrorMessage(err));
+    }
+  };
+
+  const handleRebuildFriends = async () => {
+    setFriendStatus('Rebuilding voiceprints...');
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      const res = await fetch(`${base}/friends/voices/rebuild`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...ownerHeaders() },
+        credentials: 'include',
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.profiles)) setFriends(data.profiles);
+      setFriendStatus(
+        data.ok
+          ? `Rebuilt: ${(data.built || []).join(', ') || 'none'}`
+          : data.error || 'Rebuild failed.'
+      );
+    } catch (err) {
+      setFriendStatus(ultronStore.friendlyErrorMessage(err));
+    }
+  };
+
+  const handleRemoveFriend = async (fname: string) => {
+    setFriendStatus(`Removing ${fname}...`);
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      const res = await fetch(`${base}/friends/voices/remove`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...ownerHeaders() },
+        credentials: 'include',
+        body: JSON.stringify({ name: fname }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.profiles)) setFriends(data.profiles);
+      setFriendStatus(data.ok ? `Removed ${fname}.` : data.error || 'Remove failed.');
+    } catch (err) {
+      setFriendStatus(ultronStore.friendlyErrorMessage(err));
+    }
+  };
 
   const handleExportDiagnostics = async () => {
     setDiagStatus('Preparing redacted logs...');
@@ -443,6 +550,86 @@ export function SettingsDrawer() {
             <button type="button" class="jv-btn" onClick={handleResetVoice}>
               Reset my voice and start fresh
             </button>
+          </div>
+        </fieldset>
+
+        {/* Friends' voices fieldset */}
+        <fieldset class="jv-fieldset">
+          <legend>Friends’ voices</legend>
+          <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
+            <Show
+              when={friends().length > 0}
+              fallback={
+                <p style={{ margin: 0, 'font-size': '12px', color: 'var(--muted)' }}>
+                  No friend voiceprints yet. Add clips below so {name()} can tell friends apart from the Boss.
+                </p>
+              }
+            >
+              <For each={friends()}>
+                {(f) => (
+                  <div
+                    style={{
+                      display: 'flex',
+                      'align-items': 'center',
+                      'justify-content': 'space-between',
+                      gap: '8px',
+                      'font-size': '12px',
+                    }}
+                  >
+                    <span>
+                      {f.name} ({f.is_boss ? 'Boss' : 'friend'}) · {f.sample_count} clip(s) ·{' '}
+                      {f.has_embedding ? 'ready' : 'pending'}
+                    </span>
+                    <Show when={!f.is_boss}>
+                      <button
+                        type="button"
+                        class="jv-btn"
+                        style={{ padding: '2px 8px', 'font-size': '11px' }}
+                        onClick={() => void handleRemoveFriend(f.folder)}
+                      >
+                        Remove
+                      </button>
+                    </Show>
+                  </div>
+                )}
+              </For>
+            </Show>
+            <div class="jv-field" style={{ margin: 0 }}>
+              <label>Friend name</label>
+              <input
+                type="text"
+                placeholder="e.g. Rishabh"
+                value={friendName()}
+                onInput={(e) => setFriendName(e.currentTarget.value)}
+              />
+            </div>
+            <div class="jv-field" style={{ margin: 0 }}>
+              <label>Style note (optional)</label>
+              <input
+                type="text"
+                placeholder="e.g. casual Hinglish"
+                value={friendStyle()}
+                onInput={(e) => setFriendStyle(e.currentTarget.value)}
+              />
+            </div>
+            <input
+              ref={friendFileInput}
+              type="file"
+              accept=".wav,.mp3,.m4a,.ogg,.webm"
+              multiple
+              style={{ 'font-size': '12px' }}
+            />
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button type="button" class="jv-btn" onClick={() => void handleUploadFriendVoice()}>
+                Add / upload clips
+              </button>
+              <button type="button" class="jv-btn" onClick={() => void handleRebuildFriends()}>
+                Rebuild
+              </button>
+            </div>
+            <Show when={friendStatus()}>
+              <p style={{ margin: 0, 'font-size': '12px', color: 'var(--muted)' }}>{friendStatus()}</p>
+            </Show>
           </div>
         </fieldset>
 

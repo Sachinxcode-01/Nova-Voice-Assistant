@@ -263,6 +263,8 @@ class HumanCore:
         tool_name: str,
         args: Optional[Dict[str, Any]] = None,
         *,
+        lang: str = "",
+        skip_filler: bool = False,
         player: Optional[Callable[[Any], None]] = None,
     ) -> None:
         """Trigger ZeroLatencyFiller for slow tools and log habit events safely."""
@@ -270,10 +272,10 @@ class HumanCore:
         if not name:
             return
         cat = _SLOW_TOOL_CATEGORY.get(name)
-        if cat:
+        if cat and not skip_filler:
             _safe_call(
                 "filler_play",
-                lambda: self._get_filler().play_async(cat, player=player),
+                lambda: self._get_filler().play_async(cat, lang=lang, player=player),
             )
 
         def _log_habit() -> None:

@@ -86,6 +86,9 @@ async def search_web(query: str, open_in_browser: bool = False) -> str:
         except Exception as exc:
             return f"❌ Browser open karne mein error: {exc}"
 
+    from Tools.human_core import human_core
+
+    human_core.on_tool_start("search_web", {"query": q})
     source = "Tavily"
     try:
         hits = _search_tavily(q)

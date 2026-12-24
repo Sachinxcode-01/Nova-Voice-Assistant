@@ -34,19 +34,39 @@ def list_filler_clips(category: str = "general", *, base_dir: Optional[Path] = N
     return sorted(p for p in folder.glob("*.wav") if p.is_file() and p.stat().st_size > 44)
 
 
-def pick_filler_clip(category: str = "general", *, base_dir: Optional[Path] = None) -> Optional[Path]:
-    """Select the next rotating `.wav` clip for `category` (falls back to `general`)."""
+def pick_filler_clip(
+    category: str = "general",
+    *,
+    lang: str = "",
+    base_dir: Optional[Path] = None,
+) -> Optional[Path]:
+    """Select the next rotating `.wav` clip for `category` (prefers `lang` subfolder when present)."""
+    root = FILLERS_DIR if base_dir is None else Path(base_dir)
     cat = (category or "general").strip().lower()
-    clips = list_filler_clips(cat, base_dir=base_dir)
-    if not clips and cat != "general":
-        cat = "general"
-        clips = list_filler_clips(cat, base_dir=base_dir)
+    lang_code = (lang or "").strip().lower()[:2]
+    clips: List[Path] = []
+    cache_key = cat
+    if lang_code and (root / lang_code).is_dir():
+        lang_root = root / lang_code
+        clips = list_filler_clips(cat, base_dir=lang_root)
+        if clips:
+            cache_key = f"{lang_code}:{cat}"
+        elif cat != "general":
+            clips = list_filler_clips("general", base_dir=lang_root)
+            if clips:
+                cache_key = f"{lang_code}:general"
+    if not clips:
+        clips = list_filler_clips(cat, base_dir=root)
+        if not clips and cat != "general":
+            cat = "general"
+            clips = list_filler_clips(cat, base_dir=root)
+        cache_key = cat
     if not clips:
         return None
     with _LOCK:
-        idx = _IDX.get(cat, 0)
+        idx = _IDX.get(cache_key, 0)
         chosen = clips[idx % len(clips)]
-        _IDX[cat] = idx + 1
+        _IDX[cache_key] = idx + 1
         return chosen
 
 
@@ -67,6 +87,7 @@ def _play_wav_async(path: Path) -> None:
 def play_filler(
     category: str = "general",
     *,
+    lang: str = "",
     base_dir: Optional[Path] = None,
     cooldown_s: float = 2.0,
     player: Optional[Callable[[Path], None]] = None,
@@ -81,7 +102,7 @@ def play_filler(
             return None
         _LAST_AT = now
 
-    clip = pick_filler_clip(category, base_dir=base_dir)
+    clip = pick_filler_clip(category, lang=lang, base_dir=base_dir)
     if clip is None:
         return None
     if player is not None:
@@ -121,6 +142,7 @@ class ZeroLatencyFiller:
         self,
         category: str = "general",
         *,
+        lang: str = "",
         now: Optional[float] = None,
         player: Optional[Callable[[Path], None]] = None,
     ) -> Optional[Path]:
@@ -133,7 +155,7 @@ class ZeroLatencyFiller:
             self._last_at = ts
             self._interrupted = False
 
-        clip = pick_filler_clip(category, base_dir=self._base_dir)
+        clip = pick_filler_clip(category, lang=lang, base_dir=self._base_dir)
         if clip is None:
             return None
         if player is not None:
