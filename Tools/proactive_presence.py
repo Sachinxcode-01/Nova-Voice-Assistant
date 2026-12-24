@@ -508,6 +508,12 @@ class ProactivePresenceManager:
                     f"You just wrapped a heavy ~{mins}-minute coding stretch. Gently suggest water or a quick 2-minute stretch and shoulder roll.",
                 )
 
+    def record_external_nudge(self, now: Optional[float] = None) -> None:
+        """Advance cooldown when another proactive observer already nudged."""
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            self._last_nudge_at = max(self._last_nudge_at, ts)
+
     def should_suppress_idle(self) -> bool:
         """True when deep focus or an active call should stay free of idle chatter."""
         with self._lock:

@@ -270,7 +270,8 @@ def build_owner_voiceprint(
 
     out_path = _print_path()
     tmp_path = out_path.with_suffix(".npy.tmp")
-    np.save(tmp_path, centroid)
+    with open(tmp_path, "wb") as fh:
+        np.save(fh, centroid)
     os.replace(tmp_path, out_path)
     return {
         "ok": True,

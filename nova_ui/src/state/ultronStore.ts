@@ -19,6 +19,7 @@ import {
   type ChatThread,
   type ContextSuggestionState,
   type EffortLevel,
+  type ForgedWidget,
   type MapState,
   type ModelOption,
   type OrbState,
@@ -267,6 +268,8 @@ const [mapsOpen, setMapsOpen] = createSignal<boolean>(false);
 const [mapState, setMapState] = createSignal<MapState | null>(null);
 const [shoppingOpen, setShoppingOpen] = createSignal<boolean>(false);
 const [knowledgeOpen, setKnowledgeOpen] = createSignal<boolean>(false);
+const [widgetsOpen, setWidgetsOpen] = createSignal<boolean>(false);
+const [forgedWidgets, setForgedWidgets] = createSignal<ForgedWidget[]>([]);
 const [ragState, setRagState] = createSignal<RagState>({
   folders: [],
   indexedFiles: 0,
@@ -921,6 +924,32 @@ function handleBackendMessage(msg: Record<string, any>) {
           citations,
         }));
         if (citations.length > 0) setKnowledgeOpen(true);
+      }
+      break;
+    }
+    case 'widget_update': {
+      const mode = String(msg.mode || '');
+      const status = msg.status ? (String(msg.status) as ForgedWidget['status']) : undefined;
+      if (mode === 'created' && msg.widget && typeof msg.widget === 'object') {
+        const created: ForgedWidget = {
+          ...(msg.widget as ForgedWidget),
+          ...(status ? { status } : {}),
+        };
+        setForgedWidgets((prev) => [
+          created,
+          ...prev.filter((w) => w.widget_id !== created.widget_id),
+        ]);
+      } else if (mode === 'updated' && msg.widget && typeof msg.widget === 'object') {
+        const updated: ForgedWidget = {
+          ...(msg.widget as ForgedWidget),
+          ...(status ? { status } : {}),
+        };
+        setForgedWidgets((prev) =>
+          prev.map((w) => (w.widget_id === updated.widget_id ? { ...w, ...updated } : w)),
+        );
+      } else if (mode === 'deleted' && msg.widget_id) {
+        const id = String(msg.widget_id);
+        setForgedWidgets((prev) => prev.filter((w) => w.widget_id !== id));
       }
       break;
     }
@@ -1695,6 +1724,11 @@ function setKnowledgeOpenTracked(v: boolean) {
   setKnowledgeOpen(v);
 }
 
+function setWidgetsOpenTracked(v: boolean) {
+  if (widgetsOpen() !== v) sendWs('ui_event', { action: 'Widgets Drawer', detail: v ? 'Opened' : 'Closed' });
+  setWidgetsOpen(v);
+}
+
 function setDeepResearchTracked(v: boolean) {
   if (deepResearch() !== v) sendWs('ui_event', { action: 'Deep Research', detail: v ? 'Enabled' : 'Disabled' });
   setDeepResearch(v);
@@ -1735,6 +1769,10 @@ export const ultronStore = {
   setShoppingState,
   knowledgeOpen,
   setKnowledgeOpen: setKnowledgeOpenTracked,
+  widgetsOpen,
+  setWidgetsOpen: setWidgetsOpenTracked,
+  forgedWidgets,
+  setForgedWidgets,
   ragState,
   setRagState,
   remoteStatus,

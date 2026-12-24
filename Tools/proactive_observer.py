@@ -115,6 +115,12 @@ class ProactiveObserver:
             self._enabled = bool(enabled)
             return self._enabled
 
+    def record_nudge_time(self, now: Optional[float] = None) -> None:
+        """Advance cooldown when another proactive loop already nudged."""
+        ts = self._time_fn() if now is None else float(now)
+        with self._lock:
+            self._last_nudge_time = max(self._last_nudge_time, ts)
+
     def status(self) -> dict[str, Any]:
         now = self._time_fn()
         with self._lock:
@@ -272,6 +278,12 @@ class ProactiveObserver:
             if not self._stop_event.is_set():
                 self._stop_event.wait(0.3)
             if self._trigger_nudge(instruction):
+                try:
+                    from Tools.proactive_presence import proactive_presence
+
+                    proactive_presence.record_external_nudge(ts)
+                except Exception:
+                    pass
                 return kind
         return None
 

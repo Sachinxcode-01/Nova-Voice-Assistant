@@ -45,23 +45,85 @@ _DEFAULT_VOICE_MARGIN = float(os.getenv("NOVA_GROUP_VOICE_MARGIN", "0.06"))
 
 _INTRO_PATTERNS: tuple[re.Pattern[str], ...] = (
     # English: "i am arun", "this is ramzan", "my name is rishi", "it's arun here"
-    re.compile(r"\b(?:i\s+am|i'm|this\s+is|my\s+name\s+is|it's|its)\s+([a-zA-Z\u0900-\u097F\u0C80-\u0CFF][\w\u0900-\u097F\u0C80-\u0CFF]{1,20})\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:i\s+am|i'm|this\s+is|my\s+name\s+is|it's|its)\s+([a-zA-Z\u0900-\u097F\u0C80-\u0CFF][\w\u0900-\u097F\u0C80-\u0CFF]{1,20})\b",
+        re.IGNORECASE,
+    ),
     # Hindi/Hinglish: "main arun bol raha hoon", "mera naam ramzan hai"
-    re.compile(r"\b(?:main|mein|mai)\s+([a-zA-Z\u0900-\u097F]{2,20})\s+(?:bol\s+raha|bol\s+rahi|hoon|hun|hu)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:main|mein|mai)\s+([a-zA-Z\u0900-\u097F]{2,20})\s+(?:bol\s+raha|bol\s+rahi|hoon|hun|hu)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bmera\s+naam\s+([a-zA-Z\u0900-\u097F]{2,20})\b", re.IGNORECASE),
     # Kannada: "naanu arun", "nanna hesaru ramzan", "arun matadta iddini"
-    re.compile(r"\b(?:naanu|nanu|ನಾನು)\s+([a-zA-Z\u0C80-\u0CFF]{2,20})\b", re.IGNORECASE),
-    re.compile(r"\b(?:nanna\s+hesaru|ನನ್ನ\s+ಹೆಸರು)\s+([a-zA-Z\u0C80-\u0CFF]{2,20})\b", re.IGNORECASE),
-    re.compile(r"\b([a-zA-Z\u0C80-\u0CFF]{2,20})\s+(?:matadta|maathadta|ಮಾತಾಡ್ತಾ|ಮಾತಾಡುತ್ತಾ)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:naanu|nanu|ನಾನು)\s+([a-zA-Z\u0C80-\u0CFF]{2,20})\b", re.IGNORECASE
+    ),
+    re.compile(
+        r"\b(?:nanna\s+hesaru|ನನ್ನ\s+ಹೆಸರು)\s+([a-zA-Z\u0C80-\u0CFF]{2,20})\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b([a-zA-Z\u0C80-\u0CFF]{2,20})\s+(?:matadta|maathadta|ಮಾತಾಡ್ತಾ|ಮಾತಾಡುತ್ತಾ)\b",
+        re.IGNORECASE,
+    ),
 )
 
 _STOP_INTRO_WORDS = {
-    "here", "fine", "good", "okay", "ok", "tired", "happy", "sad", "hungry",
-    "busy", "free", "back", "home", "ready", "coming", "going", "calling",
-    "asking", "telling", "just", "very", "so", "too", "really", "not", "also",
-    "a", "an", "the", "your", "boss", "owner", "friend", "sir", "bro", "bhai",
-    "illa", "alla", "ಹೌದು", "ಇಲ್ಲ", "ಇಲ್ಲಿ", "ಅಲ್ಲಿ", "ನಾನು", "ನೀವು", "ಯಾರು",
-    "main", "mera", "theek", "thik", "accha", "bura", "ghar", "bahar", "online",
+    "here",
+    "fine",
+    "good",
+    "okay",
+    "ok",
+    "tired",
+    "happy",
+    "sad",
+    "hungry",
+    "busy",
+    "free",
+    "back",
+    "home",
+    "ready",
+    "coming",
+    "going",
+    "calling",
+    "asking",
+    "telling",
+    "just",
+    "very",
+    "so",
+    "too",
+    "really",
+    "not",
+    "also",
+    "a",
+    "an",
+    "the",
+    "your",
+    "boss",
+    "owner",
+    "friend",
+    "sir",
+    "bro",
+    "bhai",
+    "illa",
+    "alla",
+    "ಹೌದು",
+    "ಇಲ್ಲ",
+    "ಇಲ್ಲಿ",
+    "ಅಲ್ಲಿ",
+    "ನಾನು",
+    "ನೀವು",
+    "ಯಾರು",
+    "main",
+    "mera",
+    "theek",
+    "thik",
+    "accha",
+    "bura",
+    "ghar",
+    "bahar",
+    "online",
 }
 
 _LOCK = threading.Lock()
@@ -88,7 +150,11 @@ def get_friends_voices_dir() -> Path:
     if env_dir:
         base = Path(env_dir)
     elif getattr(sys, "frozen", False):
-        base = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NovaVoiceAssistant" / "friends_voices"
+        base = (
+            Path(os.environ.get("LOCALAPPDATA", Path.home()))
+            / "NovaVoiceAssistant"
+            / "friends_voices"
+        )
     else:
         base = Path(__file__).resolve().parent.parent / "friends_voices"
     base.mkdir(parents=True, exist_ok=True)
@@ -172,7 +238,9 @@ def _save_meta_store(store: dict[str, dict[str, Any]]) -> None:
         pass
 
 
-def _read_friend_profile(folder: Path, meta_store: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _read_friend_profile(
+    folder: Path, meta_store: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
     prof_path = folder / "profile.json"
     file_meta: dict[str, Any] = {}
     if prof_path.is_file():
@@ -185,7 +253,9 @@ def _read_friend_profile(folder: Path, meta_store: dict[str, dict[str, Any]]) ->
     db_meta = meta_store.get(folder.name, {})
     merged = {**db_meta, **file_meta}
     is_boss = bool(merged.get("is_boss")) or folder.name.lower() in ("boss", "owner")
-    display_name = get_boss_name() if is_boss else str(merged.get("name") or folder.name).strip()
+    display_name = (
+        get_boss_name() if is_boss else str(merged.get("name") or folder.name).strip()
+    )
     aliases_raw = merged.get("aliases") or []
     if isinstance(aliases_raw, str):
         aliases_raw = [a.strip() for a in aliases_raw.split(",") if a.strip()]
@@ -264,7 +334,9 @@ def rebuild_friend_embeddings(
         if target_norm and _norm(entry.name) != target_norm:
             continue
         clips = sorted(
-            p for p in entry.iterdir() if p.is_file() and p.suffix.lower() in _AUDIO_EXTS
+            p
+            for p in entry.iterdir()
+            if p.is_file() and p.suffix.lower() in _AUDIO_EXTS
         )
         if not clips:
             skipped.append(entry.name)
@@ -287,7 +359,8 @@ def rebuild_friend_embeddings(
             centroid /= norm
             out = entry / ".embedding.npy"
             tmp = entry / ".embedding.npy.tmp"
-            np.save(tmp, centroid)
+            with open(tmp, "wb") as fh:
+                np.save(fh, centroid)
             os.replace(tmp, out)
             built.append(entry.name)
         else:
@@ -321,7 +394,9 @@ def get_recent_mic_audio() -> np.ndarray:
         return np.concatenate(list(_AUDIO_RING), axis=0)
 
 
-def _load_voice_centroids(base_dir: Path | None = None) -> list[tuple[dict[str, Any], np.ndarray]]:
+def _load_voice_centroids(
+    base_dir: Path | None = None,
+) -> list[tuple[dict[str, Any], np.ndarray]]:
     boss_name = get_boss_name()
     loaded: list[tuple[dict[str, Any], np.ndarray]] = []
     profiles = list_friend_profiles(base_dir=base_dir)
@@ -405,7 +480,9 @@ def match_speaker_by_voice(
     return None
 
 
-def _match_profile_by_name(name_hint: str, profiles: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _match_profile_by_name(
+    name_hint: str, profiles: list[dict[str, Any]]
+) -> dict[str, Any] | None:
     q = _norm(name_hint)
     if not q or len(q) < 2:
         return None
@@ -576,7 +653,9 @@ async def identify_group_speaker(spoken_text: str = "", speaker_hint: str = "") 
             with _LOCK:
                 _ACTIVE_SPEAKER.update(
                     {
-                        "name": get_boss_name() if direct.get("is_boss") else direct["name"],
+                        "name": get_boss_name()
+                        if direct.get("is_boss")
+                        else direct["name"],
                         "is_boss": bool(direct.get("is_boss")),
                         "source": "manual",
                         "score": 1.0,
@@ -625,7 +704,9 @@ async def manage_friend_voice(
             + (f", style={p['style']}" if p["style"] else "")
             for p in profiles
         ]
-        return f"Friends folder: `{root}` (Boss: {get_boss_name()})\n" + "\n".join(lines)
+        return f"Friends folder: `{root}` (Boss: {get_boss_name()})\n" + "\n".join(
+            lines
+        )
 
     if act == "rebuild":
         res = rebuild_friend_embeddings(friend_name=friend_name, base_dir=root)
@@ -651,13 +732,17 @@ async def manage_friend_voice(
             {
                 "name": safe_name,
                 "is_boss": safe_name.lower() in ("boss", "owner"),
-                "aliases": [a.strip() for a in aliases.split(",") if a.strip()] or existing.get("aliases", []),
+                "aliases": [a.strip() for a in aliases.split(",") if a.strip()]
+                or existing.get("aliases", []),
                 "style": style_notes.strip() or existing.get("style", ""),
                 "language": language.strip() or existing.get("language", ""),
-                "topics": [t.strip() for t in topics.split(",") if t.strip()] or existing.get("topics", []),
+                "topics": [t.strip() for t in topics.split(",") if t.strip()]
+                or existing.get("topics", []),
             }
         )
-        prof_path.write_text(json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8")
+        prof_path.write_text(
+            json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
         return f"Created profile folder `{folder}`. Drop {safe_name}'s voice clips (.wav/.mp3/.m4a/.ogg/.webm) inside, then say 'rebuild friend voiceprints'."
 
     if act == "set_style":
@@ -679,7 +764,9 @@ async def manage_friend_voice(
             existing["language"] = language.strip()
         if topics.strip():
             existing["topics"] = [t.strip() for t in topics.split(",") if t.strip()]
-        prof_path.write_text(json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8")
+        prof_path.write_text(
+            json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
         return f"Updated conversation profile for {safe_name}."
 
     if act == "remove":

@@ -669,6 +669,16 @@ from Tools.local_rag_tool import (
     stop_rag_watcher,
     summarize_local_document,
 )
+from Tools.widget_forge import (
+    clone_screen_to_widget,
+    close_widget,
+    forge_widget,
+    list_widgets,
+    update_widget,
+)
+from Tools.screen_peeler import peel_screen_region
+from Tools.smart_dropzone import organize_folder, undo_last_folder_sort
+from Tools.wormhole_tunnel import close_wormhole, list_wormholes, open_wormhole
 
 
 def _get_log_path() -> str:
@@ -1162,6 +1172,21 @@ class UltimateAdvancedNova(Agent):
             register_guest_name,
             list_learned_habits,
             forget_habit,
+            # Live Widget Forge (floating offline micro-widgets)
+            forge_widget,
+            update_widget,
+            clone_screen_to_widget,
+            list_widgets,
+            close_widget,
+            # Screen Peeler: interactive snip & multimodal OCR (Ctrl + Alt + X)
+            peel_screen_region,
+            # Wormhole tunnels: safety-gated public URLs for localhost ports
+            open_wormhole,
+            close_wormhole,
+            list_wormholes,
+            # Smart Dropzone: preview-first folder organizer with undo journal
+            organize_folder,
+            undo_last_folder_sort,
         ]
 
         super().__init__(
@@ -2023,7 +2048,6 @@ async def entrypoint(ctx: agents.JobContext):
                 "soft voice, caring tone, reduced interruptions.",
                 flush=True,
             )
-            play_ui_sound("sleep")
             play_cue("night_settle", respect_night_mode=True)
             asyncio.create_task(
                 agent._emit_bridge_event(
@@ -3334,7 +3358,15 @@ async def entrypoint(ctx: agents.JobContext):
                             f"👉 [PROACTIVE] nudge={nudge['kind']}",
                             flush=True,
                         )
-                        play_ui_sound("chime")
+                        try:
+                            from Tools.proactive_observer import get_active_observer
+
+                            _obs = get_active_observer()
+                            if _obs is not None:
+                                _obs.record_nudge_time()
+                        except Exception:
+                            pass
+                        play_cue("proactive_tap", respect_night_mode=True)
                         asyncio.create_task(
                             agent._emit_bridge_event(
                                 {
@@ -3479,6 +3511,7 @@ async def entrypoint(ctx: agents.JobContext):
                     str(getattr(session, "agent_state", "") or "").lower()
                     in ("speaking", "thinking")
                     or bool(latency.get("user_speaking"))
+                    or proactive_presence.should_suppress_idle()
                 ),
                 get_idle_seconds_fn=lambda: float(
                     get_active_window_info().get("idle_s") or 0.0

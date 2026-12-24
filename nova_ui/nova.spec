@@ -145,6 +145,12 @@ for pkg in [
 hiddenimports += ["agent", "prompts", "tools", "instant_router", "safety_gate", "win32_input", "win32_polling", "token_server", "win32_overlay", "security_vault"]
 hiddenimports += collect_submodules("Tools")
 hiddenimports += [
+    # Explicit (also collected by collect_submodules above for build completeness).
+    "Tools.screen_peeler",
+    "Tools.wormhole_tunnel",
+    "Tools.smart_dropzone",
+]
+hiddenimports += [
     # pywin32 bits commonly missed by static analysis
     "win32api", "win32con", "win32gui", "win32process", "win32clipboard",
     "win32com", "pythoncom", "pywintypes",

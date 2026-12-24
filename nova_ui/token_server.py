@@ -13,6 +13,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import html
 import io
 import json
 import mimetypes
@@ -35,7 +36,9 @@ from typing import Any
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
 APP_VERSION = "2.1"
-GITHUB_RELEASES_API = "https://api.github.com/repos/Sachinxcode-01/Nova-Voice-Assistant/releases/latest"
+GITHUB_RELEASES_API = (
+    "https://api.github.com/repos/Sachinxcode-01/Nova-Voice-Assistant/releases/latest"
+)
 _UPDATE_CACHE: dict[str, Any] = {"at": 0.0, "data": None}
 _UPDATE_CACHE_TTL_S = 6 * 3600
 
@@ -58,19 +61,25 @@ _SESSION_TOKEN = secrets.token_urlsafe(32)
 _SESSION_COOKIE = "nova_session"
 _IDENTITY_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
-_IPC_ONLY_ROUTES = frozenset({
-    ("POST", "/agent/event"),
-    ("GET", "/safety/decision"),
-})
-_SESSION_PROTECTED_GETS = frozenset({
-    "/token",
-    "/diagnostics/export",
-    "/remote/audit",
-})
-_PUBLIC_POSTS = frozenset({
-    "/ui/closing",
-    "/remote/whatsapp/webhook",
-})
+_IPC_ONLY_ROUTES = frozenset(
+    {
+        ("POST", "/agent/event"),
+        ("GET", "/safety/decision"),
+    }
+)
+_SESSION_PROTECTED_GETS = frozenset(
+    {
+        "/token",
+        "/diagnostics/export",
+        "/remote/audit",
+    }
+)
+_PUBLIC_POSTS = frozenset(
+    {
+        "/ui/closing",
+        "/remote/whatsapp/webhook",
+    }
+)
 
 
 def _check_ipc_token(request: web.Request) -> bool:
@@ -84,13 +93,18 @@ def _check_session_cookie(request: web.Request) -> bool:
 
 
 def _is_authorized(request: web.Request, *, ipc_only: bool = False) -> bool:
-    if os.environ.get("NOVA_ALLOW_DEV_NO_AUTH", "").strip().lower() in ("1", "true", "yes"):
+    if os.environ.get("NOVA_ALLOW_DEV_NO_AUTH", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    ):
         return True
     if _check_ipc_token(request):
         return True
     if not ipc_only and _check_session_cookie(request):
         return True
     return False
+
 
 try:
     from security_vault import (
@@ -198,13 +212,49 @@ def _clean_val(key: str) -> str:
 def _friendly_error_message(exc: Exception | str) -> str:
     raw = str(exc or "").strip()
     low = raw.lower()
-    if any(t in low for t in ("api_key_invalid", "invalid api key", "api key not valid", "401", "unauthenticated")):
+    if any(
+        t in low
+        for t in (
+            "api_key_invalid",
+            "invalid api key",
+            "api key not valid",
+            "401",
+            "unauthenticated",
+        )
+    ):
         return "Invalid API key — check GOOGLE_API_KEY (or provider key) in Settings and save again."
-    if any(t in low for t in ("429", "resource_exhausted", "rate limit", "quota exceeded", "too many requests")):
+    if any(
+        t in low
+        for t in (
+            "429",
+            "resource_exhausted",
+            "rate limit",
+            "quota exceeded",
+            "too many requests",
+        )
+    ):
         return "Rate limit reached (HTTP 429) — wait a moment or add a fallback key (Groq / OpenRouter) in Settings."
-    if any(t in low for t in ("notallowederror", "permissiondeniederror", "permission denied", "microphone")):
+    if any(
+        t in low
+        for t in (
+            "notallowederror",
+            "permissiondeniederror",
+            "permission denied",
+            "microphone",
+        )
+    ):
         return "Microphone permission blocked — allow microphone access in Windows Privacy Settings and your browser."
-    if any(t in low for t in ("getaddrinfo", "name or service", "network", "offline", "connection refused", "err_internet_disconnected")):
+    if any(
+        t in low
+        for t in (
+            "getaddrinfo",
+            "name or service",
+            "network",
+            "offline",
+            "connection refused",
+            "err_internet_disconnected",
+        )
+    ):
         return "You appear to be offline — check your internet connection or switch Brain Mode to Local (Ollama)."
     return raw or "Something went wrong."
 
@@ -771,7 +821,11 @@ def _health_payload() -> dict[str, Any]:
             else ("Saved" if home_city else "not set"),
             "livekit": "Remote Token Endpoint"
             if token_endpoint
-            else ("Bundled LiveKit Backbone" if (lk_url and lk_key and lk_secret) else "missing"),
+            else (
+                "Bundled LiveKit Backbone"
+                if (lk_url and lk_key and lk_secret)
+                else "missing"
+            ),
         },
         "agentRunning": agent_info.get("running"),
         "agentStatus": agent_info.get("status"),
@@ -800,9 +854,7 @@ def _health_payload() -> dict[str, Any]:
             "callUser": os.environ.get("NOVA_CALL_USER", ""),
             "language": os.environ.get("LAN", "Hindi"),
             "voice": "Leda",
-            "geminiModel": os.environ.get(
-                "NOVA_GEMINI_MODEL", DEFAULT_LIVE_MODEL
-            ),
+            "geminiModel": os.environ.get("NOVA_GEMINI_MODEL", DEFAULT_LIVE_MODEL),
             "visionProvider": os.environ.get("SCREEN_VISION_PROVIDER", "auto"),
             "openrouterModel": os.environ.get(
                 "OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite"
@@ -987,10 +1039,7 @@ def _print_status_dashboard(
     room_name = os.environ.get("NOVA_ROOM", "nova-room")
     voice_name = "Leda"
     model_name = (
-        hub.runtime_model
-        or os.environ.get(
-            "NOVA_GEMINI_MODEL", DEFAULT_LIVE_MODEL
-        )
+        hub.runtime_model or os.environ.get("NOVA_GEMINI_MODEL", DEFAULT_LIVE_MODEL)
     ).strip()
     user_name = os.environ.get("USER_NAME", "").strip() or "Not set"
     call_user = os.environ.get("NOVA_CALL_USER", "").strip() or "sir"
@@ -1270,6 +1319,18 @@ class BridgeHub:
             "pending": None,
         }
         self.safety_decisions: dict[str, bool] = {}
+        self.widget_subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+
+    def publish_widget_event(self, widget_id: str, payload: dict[str, Any]) -> None:
+        """Fan out a live widget update/delete event to open floating window SSE streams."""
+        subs = self.widget_subscribers.get(widget_id)
+        if not subs:
+            return
+        for q in list(subs):
+            try:
+                q.put_nowait(payload)
+            except asyncio.QueueFull:
+                pass
 
     async def broadcast(self, msg: dict[str, Any]) -> None:
         if not self.clients:
@@ -1594,9 +1655,7 @@ class BridgeHub:
             s.get("replies") or os.environ.get("NOVA_REPLIES", "short")
         ).strip()
         brain_mode = str(s.get("brain") or "cloud").strip().lower()
-        lang_pref = str(
-            s.get("lang") or os.environ.get("LAN", "Hindi")
-        ).strip()
+        lang_pref = str(s.get("lang") or os.environ.get("LAN", "Hindi")).strip()
 
         style_note = (
             "Be thorough and detailed."
@@ -1674,9 +1733,8 @@ class BridgeHub:
             if is_day_recap_request(text):
                 _hp.mark_recap_done()
                 presence_context = (
-                    (presence_context + "\n" if presence_context else "")
-                    + _hp.build_day_recap_context()
-                )
+                    presence_context + "\n" if presence_context else ""
+                ) + _hp.build_day_recap_context()
         except Exception:
             presence_context = ""
         try:
@@ -1752,9 +1810,19 @@ class BridgeHub:
 
                     def _ask() -> str:
                         client = _get_genai_client(api_key)
-                        primary = os.environ.get("NOVA_TEXT_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+                        primary = (
+                            os.environ.get(
+                                "NOVA_TEXT_MODEL", "gemini-3.5-flash-lite"
+                            ).strip()
+                            or "gemini-3.5-flash-lite"
+                        )
                         candidates = [primary] + [
-                            m for m in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash")
+                            m
+                            for m in (
+                                "gemini-3.5-flash-lite",
+                                "gemini-flash-latest",
+                                "gemini-3.5-flash",
+                            )
                             if m != primary
                         ]
                         last_err: Exception | None = None
@@ -1778,7 +1846,14 @@ class BridgeHub:
                             except Exception as exc:
                                 last_err = exc
                                 low = str(exc).lower()
-                                if any(tok in low for tok in ("404", "not_found", "no longer available")):
+                                if any(
+                                    tok in low
+                                    for tok in (
+                                        "404",
+                                        "not_found",
+                                        "no longer available",
+                                    )
+                                ):
                                     continue
                                 raise
                         if last_err is not None:
@@ -1802,9 +1877,8 @@ class BridgeHub:
                     reply_text = f"{assistant_name} Voice Assistant (built by {creator_name}) needs GOOGLE_API_KEY in Windows Environment Variables (then click Re-check & Start Agent in Settings)."
                     used_provider = "missing-key"
 
-        if (
-            used_provider in ("ollama", "ollama-fallback")
-            and (bool(data.get("speakOffline")) or self.offline_fallback)
+        if used_provider in ("ollama", "ollama-fallback") and (
+            bool(data.get("speakOffline")) or self.offline_fallback
         ):
             try:
                 from Tools.offline_voice import offline_voice_engine
@@ -2047,9 +2121,19 @@ class BridgeHub:
 
                     def _exec_pilot() -> str:
                         client = _get_genai_client(api_key)
-                        primary = os.environ.get("NOVA_TEXT_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+                        primary = (
+                            os.environ.get(
+                                "NOVA_TEXT_MODEL", "gemini-3.5-flash-lite"
+                            ).strip()
+                            or "gemini-3.5-flash-lite"
+                        )
                         candidates = [primary] + [
-                            m for m in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash")
+                            m
+                            for m in (
+                                "gemini-3.5-flash-lite",
+                                "gemini-flash-latest",
+                                "gemini-3.5-flash",
+                            )
                             if m != primary
                         ]
                         last_err: Exception | None = None
@@ -2077,7 +2161,14 @@ class BridgeHub:
                             except Exception as exc:
                                 last_err = exc
                                 low = str(exc).lower()
-                                if any(tok in low for tok in ("404", "not_found", "no longer available")):
+                                if any(
+                                    tok in low
+                                    for tok in (
+                                        "404",
+                                        "not_found",
+                                        "no longer available",
+                                    )
+                                ):
                                     continue
                                 raise
                         if last_err is not None:
@@ -2266,7 +2357,9 @@ async def handle_open_windows_env(_request: web.Request) -> web.Response:
     if os.name != "nt":
         return web.json_response({"ok": False, "error": "Windows only"}, status=400)
     try:
-        await asyncio.to_thread(subprocess.Popen, ["rundll32.exe", "sysdm.cpl,EditEnvironmentVariables"])
+        await asyncio.to_thread(
+            subprocess.Popen, ["rundll32.exe", "sysdm.cpl,EditEnvironmentVariables"]
+        )
         return web.json_response({"ok": True})
     except Exception as exc:
         return web.json_response({"ok": False, "error": str(exc)}, status=500)
@@ -2599,7 +2692,10 @@ def _check_latest_release(force: bool = False) -> dict[str, Any]:
     try:
         resp = httpx.get(
             GITHUB_RELEASES_API,
-            headers={"Accept": "application/vnd.github+json", "User-Agent": f"NovaVoiceAssistant/{APP_VERSION}"},
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": f"NovaVoiceAssistant/{APP_VERSION}",
+            },
             timeout=4.0,
         )
         resp.raise_for_status()
@@ -2694,7 +2790,10 @@ def _build_diagnostics_zip() -> bytes:
         zf.writestr("summary.json", redact(json.dumps(summary, indent=2, default=str)))
         try:
             actions = recent_actions(50)
-            zf.writestr("actions_recent.json", redact(json.dumps(actions, indent=2, default=str)))
+            zf.writestr(
+                "actions_recent.json",
+                redact(json.dumps(actions, indent=2, default=str)),
+            )
         except Exception as exc:
             zf.writestr("actions_recent.json", redact(json.dumps({"error": str(exc)})))
 
@@ -2702,7 +2801,9 @@ def _build_diagnostics_zip() -> bytes:
         if log_dir.is_dir():
             for log_file in sorted(log_dir.glob("*.log")):
                 try:
-                    raw = log_file.read_bytes()[-200_000:].decode("utf-8", errors="replace")
+                    raw = log_file.read_bytes()[-200_000:].decode(
+                        "utf-8", errors="replace"
+                    )
                     zf.writestr(f"logs/{log_file.name}", redact(raw))
                 except Exception:
                     pass
@@ -2727,7 +2828,9 @@ async def handle_diagnostics_export(_request: web.Request) -> web.Response:
 async def handle_continuity_state(_request: web.Request) -> web.Response:
     from Tools.continuity_bridge import continuity_bridge
 
-    return web.json_response({"ok": True, **continuity_bridge.pairing_info(ensure_pin=False)})
+    return web.json_response(
+        {"ok": True, **continuity_bridge.pairing_info(ensure_pin=False)}
+    )
 
 
 async def handle_continuity_start(request: web.Request) -> web.Response:
@@ -2747,14 +2850,18 @@ async def handle_continuity_start(request: web.Request) -> web.Response:
         )
     except Exception as exc:
         return web.json_response({"ok": False, "error": str(exc)}, status=500)
-    return web.json_response({"ok": True, **continuity_bridge.pairing_info(ensure_pin=True)})
+    return web.json_response(
+        {"ok": True, **continuity_bridge.pairing_info(ensure_pin=True)}
+    )
 
 
 async def handle_continuity_stop(_request: web.Request) -> web.Response:
     from Tools.continuity_bridge import continuity_bridge
 
     msg = await asyncio.to_thread(continuity_bridge.stop)
-    return web.json_response({"ok": True, "message": msg, **continuity_bridge.pairing_info(ensure_pin=False)})
+    return web.json_response(
+        {"ok": True, "message": msg, **continuity_bridge.pairing_info(ensure_pin=False)}
+    )
 
 
 async def handle_continuity_pin(_request: web.Request) -> web.Response:
@@ -2771,9 +2878,13 @@ async def handle_continuity_pin(_request: web.Request) -> web.Response:
                 },
                 status=409,
             )
-        return web.json_response({"ok": False, "error": "Continuity bridge is not running."}, status=409)
+        return web.json_response(
+            {"ok": False, "error": "Continuity bridge is not running."}, status=409
+        )
     continuity_bridge.generate_pin()
-    return web.json_response({"ok": True, **continuity_bridge.pairing_info(ensure_pin=True)})
+    return web.json_response(
+        {"ok": True, **continuity_bridge.pairing_info(ensure_pin=True)}
+    )
 
 
 async def handle_continuity_revoke(request: web.Request) -> web.Response:
@@ -2789,7 +2900,9 @@ async def handle_continuity_revoke(request: web.Request) -> web.Response:
         bool(data.get("all")),
     )
     code = 200 if res.get("ok") else 404
-    return web.json_response({**res, **continuity_bridge.pairing_info(ensure_pin=False)}, status=code)
+    return web.json_response(
+        {**res, **continuity_bridge.pairing_info(ensure_pin=False)}, status=code
+    )
 
 
 async def handle_safety_state(_request: web.Request) -> web.Response:
@@ -2826,7 +2939,9 @@ async def handle_safety_decision(request: web.Request) -> web.Response:
 async def _broadcast_presence_state(*, nudge_pulse: bool = False) -> None:
     """Broadcast compact `nova_presence_state` to all connected WebGL2 orb HUDs."""
     emo = HUB.last_emotion_state if isinstance(HUB.last_emotion_state, dict) else {}
-    nm = HUB.last_night_mode_state if isinstance(HUB.last_night_mode_state, dict) else {}
+    nm = (
+        HUB.last_night_mode_state if isinstance(HUB.last_night_mode_state, dict) else {}
+    )
     raw_int = emo.get("intensity", 0.0)
     if isinstance(raw_int, (int, float)):
         intensity = max(0.0, min(1.0, float(raw_int)))
@@ -2835,7 +2950,10 @@ async def _broadcast_presence_state(*, nudge_pulse: bool = False) -> None:
             "mild": 0.35,
             "moderate": 0.65,
             "strong": 0.95,
-        }.get(str(raw_int).strip().lower(), max(0.0, min(1.0, float(emo.get("confidence") or 0.3))))
+        }.get(
+            str(raw_int).strip().lower(),
+            max(0.0, min(1.0, float(emo.get("confidence") or 0.3))),
+        )
     payload = {
         "type": "nova_presence_state",
         "mood": str(emo.get("mood") or "neutral"),
@@ -3003,7 +3121,9 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             )
             alert = ev.get("commuteAlert")
             if isinstance(alert, dict):
-                pill_text = str(alert.get("pillText") or alert.get("title") or "Commute alert")[:36]
+                pill_text = str(
+                    alert.get("pillText") or alert.get("title") or "Commute alert"
+                )[:36]
                 win32 = _AGENT_HOOKS.get("win32_shell")
                 if win32 and not HUB.pilot_active:
                     try:
@@ -3026,7 +3146,9 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             sdata = ev.get("data") if isinstance(ev.get("data"), dict) else {}
             if mode == "search":
                 count = len(sdata.get("products") or [])
-                summary = f"search '{str(sdata.get('query') or '')[:40]}' -> {count} items"
+                summary = (
+                    f"search '{str(sdata.get('query') or '')[:40]}' -> {count} items"
+                )
             elif mode == "cart_added":
                 item = sdata.get("item") if isinstance(sdata.get("item"), dict) else {}
                 summary = f"cart_added -> {str(item.get('title') or '')[:50]}"
@@ -3040,7 +3162,9 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             if mode == "price_alert":
                 alerts = sdata.get("alerts") or []
                 if alerts and isinstance(alerts[0], dict):
-                    pill_text = f"Drop: {str(alerts[0].get('title') or '')[:18]} {alerts[0].get('priceFormatted', '')}"[:36]
+                    pill_text = f"Drop: {str(alerts[0].get('title') or '')[:18]} {alerts[0].get('priceFormatted', '')}"[
+                        :36
+                    ]
             elif mode == "cart_added":
                 item = sdata.get("item") if isinstance(sdata.get("item"), dict) else {}
                 pill_text = f"In cart: {str(item.get('title') or 'item')[:26]}"[:36]
@@ -3068,14 +3192,45 @@ async def handle_agent_event(request: web.Request) -> web.Response:
             HUB.last_rag_state = ev
             mode = str(ev.get("mode") or "update")
             if mode == "citations":
-                _tlog("RAG", f"citations={len(ev.get('citations') or [])} query={str(ev.get('query') or '')[:50]!r}")
+                _tlog(
+                    "RAG",
+                    f"citations={len(ev.get('citations') or [])} query={str(ev.get('query') or '')[:50]!r}",
+                )
             elif mode == "progress":
-                _tlog("RAG", f"indexed {ev.get('indexed', 0)}/{ev.get('total', 0)} ({ev.get('status', '')})")
+                _tlog(
+                    "RAG",
+                    f"indexed {ev.get('indexed', 0)}/{ev.get('total', 0)} ({ev.get('status', '')})",
+                )
         elif etype == "remote_status":
             if isinstance(ev.get("status"), dict):
                 HUB.last_remote_status = ev["status"]
         elif etype == "remote_alert":
-            _tlog("REMOTE", f"approval toast: {ev.get('action', '')} via {ev.get('channel', '')}")
+            _tlog(
+                "REMOTE",
+                f"approval toast: {ev.get('action', '')} via {ev.get('channel', '')}",
+            )
+        elif etype == "widget_update":
+            w_meta = ev.get("widget") if isinstance(ev.get("widget"), dict) else {}
+            wid = str(ev.get("widget_id") or w_meta.get("widget_id") or "").strip()
+            if wid:
+                sse_payload: dict[str, Any] = dict(ev)
+                if ev.get("mode") == "updated" and ev.get("has_html"):
+                    try:
+                        if PROJECT_DIR not in sys.path:
+                            sys.path.insert(0, PROJECT_DIR)
+                        from Tools.widget_forge import get_widget
+
+                        full = await asyncio.to_thread(get_widget, wid)
+                        if full:
+                            sse_payload["html_content"] = _inject_iframe_csp(
+                                str(full.get("html_content") or "")
+                            )
+                            sse_payload["widget"] = {
+                                k: v for k, v in full.items() if k != "html_content"
+                            }
+                    except Exception:
+                        pass
+                HUB.publish_widget_event(wid, sse_payload)
         await HUB.broadcast(ev)
     return web.json_response({"ok": True})
 
@@ -3099,7 +3254,9 @@ async def handle_maps_streetview(request: web.Request) -> web.Response:
     """Proxy Street View Static API thumbnail server-side so no API key appears in the DOM."""
     key = _clean_val("GOOGLE_MAPS_API_KEY") or _clean_val("GOOGLE_API_KEY")
     if not key:
-        return web.json_response({"ok": False, "error": "Maps API key not configured"}, status=503)
+        return web.json_response(
+            {"ok": False, "error": "Maps API key not configured"}, status=503
+        )
     lat_raw = request.query.get("lat", "").strip()
     lng_raw = request.query.get("lng", "").strip()
     try:
@@ -3110,7 +3267,11 @@ async def handle_maps_streetview(request: web.Request) -> web.Response:
     except ValueError:
         return web.json_response({"ok": False, "error": "Invalid lat/lng"}, status=400)
     size_raw = request.query.get("size", "640x320").strip()
-    size = size_raw if size_raw in ("640x320", "480x240", "640x360", "320x180") else "640x320"
+    size = (
+        size_raw
+        if size_raw in ("640x320", "480x240", "640x360", "320x180")
+        else "640x320"
+    )
     sv_url = "https://maps.googleapis.com/maps/api/streetview"
     params = {
         "size": size,
@@ -3137,7 +3298,9 @@ async def handle_shopping_state(_request: web.Request) -> web.Response:
         sys.path.insert(0, PROJECT_DIR)
     from Tools.ecommerce_tool import get_shopping_state
 
-    return web.json_response({"ok": True, **await asyncio.to_thread(get_shopping_state)})
+    return web.json_response(
+        {"ok": True, **await asyncio.to_thread(get_shopping_state)}
+    )
 
 
 async def handle_shopping_search(request: web.Request) -> web.Response:
@@ -3152,7 +3315,11 @@ async def handle_shopping_search(request: web.Request) -> web.Response:
     query = str((body or {}).get("query") or "").strip()
     stores = (body or {}).get("stores")
     max_price_raw = (body or {}).get("maxPrice")
-    max_price = int(max_price_raw) if isinstance(max_price_raw, (int, float)) and max_price_raw > 0 else None
+    max_price = (
+        int(max_price_raw)
+        if isinstance(max_price_raw, (int, float)) and max_price_raw > 0
+        else None
+    )
     sort_by = str((body or {}).get("sortBy") or "relevance")
     _tlog("TOOL", f"search_products(query={query[:60]!r}, sort={sort_by})")
     res = await search_products_impl(
@@ -3179,11 +3346,21 @@ async def handle_shopping_cart_add(request: web.Request) -> web.Response:
     color = str((body or {}).get("color") or "").strip()
     title = str((body or {}).get("title") or "").strip()
     price_raw = (body or {}).get("price")
-    price = int(price_raw) if isinstance(price_raw, (int, float)) and price_raw > 0 else None
+    price = (
+        int(price_raw)
+        if isinstance(price_raw, (int, float)) and price_raw > 0
+        else None
+    )
     image_url = str((body or {}).get("imageUrl") or "").strip()
     _tlog("TOOL", f"add_to_cart(store={store!r}, size={size!r}, color={color!r})")
     res = await add_to_cart_impl(
-        url, store=store, size=size, color=color, title=title, price=price, image_url=image_url
+        url,
+        store=store,
+        size=size,
+        color=color,
+        title=title,
+        price=price,
+        image_url=image_url,
     )
     code = 200 if res.get("ok") else (403 if res.get("blocked") else 400)
     return web.json_response(res, status=code)
@@ -3207,9 +3384,16 @@ async def handle_shopping_watch_add(request: web.Request) -> web.Response:
     except (TypeError, ValueError):
         target_price = 0
     price_raw = (body or {}).get("currentPrice")
-    current_price = int(price_raw) if isinstance(price_raw, (int, float)) and price_raw > 0 else None
+    current_price = (
+        int(price_raw)
+        if isinstance(price_raw, (int, float)) and price_raw > 0
+        else None
+    )
     if not url or target_price <= 0:
-        return web.json_response({"ok": False, "error": "productUrl and positive targetPrice required"}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "productUrl and positive targetPrice required"},
+            status=400,
+        )
     watch = await asyncio.to_thread(
         save_price_watch, url, store, target_price, title, current_price, image_url
     )
@@ -3240,7 +3424,9 @@ async def handle_shopping_watch_delete(request: web.Request) -> web.Response:
         watch_id = int((body or {}).get("id") or 0)
     except (TypeError, ValueError):
         watch_id = 0
-    deleted = await asyncio.to_thread(delete_price_watch, watch_id) if watch_id > 0 else False
+    deleted = (
+        await asyncio.to_thread(delete_price_watch, watch_id) if watch_id > 0 else False
+    )
     watches = await asyncio.to_thread(list_price_watches, True)
     ev = {
         "type": "shopping_update",
@@ -3263,7 +3449,9 @@ async def handle_shopping_orders(request: web.Request) -> web.Response:
     try:
         orders = await asyncio.to_thread(fetch_order_status_emails, store, 8)
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc), "orders": []}, status=500)
+        return web.json_response(
+            {"ok": False, "error": str(exc), "orders": []}, status=500
+        )
     _tlog("TOOL", f"check_order_status(store={store!r}) -> {len(orders)} update(s)")
     ev = {
         "type": "shopping_update",
@@ -3322,7 +3510,11 @@ async def handle_whatsapp_webhook_get(request: web.Request) -> web.Response:
     mode = request.query.get("hub.mode", "")
     token = request.query.get("hub.verify_token", "")
     challenge = request.query.get("hub.challenge", "")
-    if mode == "subscribe" and verify_token and hmac.compare_digest(token, verify_token):
+    if (
+        mode == "subscribe"
+        and verify_token
+        and hmac.compare_digest(token, verify_token)
+    ):
         return web.Response(text=challenge, content_type="text/plain")
     return web.Response(status=403, text="Forbidden")
 
@@ -3335,7 +3527,9 @@ async def handle_whatsapp_webhook_post(request: web.Request) -> web.Response:
     raw_body = await request.read()
     sig = request.headers.get("X-Hub-Signature-256", "")
     if not verify_whatsapp_signature(raw_body, sig):
-        return web.json_response({"ok": False, "error": "Invalid signature"}, status=403)
+        return web.json_response(
+            {"ok": False, "error": "Invalid signature"}, status=403
+        )
     try:
         payload = json.loads(raw_body.decode("utf-8"))
     except Exception:
@@ -3363,7 +3557,9 @@ async def handle_rag_folder_add(request: web.Request) -> web.Response:
         body = {}
     folder = str((body or {}).get("folderPath") or "").strip()
     if not folder:
-        return web.json_response({"ok": False, "error": "folderPath is required"}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "folderPath is required"}, status=400
+        )
     res = await asyncio.to_thread(add_watched_folder, folder)
     if not res.get("ok"):
         return web.json_response(res, status=400)
@@ -3382,7 +3578,9 @@ async def handle_rag_folder_remove(request: web.Request) -> web.Response:
         body = {}
     folder = str((body or {}).get("folderPath") or "").strip()
     if not folder:
-        return web.json_response({"ok": False, "error": "folderPath is required"}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "folderPath is required"}, status=400
+        )
     res = await asyncio.to_thread(remove_watched_folder, folder)
     return web.json_response(res)
 
@@ -3400,7 +3598,9 @@ async def handle_rag_reindex(request: web.Request) -> web.Response:
     force = bool((body or {}).get("force", False))
     targets = [single] if single else await asyncio.to_thread(load_watched_folders)
     if not targets:
-        return web.json_response({"ok": False, "error": "No watched folders configured."}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "No watched folders configured."}, status=400
+        )
 
     async def _run_all() -> None:
         for folder in targets:
@@ -3423,9 +3623,13 @@ async def handle_rag_search(request: web.Request) -> web.Response:
     top_k = int((body or {}).get("topK") or 5)
     file_filter = str((body or {}).get("fileFilter") or "").strip()
     if not query:
-        return web.json_response({"ok": False, "error": "query is required"}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "query is required"}, status=400
+        )
     try:
-        citations = await asyncio.to_thread(search_my_files_sync, query, top_k, file_filter)
+        citations = await asyncio.to_thread(
+            search_my_files_sync, query, top_k, file_filter
+        )
         return web.json_response({"ok": True, "query": query, "citations": citations})
     except Exception as exc:
         return web.json_response({"ok": False, "error": str(exc)}, status=500)
@@ -3443,7 +3647,13 @@ async def handle_rag_open(request: web.Request) -> web.Response:
     raw_path = str((body or {}).get("filePath") or "").strip()
     safe_path = await asyncio.to_thread(validate_open_path, raw_path)
     if safe_path is None:
-        return web.json_response({"ok": False, "error": "File path is not inside an indexed or watched folder."}, status=403)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": "File path is not inside an indexed or watched folder.",
+            },
+            status=403,
+        )
     try:
         if os.name == "nt":
             os.startfile(str(safe_path))  # type: ignore[attr-defined]
@@ -3452,6 +3662,550 @@ async def handle_rag_open(request: web.Request) -> web.Response:
         return web.json_response({"ok": True, "filePath": str(safe_path)})
     except Exception as exc:
         return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+
+# ---------------------------------------------------------------------------
+# Live Widget Forge (sandboxed floating micro-widgets)
+# ---------------------------------------------------------------------------
+
+_WIDGET_PIN_SECRET = secrets.token_bytes(32)
+
+_WIDGET_IFRAME_CSP = (
+    '<meta http-equiv="Content-Security-Policy" '
+    "content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src data:; font-src data:; connect-src 'none';\">"
+)
+
+
+def _widget_pin_token(widget_id: str) -> str:
+    """Mint a pin-only HMAC capability so the isolated widget window needs no session cookie."""
+    return hmac.new(
+        _WIDGET_PIN_SECRET, widget_id.encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def _check_widget_pin_token(request: web.Request, widget_id: str) -> bool:
+    got = (request.headers.get("X-Widget-Token") or "").strip()
+    if not got or not widget_id:
+        return False
+    expected = _widget_pin_token(widget_id)
+    return hmac.compare_digest(got, expected)
+
+
+def _inject_iframe_csp(widget_html: str) -> str:
+    """Inject a strict offline CSP inside the widget srcdoc so JS cannot reach any network."""
+    low = widget_html.lower()
+    head_idx = low.find("<head")
+    if head_idx != -1:
+        close_idx = widget_html.find(">", head_idx)
+        if close_idx != -1:
+            return (
+                widget_html[: close_idx + 1]
+                + _WIDGET_IFRAME_CSP
+                + widget_html[close_idx + 1 :]
+            )
+    return _WIDGET_IFRAME_CSP + widget_html
+
+
+def _render_widget_wrapper(widget: dict[str, Any]) -> str:
+    """Build the minimal frameless titlebar hosting widget HTML in an opaque sandbox iframe."""
+    safe_id = html.escape(str(widget.get("widget_id") or ""), quote=True)
+    safe_title = html.escape(str(widget.get("title") or "Nova Widget"), quote=True)
+    safe_type = html.escape(
+        str(widget.get("widget_type") or "custom").upper(), quote=True
+    )
+    pinned = bool(widget.get("is_pinned", 1))
+    # Escape before placing inside srcdoc so generated markup can never break out into parent DOM.
+    safe_srcdoc = html.escape(
+        _inject_iframe_csp(str(widget.get("html_content") or "")), quote=True
+    )
+    pin_class = "wf-btn is-pinned" if pinned else "wf-btn"
+    pin_pressed = "true" if pinned else "false"
+    pin_token = _widget_pin_token(str(widget.get("widget_id") or ""))
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{safe_title} — Nova Widget</title>
+<style>
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0b0d12;
+    color: #f3f4f6;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }}
+  .wf-shell {{
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    border: 1px solid rgba(255, 42, 31, 0.28);
+  }}
+  .wf-bar {{
+    height: 30px;
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 6px 0 10px;
+    background: linear-gradient(90deg, #16070a 0%, #0e1017 100%);
+    border-bottom: 1px solid rgba(255, 42, 31, 0.22);
+    user-select: none;
+    -webkit-app-region: drag;
+  }}
+  .wf-dot {{
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #ff2a1f, #fbbf24);
+    flex-shrink: 0;
+  }}
+  .wf-title {{
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #ffe8e4;
+  }}
+  .wf-badge {{
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.28);
+    border-radius: 4px;
+    padding: 1px 5px;
+    flex-shrink: 0;
+  }}
+  .wf-btn {{
+    -webkit-app-region: no-drag;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: #9ca3af;
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+    padding: 0;
+  }}
+  .wf-btn:hover {{
+    background: rgba(255, 255, 255, 0.08);
+    color: #f9fafb;
+  }}
+  .wf-btn.is-pinned {{
+    color: #fbbf24;
+    border-color: rgba(251, 191, 36, 0.35);
+    background: rgba(251, 191, 36, 0.1);
+  }}
+  .wf-btn.wf-close:hover {{
+    background: rgba(255, 42, 31, 0.24);
+    color: #fecaca;
+  }}
+  /* sandbox="allow-scripts" omits allow-same-origin so the iframe runs in an
+     opaque null origin and cannot read window.parent, cookies, or localStorage. */
+  #widget-frame {{
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #0b0d12;
+  }}
+</style>
+</head>
+<body>
+  <div class="wf-shell">
+    <header class="wf-bar" data-widget-id="{safe_id}">
+      <span class="wf-dot" aria-hidden="true"></span>
+      <span class="wf-title" title="{safe_title}">{safe_title}</span>
+      <span class="wf-badge">{safe_type}</span>
+      <button id="wf-pin-btn" type="button" class="{pin_class}" aria-pressed="{pin_pressed}" title="Toggle pin state">&#128204;</button>
+      <button id="wf-close-btn" type="button" class="wf-btn wf-close" aria-label="Close widget" title="Close widget">&times;</button>
+    </header>
+    <iframe id="widget-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="{safe_title}" srcdoc="{safe_srcdoc}"></iframe>
+  </div>
+  <script>
+    (function() {{
+      var pinBtn = document.getElementById('wf-pin-btn');
+      var closeBtn = document.getElementById('wf-close-btn');
+      var titleEl = document.querySelector('.wf-title');
+      var badgeEl = document.querySelector('.wf-badge');
+      var frameEl = document.getElementById('widget-frame');
+      var pinned = {str(pinned).lower()};
+      var pinToken = {json.dumps(pin_token)};
+
+      function syncPin(next) {{
+        pinned = !!next;
+        if (pinBtn) {{
+          pinBtn.classList.toggle('is-pinned', pinned);
+          pinBtn.setAttribute('aria-pressed', String(pinned));
+        }}
+      }}
+
+      if (pinBtn) {{
+        pinBtn.addEventListener('click', function() {{
+          var next = !pinned;
+          syncPin(next);
+          fetch('/api/widgets/{safe_id}/pin', {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json', 'X-Widget-Token': pinToken }},
+            body: JSON.stringify({{ is_pinned: next }})
+          }}).catch(function() {{}});
+        }});
+      }}
+      if (closeBtn) {{
+        closeBtn.addEventListener('click', function() {{
+          window.close();
+        }});
+      }}
+
+      // Real-time SSE channel on the parent wrapper (the iframe stays offline & opaque).
+      if (window.EventSource) {{
+        var es = new EventSource('/api/widgets/{safe_id}/events');
+        es.onmessage = function(evt) {{
+          try {{
+            var data = JSON.parse(evt.data);
+            if (data.mode === 'deleted') {{
+              es.close();
+              window.close();
+              return;
+            }}
+            var w = data.widget || {{}};
+            if (typeof w.is_pinned !== 'undefined') syncPin(!!w.is_pinned);
+            if (w.title && titleEl) {{
+              titleEl.textContent = w.title;
+              titleEl.title = w.title;
+              document.title = w.title + ' — Nova Widget';
+            }}
+            if (w.widget_type && badgeEl) {{
+              badgeEl.textContent = String(w.widget_type).toUpperCase();
+            }}
+            if (typeof data.html_content === 'string' && frameEl) {{
+              frameEl.srcdoc = data.html_content;
+            }}
+          }} catch (e) {{}}
+        }};
+      }}
+    }})();
+  </script>
+</body>
+</html>"""
+
+
+async def handle_widget_view(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import get_widget, is_valid_widget_id
+
+    widget_id = request.match_info.get("widget_id", "").strip()
+    if not is_valid_widget_id(widget_id):
+        return web.Response(
+            status=400, text="Invalid widget ID", content_type="text/plain"
+        )
+    widget = await asyncio.to_thread(get_widget, widget_id)
+    if not widget:
+        return web.Response(
+            status=404, text="Widget not found", content_type="text/plain"
+        )
+    page = _render_widget_wrapper(widget)
+    return web.Response(
+        text=page,
+        content_type="text/html",
+        charset="utf-8",
+        headers={
+            "Content-Security-Policy": (
+                "default-src 'self'; script-src 'unsafe-inline'; "
+                "style-src 'unsafe-inline'; img-src 'self' data:; "
+                "connect-src 'self'; frame-ancestors 'none';"
+            ),
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        },
+    )
+
+
+async def handle_widgets_list(_request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import list_saved_widgets
+
+    items = await asyncio.to_thread(list_saved_widgets, False)
+    return web.json_response({"ok": True, "widgets": items})
+
+
+async def handle_widget_delete(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import delete_widget, is_valid_widget_id
+
+    widget_id = request.match_info.get("widget_id", "").strip()
+    if not is_valid_widget_id(widget_id):
+        return web.json_response(
+            {"ok": False, "error": "Invalid widget ID"}, status=400
+        )
+    deleted = await asyncio.to_thread(delete_widget, widget_id)
+    if not deleted:
+        return web.json_response({"ok": False, "error": "Widget not found"}, status=404)
+    await HUB.broadcast(
+        {"type": "widget_update", "mode": "deleted", "widget_id": widget_id}
+    )
+    HUB.publish_widget_event(
+        widget_id,
+        {"type": "widget_update", "mode": "deleted", "widget_id": widget_id},
+    )
+    return web.json_response({"ok": True, "widget_id": widget_id})
+
+
+async def handle_widget_forge(request: web.Request) -> web.Response:
+    """Create a placeholder widget immediately, open its window, and hot-swap HTML live."""
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import (
+        complete_widget_generation,
+        create_placeholder_widget,
+    )
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    prompt = str((body or {}).get("request") or "").strip()
+    widget_type = str((body or {}).get("widget_type") or "auto").strip()
+    launch = bool((body or {}).get("launch", True))
+    if not prompt:
+        return web.json_response(
+            {"ok": False, "error": "request is required"}, status=400
+        )
+    try:
+        placeholder = await asyncio.to_thread(
+            create_placeholder_widget, prompt, widget_type, launch
+        )
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+    wid = placeholder["widget_id"]
+    meta = {
+        k: v for k, v in placeholder.items() if k not in ("html_content", "launched")
+    }
+    meta["status"] = "forging"
+    await HUB.broadcast(
+        {
+            "type": "widget_update",
+            "mode": "created",
+            "status": "forging",
+            "widget": meta,
+        }
+    )
+
+    async def _finish_generation() -> None:
+        try:
+            full = await asyncio.to_thread(
+                complete_widget_generation, wid, prompt, widget_type
+            )
+            done_meta = {k: v for k, v in full.items() if k != "html_content"}
+            done_meta["status"] = "ready"
+            payload = {
+                "type": "widget_update",
+                "mode": "updated",
+                "status": "ready",
+                "widget": done_meta,
+                "html_content": _inject_iframe_csp(str(full.get("html_content") or "")),
+            }
+            await HUB.broadcast(
+                {
+                    "type": "widget_update",
+                    "mode": "updated",
+                    "status": "ready",
+                    "widget": done_meta,
+                }
+            )
+            HUB.publish_widget_event(wid, payload)
+        except Exception as exc:
+            from Tools.widget_forge import get_widget
+
+            err_full = await asyncio.to_thread(get_widget, wid)
+            err_meta = (
+                {k: v for k, v in err_full.items() if k != "html_content"}
+                if err_full
+                else dict(meta)
+            )
+            err_meta["status"] = "error"
+            await HUB.broadcast(
+                {
+                    "type": "widget_update",
+                    "mode": "updated",
+                    "status": "error",
+                    "error": str(exc),
+                    "widget": err_meta,
+                }
+            )
+            if err_full:
+                HUB.publish_widget_event(
+                    wid,
+                    {
+                        "type": "widget_update",
+                        "mode": "updated",
+                        "status": "error",
+                        "widget": err_meta,
+                        "html_content": _inject_iframe_csp(
+                            str(err_full.get("html_content") or "")
+                        ),
+                    },
+                )
+
+    asyncio.create_task(_finish_generation())
+    return web.json_response(
+        {"ok": True, "widget": meta, "launched": bool(placeholder.get("launched"))},
+        status=202,
+    )
+
+
+async def handle_widget_refine(request: web.Request) -> web.Response:
+    """Refine an existing widget via LLM and push updated HTML live to open windows."""
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import is_valid_widget_id, refine_widget_sync
+
+    widget_id = request.match_info.get("widget_id", "").strip()
+    if not is_valid_widget_id(widget_id):
+        return web.json_response(
+            {"ok": False, "error": "Invalid widget ID"}, status=400
+        )
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    instruction = str((body or {}).get("instruction") or "").strip()
+    if not instruction:
+        return web.json_response(
+            {"ok": False, "error": "instruction is required"}, status=400
+        )
+    try:
+        updated = await asyncio.to_thread(refine_widget_sync, widget_id, instruction)
+    except KeyError:
+        return web.json_response({"ok": False, "error": "Widget not found"}, status=404)
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+    meta = {k: v for k, v in updated.items() if k != "html_content"}
+    meta["status"] = "ready"
+    await HUB.broadcast(
+        {"type": "widget_update", "mode": "updated", "status": "ready", "widget": meta}
+    )
+    HUB.publish_widget_event(
+        widget_id,
+        {
+            "type": "widget_update",
+            "mode": "updated",
+            "status": "ready",
+            "widget": meta,
+            "html_content": _inject_iframe_csp(str(updated.get("html_content") or "")),
+        },
+    )
+    return web.json_response({"ok": True, "widget": meta})
+
+
+async def handle_widget_events(request: web.Request) -> web.StreamResponse:
+    """Server-Sent Events stream pushing real-time hot-swaps, pin updates & closes."""
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import is_valid_widget_id
+
+    widget_id = request.match_info.get("widget_id", "").strip()
+    if not is_valid_widget_id(widget_id):
+        return web.Response(
+            status=400, text="Invalid widget ID", content_type="text/plain"
+        )
+
+    resp = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-store",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+    await resp.prepare(request)
+
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=16)
+    subs = HUB.widget_subscribers.setdefault(widget_id, set())
+    subs.add(queue)
+    try:
+        await resp.write(b": connected\n\n")
+        while True:
+            try:
+                payload = await asyncio.wait_for(queue.get(), timeout=20.0)
+                raw = f"data: {json.dumps(payload)}\n\n".encode("utf-8")
+                await resp.write(raw)
+            except asyncio.TimeoutError:
+                await resp.write(b": keepalive\n\n")
+    except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
+        pass
+    finally:
+        subs.discard(queue)
+        if not subs:
+            HUB.widget_subscribers.pop(widget_id, None)
+    return resp
+
+
+async def handle_widget_launch(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import is_valid_widget_id, reopen_widget_window
+
+    widget_id = request.match_info.get("widget_id", "").strip()
+    if not is_valid_widget_id(widget_id):
+        return web.json_response(
+            {"ok": False, "error": "Invalid widget ID"}, status=400
+        )
+    try:
+        res = await asyncio.to_thread(reopen_widget_window, widget_id)
+    except KeyError:
+        return web.json_response({"ok": False, "error": "Widget not found"}, status=404)
+    except Exception as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=500)
+    return web.json_response({"ok": True, "widget": res})
+
+
+async def handle_widget_pin(request: web.Request) -> web.Response:
+    if PROJECT_DIR not in sys.path:
+        sys.path.insert(0, PROJECT_DIR)
+    from Tools.widget_forge import is_valid_widget_id, set_widget_pinned
+
+    widget_id = request.match_info.get("widget_id", "").strip()
+    if not is_valid_widget_id(widget_id):
+        return web.json_response(
+            {"ok": False, "error": "Invalid widget ID"}, status=400
+        )
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    pinned = bool((body or {}).get("is_pinned", True))
+    updated = await asyncio.to_thread(set_widget_pinned, widget_id, pinned)
+    if not updated:
+        return web.json_response({"ok": False, "error": "Widget not found"}, status=404)
+    meta = {k: v for k, v in updated.items() if k != "html_content"}
+    payload = {"type": "widget_update", "mode": "updated", "widget": meta}
+    await HUB.broadcast(payload)
+    HUB.publish_widget_event(widget_id, payload)
+    return web.json_response({"ok": True, "widget": meta})
 
 
 async def handle_ui_closing(_request: web.Request) -> web.Response:
@@ -3491,7 +4245,11 @@ async def handle_clientlog(request: web.Request) -> web.Response:
     import re as _re
 
     lvl = _re.sub(r"[\x00-\x1f\x7f]", "", (request.query.get("level") or "info")[:8])
-    msg = _re.sub(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", (request.query.get("msg") or "")[:2000])
+    msg = _re.sub(
+        r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]",
+        "",
+        (request.query.get("msg") or "")[:2000],
+    )
     _tlog(f"UI:{lvl.upper()}", msg, err=lvl.lower() in ("error", "warn"))
     return web.json_response({"ok": True})
 
@@ -3513,7 +4271,9 @@ async def handle_static(request: web.Request) -> web.Response:
 
     # SPA fallback for /, /ultron, /dashboard, /settings, etc.
     index_dist = os.path.join(DIST_DIR, "index.html")
-    target_html = index_dist if os.path.isfile(index_dist) else os.path.join(HERE, "index.html")
+    target_html = (
+        index_dist if os.path.isfile(index_dist) else os.path.join(HERE, "index.html")
+    )
     resp = web.FileResponse(
         target_html, headers={"Content-Type": "text/html; charset=utf-8"}
     )
@@ -3677,23 +4437,45 @@ async def _cors_middleware(request: web.Request, handler):
         route_key = (request.method, request.path)
         if route_key in _IPC_ONLY_ROUTES:
             if not _is_authorized(request, ipc_only=True):
-                audit_security_event("IPC_AUTH_DENIED", f"{request.method} {request.path}")
-                return web.json_response({"ok": False, "error": "IPC authentication required"}, status=401)
+                audit_security_event(
+                    "IPC_AUTH_DENIED", f"{request.method} {request.path}"
+                )
+                return web.json_response(
+                    {"ok": False, "error": "IPC authentication required"}, status=401
+                )
         elif (
             (request.method == "GET" and request.path in _SESSION_PROTECTED_GETS)
             or (request.method == "POST" and request.path not in _PUBLIC_POSTS)
+            or request.method == "DELETE"
         ):
-            if not _is_authorized(request, ipc_only=False):
-                audit_security_event("SESSION_AUTH_DENIED", f"{request.method} {request.path}")
-                return web.json_response({"ok": False, "error": "Authentication required"}, status=401)
+            is_widget_pin = (
+                request.method == "POST"
+                and request.path.startswith("/api/widgets/")
+                and request.path.endswith("/pin")
+                and _check_widget_pin_token(
+                    request,
+                    request.path.split("/")[3]
+                    if len(request.path.split("/")) == 5
+                    else "",
+                )
+            )
+            if not is_widget_pin and not _is_authorized(request, ipc_only=False):
+                audit_security_event(
+                    "SESSION_AUTH_DENIED", f"{request.method} {request.path}"
+                )
+                return web.json_response(
+                    {"ok": False, "error": "Authentication required"}, status=401
+                )
         resp = await handler(request)
 
     if origin and _is_allowed_origin(origin):
         resp.headers["Access-Control-Allow-Origin"] = origin
         resp.headers["Access-Control-Allow-Credentials"] = "true"
         resp.headers["Vary"] = "Origin"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Nova-Owner-Key, X-Nova-IPC-Token"
-    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = (
+        "Content-Type, X-Nova-Owner-Key, X-Nova-IPC-Token, X-Widget-Token"
+    )
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
@@ -3715,6 +4497,8 @@ async def _cors_middleware(request: web.Request, handler):
             "/continuity",
             "/remote",
             "/rag",
+            "/widget",
+            "/api/widgets",
         )
     ):
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -3771,6 +4555,14 @@ def build_app() -> web.Application:
     app.router.add_post("/rag/reindex", handle_rag_reindex)
     app.router.add_post("/rag/search", handle_rag_search)
     app.router.add_post("/rag/open", handle_rag_open)
+    app.router.add_get("/widget/{widget_id}", handle_widget_view)
+    app.router.add_get("/api/widgets", handle_widgets_list)
+    app.router.add_post("/api/widgets", handle_widget_forge)
+    app.router.add_get("/api/widgets/{widget_id}/events", handle_widget_events)
+    app.router.add_post("/api/widgets/{widget_id}/refine", handle_widget_refine)
+    app.router.add_delete("/api/widgets/{widget_id}", handle_widget_delete)
+    app.router.add_post("/api/widgets/{widget_id}/launch", handle_widget_launch)
+    app.router.add_post("/api/widgets/{widget_id}/pin", handle_widget_pin)
     app.router.add_post("/ui/closing", handle_ui_closing)
     app.router.add_get("/", handle_static)
     app.router.add_get("/{tail:.*}", handle_static)

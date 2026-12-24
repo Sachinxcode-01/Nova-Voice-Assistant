@@ -22,9 +22,11 @@ from typing import Optional
 from dataclasses import dataclass, field
 
 import ollama
+
 try:
     from google import genai
     from google.genai import types as genai_types
+
     _GENAI_OK = True
 except ImportError:
     _GENAI_OK = False
@@ -32,6 +34,7 @@ except ImportError:
 try:
     import tkinter as tk
     from tkinter import font as tkfont
+
     _TK_OK = True
 except Exception:
     tk = None  # type: ignore[assignment]
@@ -45,28 +48,52 @@ from livekit.agents import function_tool
 # CONFIG
 # ─────────────────────────────────────────────
 
+
 @dataclass
 class OllamaConfig:
-    host:        str   = field(default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434"))
-    model:       str   = field(default_factory=lambda: os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b"))
-    gemini_model: str  = field(default_factory=lambda: os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite"))
-    openrouter_model: str = field(default_factory=lambda: os.getenv("OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite"))
-    openrouter_base_url: str = field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"))
-    provider:    str   = field(default_factory=lambda: os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower())
+    host: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    )
+    model: str = field(
+        default_factory=lambda: os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b")
+    )
+    gemini_model: str = field(
+        default_factory=lambda: os.getenv(
+            "GEMINI_VISION_MODEL", "gemini-3.5-flash-lite"
+        )
+    )
+    openrouter_model: str = field(
+        default_factory=lambda: os.getenv(
+            "OPENROUTER_VISION_MODEL", "google/gemini-2.5-flash-lite"
+        )
+    )
+    openrouter_base_url: str = field(
+        default_factory=lambda: os.getenv(
+            "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+        )
+    )
+    provider: str = field(
+        default_factory=lambda: (
+            os.getenv("SCREEN_VISION_PROVIDER", "auto").strip().lower()
+        )
+    )
     temperature: float = 0.4
-    max_tokens:  int   = 1024
-    show_ui:     bool  = field(
-        default_factory=lambda: os.getenv("NOVA_CAMERA_UI", "0").strip().lower() in ("1", "true", "yes", "on")
+    max_tokens: int = 1024
+    show_ui: bool = field(
+        default_factory=lambda: (
+            os.getenv("NOVA_CAMERA_UI", "0").strip().lower()
+            in ("1", "true", "yes", "on")
+        )
     )
 
 
 @dataclass
 class CameraConfig:
-    width:         int = 1280
-    height:        int = 720
+    width: int = 1280
+    height: int = 720
     warmup_frames: int = 2
-    jpeg_quality:  int = 90
-    device_index:  int = 0
+    jpeg_quality: int = 90
+    device_index: int = 0
 
 
 # ─────────────────────────────────────────────
@@ -74,26 +101,26 @@ class CameraConfig:
 # ─────────────────────────────────────────────
 
 C = {
-    "bg":           "#ffffff",
-    "bg2":          "#f7f7f5",
-    "bg3":          "#eeeeec",
-    "border":       "#e5e5e3",
-    "text":         "#1a1a1a",
-    "muted":        "#888780",
-    "hint":         "#b4b2a9",
-    "purple":       "#534AB7",
-    "purple_bg":    "#EEEDFE",
-    "purple_text":  "#3C3489",
-    "purple_border":"#AFA9EC",
-    "green":        "#3B6D11",
-    "green_bg":     "#EAF3DE",
-    "green_text":   "#27500A",
+    "bg": "#ffffff",
+    "bg2": "#f7f7f5",
+    "bg3": "#eeeeec",
+    "border": "#e5e5e3",
+    "text": "#1a1a1a",
+    "muted": "#888780",
+    "hint": "#b4b2a9",
+    "purple": "#534AB7",
+    "purple_bg": "#EEEDFE",
+    "purple_text": "#3C3489",
+    "purple_border": "#AFA9EC",
+    "green": "#3B6D11",
+    "green_bg": "#EAF3DE",
+    "green_text": "#27500A",
     "green_border": "#97C459",
-    "red":          "#A32D2D",
-    "red_bg":       "#FCEBEB",
-    "dot_red":      "#E24B4A",
-    "dot_yellow":   "#EF9F27",
-    "dot_green":    "#639922",
+    "red": "#A32D2D",
+    "red_bg": "#FCEBEB",
+    "dot_red": "#E24B4A",
+    "dot_yellow": "#EF9F27",
+    "dot_green": "#639922",
 }
 
 STEPS = [
@@ -113,6 +140,7 @@ W, H = 500, 560
 # MODERN TKINTER UI
 # ─────────────────────────────────────────────
 
+
 class CameraAnalysisUI:
     """
     Clean modern popup — daemon thread, asyncio-safe.
@@ -120,12 +148,12 @@ class CameraAnalysisUI:
     """
 
     def __init__(self, query: str, model: str):
-        self.query     = query
-        self.model     = model
+        self.query = query
+        self.model = model
         self.cancelled = False
-        self._root     = None
-        self._ready    = threading.Event()
-        self._pbar_w   = W - 44
+        self._root = None
+        self._ready = threading.Event()
+        self._pbar_w = W - 44
 
         t = threading.Thread(target=self._build, daemon=True)
         t.start()
@@ -142,15 +170,15 @@ class CameraAnalysisUI:
         root.configure(bg=C["bg"])
 
         root.update_idletasks()
-        x = (root.winfo_screenwidth()  - W) // 2
+        x = (root.winfo_screenwidth() - W) // 2
         y = (root.winfo_screenheight() - H) // 2
         root.geometry(f"{W}x{H}+{x}+{y}")
 
         # fonts
-        self._fb  = tkfont.Font(family="Helvetica Neue", size=13, weight="normal")
+        self._fb = tkfont.Font(family="Helvetica Neue", size=13, weight="normal")
         self._fbm = tkfont.Font(family="Helvetica Neue", size=12)
-        self._fs  = tkfont.Font(family="Helvetica Neue", size=10)
-        self._fm  = tkfont.Font(family="Menlo",          size=9)
+        self._fs = tkfont.Font(family="Helvetica Neue", size=10)
+        self._fm = tkfont.Font(family="Menlo", size=9)
 
         self._draw_topbar(root)
         self._draw_body(root)
@@ -167,12 +195,15 @@ class CameraAnalysisUI:
         dots_f = tk.Frame(bar, bg=C["bg2"])
         dots_f.place(x=14, rely=0.5, anchor="w")
         for col in [C["dot_red"], C["dot_yellow"], C["dot_green"]]:
-            cv = tk.Canvas(dots_f, width=12, height=12, bg=C["bg2"], highlightthickness=0)
+            cv = tk.Canvas(
+                dots_f, width=12, height=12, bg=C["bg2"], highlightthickness=0
+            )
             cv.pack(side="left", padx=3)
             cv.create_oval(1, 1, 11, 11, fill=col, outline="")
 
-        tk.Label(bar, text="Camera Analysis", font=self._fb,
-                 bg=C["bg2"], fg=C["muted"]).place(relx=0.5, rely=0.5, anchor="center")
+        tk.Label(
+            bar, text="Camera Analysis", font=self._fb, bg=C["bg2"], fg=C["muted"]
+        ).place(relx=0.5, rely=0.5, anchor="center")
 
         tk.Frame(root, bg=C["border"], height=1).pack(fill="x")
 
@@ -188,36 +219,44 @@ class CameraAnalysisUI:
         dot_c.pack(side="left", padx=(0, 6))
         dot_c.create_oval(1, 1, 7, 7, fill=C["dot_green"], outline="")
 
-        tk.Label(mr, text=self.model, font=self._fs,
-                 bg=C["purple_bg"], fg=C["purple_text"],
-                 padx=9, pady=3).pack(side="left")
+        tk.Label(
+            mr,
+            text=self.model,
+            font=self._fs,
+            bg=C["purple_bg"],
+            fg=C["purple_text"],
+            padx=9,
+            pady=3,
+        ).pack(side="left")
 
-        tk.Label(mr, text="Ollama", font=self._fs,
-                 bg=C["bg2"], fg=C["muted"],
-                 padx=9, pady=3).pack(side="left", padx=(5, 0))
+        tk.Label(
+            mr, text="Ollama", font=self._fs, bg=C["bg2"], fg=C["muted"], padx=9, pady=3
+        ).pack(side="left", padx=(5, 0))
 
-        self._step_counter = tk.Label(mr, text="Step 0 of 7",
-                                       font=self._fs, bg=C["bg"], fg=C["hint"])
+        self._step_counter = tk.Label(
+            mr, text="Step 0 of 7", font=self._fs, bg=C["bg"], fg=C["hint"]
+        )
         self._step_counter.pack(side="right")
 
         # progress bar
         pb = tk.Canvas(body, height=3, bg=C["bg2"], highlightthickness=0)
         pb.pack(fill="x", pady=(0, 14))
         self._pbar_canvas = pb
-        self._pbar_fill   = pb.create_rectangle(0, 0, 0, 3, fill=C["purple"], width=0)
+        self._pbar_fill = pb.create_rectangle(0, 0, 0, 3, fill=C["purple"], width=0)
 
         def _on_resize(e):
             self._pbar_w = e.width
+
         pb.bind("<Configure>", _on_resize)
 
         # step rows
         sf = tk.Frame(body, bg=C["bg"])
         sf.pack(fill="x", pady=(0, 10))
 
-        self._srows   = []
-        self._sdots   = []
-        self._snames  = []
-        self._sdetails= []
+        self._srows = []
+        self._sdots = []
+        self._snames = []
+        self._sdetails = []
 
         for name in STEPS:
             row = tk.Frame(sf, bg=C["bg2"])
@@ -242,32 +281,53 @@ class CameraAnalysisUI:
         log_wrap = tk.Frame(body, bg=C["bg2"])
         log_wrap.pack(fill="x", pady=(0, 10))
 
-        self._log = tk.Text(log_wrap, height=4, font=self._fm,
-                             bg=C["bg2"], fg=C["muted"],
-                             bd=0, relief="flat", state="disabled",
-                             wrap="none", padx=10, pady=8)
+        self._log = tk.Text(
+            log_wrap,
+            height=4,
+            font=self._fm,
+            bg=C["bg2"],
+            fg=C["muted"],
+            bd=0,
+            relief="flat",
+            state="disabled",
+            wrap="none",
+            padx=10,
+            pady=8,
+        )
         self._log.pack(fill="x")
-        self._log.tag_config("ok",     foreground=C["green"])
+        self._log.tag_config("ok", foreground=C["green"])
         self._log.tag_config("active", foreground=C["purple"])
-        self._log.tag_config("err",    foreground=C["red"])
-        self._log.tag_config("dim",    foreground=C["hint"])
+        self._log.tag_config("err", foreground=C["red"])
+        self._log.tag_config("dim", foreground=C["hint"])
 
         # query box
         qf = tk.Frame(body, bg=C["bg2"])
         qf.pack(fill="x", pady=(0, 12))
-        tk.Label(qf, text="QUERY", font=self._fs,
-                 bg=C["bg2"], fg=C["hint"], padx=10, pady=5).pack(side="left")
+        tk.Label(
+            qf, text="QUERY", font=self._fs, bg=C["bg2"], fg=C["hint"], padx=10, pady=5
+        ).pack(side="left")
         q = self.query if len(self.query) <= 54 else self.query[:51] + "…"
-        tk.Label(qf, text=q, font=self._fbm,
-                 bg=C["bg2"], fg=C["text"], pady=5).pack(side="left")
+        tk.Label(qf, text=q, font=self._fbm, bg=C["bg2"], fg=C["text"], pady=5).pack(
+            side="left"
+        )
 
         # cancel
-        tk.Button(body, text="Cancel", font=self._fbm,
-                  bg=C["bg"], fg=C["text"],
-                  activebackground=C["bg2"], activeforeground=C["text"],
-                  bd=1, relief="solid", highlightbackground=C["border"],
-                  cursor="hand2", command=self._on_cancel,
-                  width=18, pady=6).pack()
+        tk.Button(
+            body,
+            text="Cancel",
+            font=self._fbm,
+            bg=C["bg"],
+            fg=C["text"],
+            activebackground=C["bg2"],
+            activeforeground=C["text"],
+            bd=1,
+            relief="solid",
+            highlightbackground=C["border"],
+            cursor="hand2",
+            command=self._on_cancel,
+            width=18,
+            pady=6,
+        ).pack()
 
     # ── internal ──────────────────────────────────────────────────────────────
 
@@ -282,15 +342,16 @@ class CameraAnalysisUI:
             ts = time.strftime("%H:%M:%S")
             self._log.insert("1.0", f"{ts}  {msg}\n", tag)
             self._log.config(state="disabled")
+
         if self._root:
             self._root.after(0, _do)
 
     def _draw_dot(self, dc: tk.Canvas, state: str, bg: str):
         colors = {
-            "done":   (C["green"],  True,  False),
+            "done": (C["green"], True, False),
             "active": (C["purple"], False, True),
-            "error":  (C["red"],    False, False),
-            "idle":   (C["bg3"],    False, False),
+            "error": (C["red"], False, False),
+            "idle": (C["bg3"], False, False),
         }
         fill, checkmark, inner = colors.get(state, colors["idle"])
         dc.config(bg=bg)
@@ -309,16 +370,15 @@ class CameraAnalysisUI:
             return
 
         style_map = {
-            "done":   (C["green_bg"],  C["green_text"],  C["green"]),
+            "done": (C["green_bg"], C["green_text"], C["green"]),
             "active": (C["purple_bg"], C["purple_text"], C["purple"]),
-            "error":  (C["red_bg"],    C["red"],         C["red"]),
-            "idle":   (C["bg2"],       C["hint"],        C["hint"]),
+            "error": (C["red_bg"], C["red"], C["red"]),
+            "idle": (C["bg2"], C["hint"], C["hint"]),
         }
 
         def _do():
             self._pbar_canvas.coords(
-                self._pbar_fill, 0, 0,
-                int(self._pbar_w * idx / len(STEPS)), 3
+                self._pbar_fill, 0, 0, int(self._pbar_w * idx / len(STEPS)), 3
             )
             self._step_counter.config(text=f"Step {idx} of {len(STEPS)}")
 
@@ -348,6 +408,7 @@ class CameraAnalysisUI:
     def finish(self, result_preview: str = ""):
         if not self._root:
             return
+
         def _do():
             self._pbar_canvas.coords(self._pbar_fill, 0, 0, self._pbar_w, 3)
             self._step_counter.config(text=f"Step {len(STEPS)} of {len(STEPS)}")
@@ -355,6 +416,7 @@ class CameraAnalysisUI:
                 p = result_preview[:68] + ("…" if len(result_preview) > 68 else "")
                 self._log_add("Result: " + p, "ok")
             self._root.after(2200, self._root.destroy)
+
         self._root.after(0, _do)
 
     def error(self, msg: str):
@@ -366,6 +428,7 @@ class CameraAnalysisUI:
 # ─────────────────────────────────────────────
 # TRANSLATION
 # ─────────────────────────────────────────────
+
 
 def is_english(text: str) -> bool:
     try:
@@ -379,13 +442,14 @@ async def translate_to_english(text: str) -> str:
         return text
     try:
         import aiohttp
+
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as s:
-            url    = "https://translate.googleapis.com/translate_a/single"
+            url = "https://translate.googleapis.com/translate_a/single"
             params = {"client": "gtx", "sl": "auto", "tl": "en", "dt": "t", "q": text}
             async with s.get(url, params=params) as r:
                 if r.status == 200:
                     data = await r.json()
-                    t    = "".join(p[0] for p in data[0] if p[0])
+                    t = "".join(p[0] for p in data[0] if p[0])
                     if t:
                         return t
     except Exception:
@@ -396,6 +460,7 @@ async def translate_to_english(text: str) -> str:
 # ─────────────────────────────────────────────
 # CAMERA
 # ─────────────────────────────────────────────
+
 
 class CameraCapture:
     def __init__(self, config: Optional[CameraConfig] = None):
@@ -424,16 +489,20 @@ class CameraCapture:
                     ui.log("Camera device not found", "err")
                 return None
 
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH,  self.config.width)
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.config.width)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.config.height)
-            cap.set(cv2.CAP_PROP_BUFFERSIZE,   1)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             if ui:
-                ui.log(f"Camera opened ({self.config.width}x{self.config.height})", "ok")
+                ui.log(
+                    f"Camera opened ({self.config.width}x{self.config.height})", "ok"
+                )
 
             for i in range(self.config.warmup_frames):
                 cap.read()
                 if ui:
-                    ui.set_step(2, "active", f"frame {i+1}/{self.config.warmup_frames}")
+                    ui.set_step(
+                        2, "active", f"frame {i + 1}/{self.config.warmup_frames}"
+                    )
                     if ui.cancelled:
                         return None
 
@@ -446,7 +515,7 @@ class CameraCapture:
                     ui.log("Frame read failed", "err")
                 return None
 
-            params  = [cv2.IMWRITE_JPEG_QUALITY, self.config.jpeg_quality]
+            params = [cv2.IMWRITE_JPEG_QUALITY, self.config.jpeg_quality]
             ok, enc = cv2.imencode(".jpg", frame, params)
             if ok:
                 kb = len(enc.tobytes()) // 1024
@@ -483,7 +552,7 @@ class OllamaVisionAnalyzer:
         ollama_config: Optional[OllamaConfig] = None,
         camera_config: Optional[CameraConfig] = None,
     ):
-        self.cfg    = ollama_config or OllamaConfig()
+        self.cfg = ollama_config or OllamaConfig()
         self.camera = CameraCapture(camera_config)
         self.client = ollama.Client(host=self.cfg.host)
         self._gemini_client = None
@@ -505,10 +574,14 @@ class OllamaVisionAnalyzer:
             return []
 
     def _openrouter_key(self) -> str:
-        return (os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")).strip()
+        return (
+            os.getenv("OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_KEY", "")
+        ).strip()
 
     def _openrouter_candidates(self) -> list[str]:
-        configured = (os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model) or "").strip()
+        configured = (
+            os.getenv("OPENROUTER_VISION_MODEL", self.cfg.openrouter_model) or ""
+        ).strip()
         raw = [self._working_openrouter_model, configured, *_OPENROUTER_FALLBACK_MODELS]
         out: list[str] = []
         for model in raw:
@@ -526,11 +599,16 @@ class OllamaVisionAnalyzer:
             )
         return self._http_client
 
-    def _infer_openrouter(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
+    def _infer_openrouter(
+        self, query: str, image_bytes: bytes, raw_prompt: bool = False
+    ) -> str:
         api_key = self._openrouter_key()
         if not api_key:
             raise RuntimeError("OPENROUTER_API_KEY not configured")
-        base_url = os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip() or "https://openrouter.ai/api/v1"
+        base_url = (
+            os.getenv("OPENROUTER_BASE_URL", self.cfg.openrouter_base_url).strip()
+            or "https://openrouter.ai/api/v1"
+        )
         url = base_url.rstrip("/") + "/chat/completions"
         prompt = (
             query
@@ -559,7 +637,10 @@ class OllamaVisionAnalyzer:
                         "role": "user",
                         "content": [
                             {"type": "text", "text": prompt},
-                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+                            },
                         ],
                     }
                 ],
@@ -567,25 +648,41 @@ class OllamaVisionAnalyzer:
             try:
                 resp = client.post(url, json=payload, headers=headers)
                 if resp.status_code in (404, 429, 502, 503, 504):
-                    last_err = RuntimeError(f"HTTP {resp.status_code} ({model_name}): {resp.text[:200]}")
-                    _logger.warning("OpenRouter camera model %s failed (%s), trying next", model_name, resp.status_code)
+                    last_err = RuntimeError(
+                        f"HTTP {resp.status_code} ({model_name}): {resp.text[:200]}"
+                    )
+                    _logger.warning(
+                        "OpenRouter camera model %s failed (%s), trying next",
+                        model_name,
+                        resp.status_code,
+                    )
                     continue
                 resp.raise_for_status()
                 data = resp.json()
-                content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                content = (
+                    (data.get("choices") or [{}])[0]
+                    .get("message", {})
+                    .get("content", "")
+                )
                 if isinstance(content, list):
-                    content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+                    content = "".join(
+                        p.get("text", "") for p in content if isinstance(p, dict)
+                    )
                 text = str(content or "").strip()
                 if text:
                     self._working_openrouter_model = model_name
                     self.cfg.openrouter_model = model_name
                     return text
-                last_err = RuntimeError(f"OpenRouter camera vision returned empty response ({model_name})")
+                last_err = RuntimeError(
+                    f"OpenRouter camera vision returned empty response ({model_name})"
+                )
             except Exception as exc:
                 last_err = exc
                 _logger.warning("OpenRouter camera model %s error: %s", model_name, exc)
                 continue
-        raise RuntimeError(f"OpenRouter camera vision failed: {last_err or 'no working model'}")
+        raise RuntimeError(
+            f"OpenRouter camera vision failed: {last_err or 'no working model'}"
+        )
 
     def _get_gemini_client(self):
         api_key = os.getenv("GOOGLE_API_KEY", "").strip()
@@ -602,13 +699,22 @@ class OllamaVisionAnalyzer:
             self._gemini_key = api_key
         return self._gemini_client
 
-    def _infer_gemini(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
+    def _infer_gemini(
+        self, query: str, image_bytes: bytes, raw_prompt: bool = False
+    ) -> str:
         client = self._get_gemini_client()
         if client is None:
             raise RuntimeError("GOOGLE_API_KEY not configured")
-        primary = os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip() or "gemini-3.5-flash-lite"
+        primary = (
+            os.getenv("GEMINI_VISION_MODEL", self.cfg.gemini_model).strip()
+            or "gemini-3.5-flash-lite"
+        )
         candidates = [primary]
-        for fallback in ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"):
+        for fallback in (
+            "gemini-3.5-flash-lite",
+            "gemini-flash-latest",
+            "gemini-3.5-flash",
+        ):
             if fallback not in candidates:
                 candidates.append(fallback)
         prompt = (
@@ -628,14 +734,18 @@ class OllamaVisionAnalyzer:
             }
             if "2.5" in model_name:
                 try:
-                    cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
+                    cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(
+                        thinking_budget=0
+                    )
                 except Exception:
                     pass
             try:
                 resp = client.models.generate_content(
                     model=model_name,
                     contents=[
-                        genai_types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+                        genai_types.Part.from_bytes(
+                            data=image_bytes, mime_type="image/jpeg"
+                        ),
                         prompt,
                     ],
                     config=genai_types.GenerateContentConfig(**cfg_kwargs),
@@ -646,7 +756,22 @@ class OllamaVisionAnalyzer:
             except Exception as exc:
                 last_err = exc
                 msg = str(exc).lower()
-                if any(tok in msg for tok in ("400", "404", "429", "503", "504", "invalid_argument", "unavailable", "deadline", "timeout", "timed out", "not found")):
+                if any(
+                    tok in msg
+                    for tok in (
+                        "400",
+                        "404",
+                        "429",
+                        "503",
+                        "504",
+                        "invalid_argument",
+                        "unavailable",
+                        "deadline",
+                        "timeout",
+                        "timed out",
+                        "not found",
+                    )
+                ):
                     continue
                 raise
         if last_err:
@@ -657,11 +782,13 @@ class OllamaVisionAnalyzer:
         try:
             r = self.client.chat(
                 model=self.cfg.model,
-                messages=[{
-                    "role":    "user",
-                    "content": query,
-                    "images":  [image_bytes],
-                }],
+                messages=[
+                    {
+                        "role": "user",
+                        "content": query,
+                        "images": [image_bytes],
+                    }
+                ],
                 options={
                     "temperature": self.cfg.temperature,
                     "num_predict": self.cfg.max_tokens,
@@ -676,7 +803,10 @@ class OllamaVisionAnalyzer:
             return f"Error: {e}"
 
     def _infer(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
-        provider = os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower() or "auto"
+        provider = (
+            os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower()
+            or "auto"
+        )
         has_openrouter = bool(self._openrouter_key())
         has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
 
@@ -684,7 +814,9 @@ class OllamaVisionAnalyzer:
             try:
                 return self._infer_openrouter(query, image_bytes, raw_prompt=raw_prompt)
             except Exception as or_err:
-                _logger.warning("OpenRouter camera vision failed, trying fallback: %s", or_err)
+                _logger.warning(
+                    "OpenRouter camera vision failed, trying fallback: %s", or_err
+                )
                 if provider == "openrouter" and not self.is_running():
                     return f"OpenRouter camera vision error: {or_err}"
 
@@ -704,9 +836,13 @@ class OllamaVisionAnalyzer:
             f"or local Ollama running with '{self.cfg.model}'."
         )
 
-    async def analyze(self, query: str, image_bytes: bytes, raw_prompt: bool = False) -> str:
+    async def analyze(
+        self, query: str, image_bytes: bytes, raw_prompt: bool = False
+    ) -> str:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self._infer, query, image_bytes, raw_prompt)
+        return await loop.run_in_executor(
+            None, self._infer, query, image_bytes, raw_prompt
+        )
 
     async def analyze_image_bytes(self, query: str, image_bytes: bytes) -> str:
         if not image_bytes:
@@ -720,7 +856,10 @@ class OllamaVisionAnalyzer:
         ui = CameraAnalysisUI(query=query, model=self.cfg.model) if use_ui else None
 
         try:
-            provider = os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower() or "auto"
+            provider = (
+                os.getenv("SCREEN_VISION_PROVIDER", self.cfg.provider).strip().lower()
+                or "auto"
+            )
             has_openrouter = bool(self._openrouter_key())
             has_gemini = bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
 
@@ -745,8 +884,13 @@ class OllamaVisionAnalyzer:
 
             if ui:
                 engine_lbl = (
-                    "OpenRouter" if (provider in ("auto", "openrouter") and has_openrouter)
-                    else ("Gemini" if (provider in ("auto", "gemini") and has_gemini) else "Ollama")
+                    "OpenRouter"
+                    if (provider in ("auto", "openrouter") and has_openrouter)
+                    else (
+                        "Gemini"
+                        if (provider in ("auto", "gemini") and has_gemini)
+                        else "Ollama"
+                    )
                 )
                 ui.set_step(0, "done", engine_lbl)
                 ui.set_step(1, "active", "opening...")
@@ -764,12 +908,16 @@ class OllamaVisionAnalyzer:
                 return "Camera capture failed — check webcam permissions or close apps using the camera."
 
             if ui:
-                ui.set_step(1, "done", f"{self.camera.config.width}×{self.camera.config.height}")
+                ui.set_step(
+                    1, "done", f"{self.camera.config.width}×{self.camera.config.height}"
+                )
                 ui.set_step(2, "done", f"{self.camera.config.warmup_frames} frames")
                 ui.set_step(3, "done", "captured")
                 ui.set_step(4, "active", "checking...")
 
-            if not is_english(query) and (provider == "ollama" or (not has_openrouter and not has_gemini)):
+            if not is_english(query) and (
+                provider == "ollama" or (not has_openrouter and not has_gemini)
+            ):
                 query = await translate_to_english(query) or query
 
             if ui:

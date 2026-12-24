@@ -103,9 +103,11 @@ class TestOrbBodyLanguage(unittest.TestCase):
 
     def test_wiring_across_python_and_ui(self) -> None:
         agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
-        self.assertIn('play_ui_sound("sleep")', agent_src)
+        self.assertIn('play_cue("night_settle"', agent_src)
+        self.assertNotIn('play_ui_sound("sleep")', agent_src)
         self.assertIn('play_ui_sound("wake")', agent_src)
-        self.assertIn('play_ui_sound("chime")', agent_src)
+        self.assertIn('play_cue("proactive_tap"', agent_src)
+        self.assertNotIn('play_ui_sound("chime")', agent_src)
         self.assertIn('play_ui_sound("notice")', agent_src)
 
         ts_src = (ROOT / "nova_ui" / "token_server.py").read_text(encoding="utf-8")

@@ -559,3 +559,14 @@ export interface RemoteAlertToast {
   message: string;
   ts: number;
 }
+
+export interface ForgedWidget {
+  widget_id: string;
+  title: string;
+  widget_type: 'timer' | 'countdown' | 'checklist' | 'table' | 'custom' | string;
+  width: number;
+  height: number;
+  is_pinned: number;
+  created_at: number;
+  status?: 'forging' | 'ready' | 'error';
+}

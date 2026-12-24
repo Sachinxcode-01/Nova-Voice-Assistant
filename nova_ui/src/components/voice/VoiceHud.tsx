@@ -3,6 +3,7 @@ import {
   Crosshair,
   Eye,
   History,
+  LayoutGrid,
   MapPin,
   Mic,
   MicOff,
@@ -36,6 +37,7 @@ import { CORE_EDITIONS, type CoreMode } from '../../types/ultron';
 import { KnowledgeDrawer } from '../KnowledgeDrawer';
 import { MapsDrawer } from '../MapsDrawer';
 import { ShoppingDrawer } from '../ShoppingDrawer';
+import { WidgetForgeDrawer } from '../WidgetForgeDrawer';
 import { ActivityDrawer } from './ActivityDrawer';
 import { RemoteControlBadge } from './RemoteControlWidget';
 import { SettingsDrawer } from './SettingsDrawer';
@@ -145,6 +147,10 @@ export function VoiceHud() {
         }
         if (ultronStore.knowledgeOpen()) {
           ultronStore.setKnowledgeOpen(false);
+          return;
+        }
+        if (ultronStore.widgetsOpen()) {
+          ultronStore.setWidgetsOpen(false);
           return;
         }
         if (ultronStore.settingsOpen()) {
@@ -550,6 +556,17 @@ export function VoiceHud() {
             onClick={() => ultronStore.setKnowledgeOpen(!ultronStore.knowledgeOpen())}
           >
             <BookOpen size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.widgetsOpen() }}
+            aria-label={ultronStore.widgetsOpen() ? 'Close widgets drawer' : 'Open widgets drawer'}
+            title="Widgets: view, reopen & delete forged micro-widgets"
+            onClick={() => ultronStore.setWidgetsOpen(!ultronStore.widgetsOpen())}
+          >
+            <LayoutGrid size={18} />
           </button>
 
           <button
@@ -1303,6 +1320,9 @@ export function VoiceHud() {
       </Show>
       <Show when={ultronStore.shoppingOpen()}>
         <ShoppingDrawer />
+      </Show>
+      <Show when={ultronStore.widgetsOpen()}>
+        <WidgetForgeDrawer />
       </Show>
       <Show when={ultronStore.activityOpen()}>
         <ActivityDrawer />

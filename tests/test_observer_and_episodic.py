@@ -14,6 +14,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -147,6 +148,51 @@ class TestProactiveObserver(unittest.TestCase):
         res_on = asyncio.run(set_proactive_nudges(True))
         self.assertIn("enabled", res_on.lower())
         self.assertTrue(obs.enabled)
+
+    def test_shared_cooldown_sync_between_observer_and_presence(self) -> None:
+        from Tools.proactive_presence import proactive_presence
+
+        clock = {"t": 10_000.0}
+        sent: list[str] = []
+
+        async def fake_speak(_sess, msg: str) -> None:
+            sent.append(msg)
+
+        loop = asyncio.new_event_loop()
+        try:
+            obs = ProactiveObserver(
+                session=object(),
+                loop=loop,
+                get_active_window_fn=lambda: "Visual Studio Code",
+                is_night_mode_fn=lambda: False,
+                is_busy_fn=lambda: False,
+                get_idle_seconds_fn=lambda: 0.0,
+                speak_fn=fake_speak,
+                startup_grace_s=0.0,
+                nudge_cooldown_s=1800.0,
+                dwell_trigger_s=60.0,
+                time_fn=lambda: clock["t"],
+            )
+            # External nudge from proactive_presence suppresses observer immediately.
+            obs.record_nudge_time(clock["t"])
+            clock["t"] += 120.0
+            self.assertIsNone(obs.evaluate_once(now=clock["t"]))
+
+            # After cooldown expires, observer fires and advances proactive_presence cooldown.
+            prev_last = proactive_presence._last_nudge_at
+            try:
+                proactive_presence._last_nudge_at = 0.0
+                clock["t"] += 1800.0
+                with (
+                    mock.patch.object(obs, "_trigger_nudge", return_value=True),
+                    mock.patch("Tools.sound_cues.play_cue"),
+                ):
+                    self.assertEqual(obs.evaluate_once(now=clock["t"]), "dwell")
+                self.assertGreaterEqual(proactive_presence._last_nudge_at, clock["t"])
+            finally:
+                proactive_presence._last_nudge_at = prev_last
+        finally:
+            loop.close()
 
 
 class TestEpisodicMemory(unittest.TestCase):
