@@ -246,6 +246,11 @@ from Tools.multi_task import execute_multi_task
 from Tools.generate_ai_image import generate_ai_image
 from Tools.code_generator import generate_and_type_code, run_file_in_vscode
 from Tools.news_provider import get_top_news
+from Tools.live_cricket import (
+    get_live_cricket_scores,
+    get_live_match_summary,
+    watch_cricket_match,
+)
 from Tools.youtube_videos import download_youtube, get_youtube_info, play_media
 from Tools.video_summarizer import summarize_video
 from Tools.universal_summarizer import summarize_file
@@ -819,6 +824,9 @@ class UltimateAdvancedNova(Agent):
             find_and_open,
             system_power_action,
             get_top_news,
+            get_live_cricket_scores,
+            get_live_match_summary,
+            watch_cricket_match,
             execute_multi_task,
             generate_ai_image,
             generate_and_type_code,
@@ -1717,7 +1725,9 @@ class UltimateAdvancedNova(Agent):
         try:
             asyncio.get_running_loop()
             if self._scheduler_task is None or self._scheduler_task.done():
-                self._scheduler_task = asyncio.create_task(self._monitor_scheduled_tasks())
+                self._scheduler_task = asyncio.create_task(
+                    self._monitor_scheduled_tasks()
+                )
         except RuntimeError:
             pass
         return task_id
@@ -1785,7 +1795,9 @@ class UltimateAdvancedNova(Agent):
                 self._bridge_http = sess
             ipc_tok = os.getenv("NOVA_IPC_TOKEN", "")
             headers = {"X-Nova-IPC-Token": ipc_tok} if ipc_tok else None
-            async with sess.post(f"{bridge}/agent/event", json=payload, headers=headers):
+            async with sess.post(
+                f"{bridge}/agent/event", json=payload, headers=headers
+            ):
                 pass
         except Exception:
             pass
@@ -1831,9 +1843,9 @@ _LOGO_GRADIENT = ("38;5;208", "38;5;202", "38;5;196", "38;5;161", "38;5;127", "3
 
 def _play_nova_startup_animation() -> None:
     """Render an animated NOVA ASCII startup reveal (instant static fallback when non-TTY)."""
-    animate = _ansi_enabled() and os.getenv("NOVA_STARTUP_ANIM", "1").strip().lower() not in (
-        "0", "false", "no"
-    )
+    animate = _ansi_enabled() and os.getenv(
+        "NOVA_STARTUP_ANIM", "1"
+    ).strip().lower() not in ("0", "false", "no")
     print("", flush=True)
     for idx, line in enumerate(_NOVA_ASCII_LOGO):
         color = _LOGO_GRADIENT[idx % len(_LOGO_GRADIENT)]
@@ -1852,7 +1864,9 @@ def _play_nova_startup_animation() -> None:
         print(f"{tagline}\n", flush=True)
 
 
-def _format_wrapped_turn(label: str, ts_lbl: str, text: str, *, color_code: str, width: int = 86) -> str:
+def _format_wrapped_turn(
+    label: str, ts_lbl: str, text: str, *, color_code: str, width: int = 86
+) -> str:
     """Format a conversation line with aligned columns and clean hanging indent."""
     import textwrap
 
@@ -1930,13 +1944,19 @@ def _print_startup_panel(
 
     rows = [
         top,
-        _row(_c("NOVA VOICE ASSISTANT  —  LIVE CONSOLE & TELEMETRY", "1;37"), len("NOVA VOICE ASSISTANT  —  LIVE CONSOLE & TELEMETRY")),
+        _row(
+            _c("NOVA VOICE ASSISTANT  —  LIVE CONSOLE & TELEMETRY", "1;37"),
+            len("NOVA VOICE ASSISTANT  —  LIVE CONSOLE & TELEMETRY"),
+        ),
         mid,
         _row(r1),
         _row(r2),
         _row(r3),
         mid,
-        _row(_c("API & INTEGRATION STATUS (values hidden)", "2;37"), len("API & INTEGRATION STATUS (values hidden)")),
+        _row(
+            _c("API & INTEGRATION STATUS (values hidden)", "2;37"),
+            len("API & INTEGRATION STATUS (values hidden)"),
+        ),
         _row(
             f"{_badge(_is_set('GOOGLE_API_KEY'), 'GOOGLE_API_KEY')}  {_badge(_is_set('OPENROUTER_API_KEY', 'OPENROUTER_KEY'), 'OPENROUTER_KEY')}  {_badge(lk_ok, 'LIVEKIT_CLOUD')}",
             23 + 2 + 23 + 2 + 23,
@@ -2874,6 +2894,7 @@ async def entrypoint(ctx: agents.JobContext):
         @session.on("function_tools_executed")
         def _on_tools_executed(ev):
             try:
+                idle["last_tool_at"] = time.monotonic()
                 calls = getattr(ev, "function_calls", None) or []
                 outputs = getattr(ev, "function_call_outputs", None) or []
                 for idx, call in enumerate(calls):
@@ -3104,6 +3125,11 @@ async def entrypoint(ctx: agents.JobContext):
                             not in ("0", "false", "no", "off")
                             and _int_streak >= 2
                             and (time.monotonic() - entry_started_at) > 20.0
+                            and (
+                                time.monotonic()
+                                - float(idle.get("last_tool_at") or 0.0)
+                            )
+                            > 30.0
                         ):
                             _cur_spk = get_active_speaker()
                             _ar_int = evaluate_auto_roast(

@@ -108,7 +108,7 @@ class TestCorrectionAndDynamicPacing(unittest.TestCase):
         self.assertIn("second tab", block)
 
         instr = build_agent_instruction("", presence_context=block)
-        self.assertIn("SELF-CORRECTION & CONVERSATIONAL REPAIR", instr)
+        self.assertIn("CONVERSATIONAL REPAIR, BARGE-IN & NATURAL SPEECH RULES", instr)
         self.assertIn("Oh, my bad", instr)
 
         txt = build_text_chat_instruction("Nova", "Sachin", "Sachin", "Short.", "", "")
@@ -118,11 +118,11 @@ class TestCorrectionAndDynamicPacing(unittest.TestCase):
         eng = EmotionEngine(persist=False)
         eng.observe_text("OMG I got the job!! So excited!", now=100.0, hour=14)
         exc_pace = eng.delivery_pacing()
-        self.assertIn("faster", exc_pace)
         self.assertIn("energetic", exc_pace)
+        self.assertIn("unhurried", exc_pace)
         exc_block = eng.format_prompt_block()
         self.assertIn("Pacing:", exc_block)
-        self.assertIn("faster", exc_block)
+        self.assertIn("energetic", exc_block)
 
         eng.observe_text("I'm exhausted and so stressed today", now=120.0, hour=22)
         str_pace = eng.delivery_pacing()

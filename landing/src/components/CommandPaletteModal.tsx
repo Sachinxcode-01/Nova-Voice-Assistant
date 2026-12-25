@@ -90,7 +90,7 @@ export function CommandPaletteModal({
       className="cmdk-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Quick search 422 assistant tools and sections"
+      aria-label="Quick search 426 assistant tools and sections"
       onClick={onClose}
     >
       <div className="cmdk-dialog" onClick={(e) => e.stopPropagation()}>
@@ -100,7 +100,7 @@ export function CommandPaletteModal({
             ref={inputRef}
             type="search"
             className="cmdk-input"
-            placeholder="Jump to any of 422 tools or sections (e.g. summarize, video, flashcard, pdf, rag, antigravity)..."
+            placeholder="Jump to any of 426 tools or sections (e.g. summarize, video, flashcard, pdf, rag, antigravity)..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

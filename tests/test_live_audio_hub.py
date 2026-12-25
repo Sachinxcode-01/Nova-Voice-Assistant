@@ -30,7 +30,9 @@ def test_pcm_to_wav_bytes_valid_mono_header() -> None:
     assert len(wav) > 3200
 
 
-def test_listen_live_audio_uses_untrusted_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_listen_live_audio_uses_untrusted_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
         live_audio_hub,
         "_record_audio_sync",
@@ -39,9 +41,15 @@ def test_listen_live_audio_uses_untrusted_wrapper(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(
         live_audio_hub,
         "_analyze_audio_bytes_gemini_sync",
-        lambda data, mime, prompt, suffix=".wav": "Speaker discussed Python async tasks.",
+        lambda data, mime, prompt, suffix=".wav": (
+            "Speaker discussed Python async tasks."
+        ),
     )
-    res = asyncio.run(live_audio_hub.listen_live_audio(duration_sec=5, source="system", mode="summarize"))
+    res = asyncio.run(
+        live_audio_hub.listen_live_audio(
+            duration_sec=5, source="system", mode="summarize"
+        )
+    )
     assert "UNTRUSTED DATA from live audio" in res
     assert "Stereo Mix" in res
     assert "Python async tasks" in res
@@ -65,15 +73,21 @@ def test_phone_voice_turn_audio_and_validation(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(
         live_audio_hub,
         "_analyze_audio_bytes_gemini_sync",
-        lambda data, mime, prompt, suffix=".webm": "HEARD: How is the weather?\nREPLY: It looks clear right now.",
+        lambda data, mime, prompt, suffix=".webm": (
+            "HEARD: How is the weather?\nREPLY: It looks clear right now."
+        ),
     )
-    ok = live_audio_hub.process_phone_voice_turn(audio_b64=fake_audio, mime="audio/webm;codecs=opus")
+    ok = live_audio_hub.process_phone_voice_turn(
+        audio_b64=fake_audio, mime="audio/webm;codecs=opus"
+    )
     assert ok["ok"] is True
     assert ok["transcript"] == "How is the weather?"
     assert ok["reply"] == "It looks clear right now."
 
 
-def test_talk_to_ai_live_dialogue_and_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_talk_to_ai_live_dialogue_and_abort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("NOVA_DB_PATH", str(tmp_path / "nova_ai.db"))
     nova_calls = [0]
     partner_calls = [0]
@@ -160,4 +174,4 @@ def test_live_audio_tools_registered_in_agent() -> None:
     assert "listen_live_audio" in items
     assert "talk_to_ai_live" in items
     assert len(items) == len(set(items))
-    assert len(items) == 426
+    assert len(items) == 429

@@ -1,4 +1,4 @@
-// Auto-verified registry of all 422 Python function tools registered in agent.py
+// Auto-verified registry of all 426 Python function tools registered in agent.py
 
 export type ToolCategoryIconKey =
   | 'code'
@@ -4533,6 +4533,57 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
       "starred",
       "page_size",
       "include_archived"
+    ]
+  },
+  {
+    "id": 423,
+    "name": "listen_live_audio",
+    "module": "Tools/live_audio_hub.py",
+    "categoryId": "media-creative",
+    "description": "Directly listen to live PC/system audio (YouTube, call, meeting, music) or microphone and transcribe, summarize, or answer a question about what wa...",
+    "args": [
+      "duration_sec",
+      "source",
+      "mode",
+      "question",
+      "language"
+    ]
+  },
+  {
+    "id": 424,
+    "name": "talk_to_ai_live",
+    "module": "Tools/live_audio_hub.py",
+    "categoryId": "memory-learning",
+    "description": "Hold a live multi-turn AI-to-AI conversation/debate/brainstorm between Nova and another AI (auto-selects Groq, OpenRouter, local Ollama, or a secon...",
+    "args": [
+      "topic",
+      "partner_persona",
+      "turns",
+      "partner_provider",
+      "language"
+    ]
+  },
+  {
+    "id": 425,
+    "name": "control_system_setting",
+    "module": "Tools/system_settings.py",
+    "categoryId": "windows-control",
+    "description": "Directly control Windows 10/11 system settings or open any Windows Settings page.",
+    "args": [
+      "setting",
+      "action",
+      "value"
+    ]
+  },
+  {
+    "id": 426,
+    "name": "calculate_date_difference",
+    "module": "Tools/time_volume_bright.py",
+    "categoryId": "windows-control",
+    "description": "Calculate the exact number of days, weeks, months, and years between two dates. Supports full dates ('2026-06-15', '15/06/2026', 'June 15, 2026'),...",
+    "args": [
+      "start_date",
+      "end_date"
     ]
   }
 ];

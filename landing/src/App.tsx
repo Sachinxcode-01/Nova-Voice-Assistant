@@ -472,7 +472,7 @@ export function App() {
                   Voice &amp; Windows.
                 </h1>
                 <p>
-                  Real-time Gemini 3.1 voice, humanlike thinking, universal AI summarizers, local RAG, and 422 desktop tools.
+                  Real-time Gemini 3.1 voice, humanlike thinking, universal AI summarizers, local RAG, and 426 desktop tools.
                 </p>
                 <div className="cta">
                   <a
@@ -503,7 +503,7 @@ export function App() {
                   <svg viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M1 5q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0zm0 7q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0z" />
                   </svg>
-                  422 Tools
+                  426 Tools
                 </span>
                 <span>
                   <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -621,7 +621,7 @@ export function App() {
                       <source srcSet={bannerWebpSrc} type="image/webp" />
                       <img
                         src={bannerPngSrc}
-                        alt="Nova Voice Assistant Neural Orb, LiveKit Realtime Voice, Gemini Vision, AI Summarizers, and 422 PC automation tools"
+                        alt="Nova Voice Assistant Neural Orb, LiveKit Realtime Voice, Gemini Vision, AI Summarizers, and 426 PC automation tools"
                         width={1344}
                         height={756}
                         loading="lazy"
@@ -654,7 +654,7 @@ export function App() {
               fallback={
                 <section id="tools" className="section section--compact">
                   <div className="container">
-                    <p className="lead">Loading 422 assistant tools...</p>
+                    <p className="lead">Loading 426 assistant tools...</p>
                   </div>
                 </section>
               }

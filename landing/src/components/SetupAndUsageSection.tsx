@@ -94,7 +94,7 @@ const PROCESS_PIPELINE = [
   {
     step: '03',
     tag: 'Tool Dispatch',
-    title: '422 Modular Windows Tools',
+    title: '426 Modular Windows Tools',
     detail:
     'Dispatches verified calls across 14 suites (AI Summarizers for video/PDF/photo/audio/DOCX/Excel, SM-2 Flashcards, Antigravity IDE/CLI, RAG, Maps, Shopping, Continuity, Remote, Singing, VS Code) with live console diffs.',
   },

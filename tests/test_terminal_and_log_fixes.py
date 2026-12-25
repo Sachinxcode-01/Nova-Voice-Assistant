@@ -42,4 +42,16 @@ def test_agent_ast_and_banner_helpers_present() -> None:
     assert "_format_wrapped_turn" in src
     assert "_format_tool_log" in src
     assert "last_logged_nova" in src
+    assert "last_tool_at" in src
     assert "╭" in src and "╰" in src
+
+
+def test_truth_verifier_skips_identity_claims() -> None:
+    import asyncio
+    from Tools import truth_verifier
+
+    res = asyncio.run(truth_verifier.verify_user_claim("You are Sachin."))
+    assert "SKIP_TRUTH_CHECK" in res
+    assert "Voice ID" in res
+    res2 = asyncio.run(truth_verifier.verify_user_claim("hum donon same hai"))
+    assert "SKIP_TRUTH_CHECK" in res2

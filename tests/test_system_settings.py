@@ -97,4 +97,4 @@ def test_system_settings_registered_in_agent() -> None:
     ]
     assert "control_system_setting" in items
     assert len(items) == len(set(items))
-    assert len(items) == 426
+    assert len(items) == 429

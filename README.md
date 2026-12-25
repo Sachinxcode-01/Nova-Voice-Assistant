@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Built by Sachin**  
-A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 3.1 Flash Live Realtime, Hybrid Screen & Camera Vision, Emotion & Presence Intelligence, Local Hybrid RAG, Cross‑Device Continuity, and **426 Windows automation tools** — running with a Chrome/Browser UI (7 WebGL2 orb editions) synchronized with a live diagnostic console.
+A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 3.1 Flash Live Realtime, Hybrid Screen & Camera Vision, Emotion & Presence Intelligence, Local Hybrid RAG, Cross‑Device Continuity, and **429 Windows automation tools** — running with a Chrome/Browser UI (7 WebGL2 orb editions) synchronized with a live diagnostic console.
 
 ---
 
@@ -70,7 +70,7 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
 - **Singing Engine & Audio Studio (`singing_engine.py`, `Tools/audio_studio.py`, `Tools/sing_song.py`):** local/Spotify/YouTube discovery, time‑synced `.lrc` lyrics + live karaoke overlay, AI song covers (audio‑separator + RVC v2) & custom lyrics (ACE‑Step 1.5 / Bark fallback), SHA‑256 song cache, real‑time regional translator, meeting summarizer, story/PDF narrator, and procedural offline focus soundscapes (rain, brown noise, café hum, soft pad)
 - **Companion, Routines & Banter (`Tools/companion_tools.py`, `Tools/roast_friend.py`):** mood‑aware check‑ins, voice macros/routines, interactive language/interview coach, and situational, opt‑out‑respecting friend roasting with anti‑repetition memory
 
-### 7. 426 Desktop, Developer, Document & Security Tools (`Tools/`)
+### 7. 429 Desktop, Developer, Document & Security Tools (`Tools/`)
 - **Windows, UIA & Power Control:** open apps/websites, list/focus/resize windows, mouse/keyboard/UIA hooks, smooth scrolling, volume/brightness/system status/weather, power actions, OCR text click/find, clipboard history, IDE error watcher, reminder history, morning brief & calendar
 - **Developer Mode & VS Code Suite:** one‑command `turn_on_developer_mode`, 75+ VS Code editor/Git/terminal/debug/refactor tools, AI code fixer, multi‑file code generator & runner, HTML/CSS/JS website builder
 - **Complete PDF Suite (31+ tools, `Tools/pdf_suite.py`):** iLovePDF‑style local tools — merge, split, compress, Office↔PDF, edit, sign, watermark, rotate, HTML/scan→PDF, unlock/protect, organize, PDF/A, repair, page numbers, OCR, compare, redact, crop, forms, summarize, translate, PDF→Markdown, plus Excel automation
@@ -92,6 +92,7 @@ In the Windows app, open **Settings → API Keys & Integrations** to save keys s
 | **Recommended** | `NOVA_HOME_CITY` | Default city for weather & morning brief (e.g. `Pune`) |
 | **Optional** | `OPENROUTER_API_KEY` | Extra vision/LLM fallback (falls back to Gemini / local Ollama) |
 | **Optional** | `YOUTUBE_API_KEY` | Richer YouTube search metadata |
+| **Optional** | `CRICKETDATA_API_KEY` | Live cricket scores, scorecards, match summaries & alerts (`cricketdata.org`) |
 | **Optional** | `GMAIL_ID` + `APP_PASS` *(or `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD`)* | Read unread mail & draft-confirm send via Gmail — **use a Google App Password**, never your main Gmail password |
 | **Optional** | `GOOGLE_CALENDAR_ICS` | Private Google Calendar `.ics` feed (supports recurring events) |
 | **Optional** | `DEEPSEEK_API_KEY`, `ZAI_API_KEY`, `MINIMAX_API_KEY`, `ATLASCLOUD_API_KEY` | Additional text/reasoning failover providers |

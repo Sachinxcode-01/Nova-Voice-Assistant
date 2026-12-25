@@ -738,6 +738,20 @@ async def verify_user_claim(claim: str, source: str = "auto") -> str:
     """
     if not is_truth_check_enabled():
         return "Truth verification is currently disabled."
+    # Identity claims ("I am Sachin", "you are Sachin") should use Voice ID, never slow screen analysis.
+    if re.search(
+        r"\b(?:i\s+am|i'?m|you\s+are|we\s+are\s+the\s+same|main\s+hi|hum\s+donon?\s+same)\b",
+        (claim or "").strip(),
+        re.I,
+    ) and not re.search(
+        r"\b(?:studying|reading|coding|working|playing|watching|eating|drinking|holding|sitting|closed|opened|sleeping)\b",
+        (claim or "").strip(),
+        re.I,
+    ):
+        return (
+            "SKIP_TRUTH_CHECK: Identity claims are verified by Voice ID (voice_id_status), "
+            "not screen or camera analysis. Answer naturally using Voice ID instead."
+        )
     res = await truth_verifier.verify_claim(
         claim=claim,
         source=source,

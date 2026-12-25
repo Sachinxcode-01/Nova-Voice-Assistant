@@ -49,3 +49,4 @@ lancedb
 fastembed
 watchdog
 python-telegram-bot
+python-espncricinfo
