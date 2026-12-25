@@ -16,7 +16,7 @@ import logging
 import os
 import re
 import subprocess
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from livekit.agents import function_tool
 
@@ -248,7 +248,9 @@ def _control_dark_mode_sync(action: str) -> str:
     reg_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
     if action == "status":
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_READ) as k:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_READ
+            ) as k:
                 apps, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
                 sys_t, _ = winreg.QueryValueEx(k, "SystemUsesLightTheme")
             mode = "Light" if apps else "Dark"
@@ -257,7 +259,9 @@ def _control_dark_mode_sync(action: str) -> str:
         except OSError as exc:
             return f"❌ Could not read Windows theme: {exc}"
 
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+    with winreg.OpenKey(
+        winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE
+    ) as k:
         try:
             cur_apps, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
         except OSError:
@@ -291,10 +295,22 @@ def _control_screen_timeout_sync(action: str, value: str) -> str:
     if not digits:
         return "❌ Specify screen timeout minutes (1–120), e.g. value='10'."
     mins = max(1, min(int(digits.group(1)), 120))
-    p1 = subprocess.run(["powercfg", "/change", "monitor-timeout-ac", str(mins)], capture_output=True, text=True, check=False)
-    p2 = subprocess.run(["powercfg", "/change", "monitor-timeout-dc", str(mins)], capture_output=True, text=True, check=False)
+    p1 = subprocess.run(
+        ["powercfg", "/change", "monitor-timeout-ac", str(mins)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    p2 = subprocess.run(
+        ["powercfg", "/change", "monitor-timeout-dc", str(mins)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if p1.returncode != 0 or p2.returncode != 0:
-        err = (p1.stderr or p2.stderr or p1.stdout or p2.stdout or "powercfg failed").strip()
+        err = (
+            p1.stderr or p2.stderr or p1.stdout or p2.stdout or "powercfg failed"
+        ).strip()
         return f"❌ Could not update screen timeout: {err[:250]}"
     return f"✅ Screen timeout set to **{mins} minute(s)** (plugged in & battery)."
 
@@ -375,7 +391,11 @@ async def control_system_setting(
         elif s in ("dark_mode", "theme") and a in ("on", "off", "toggle", "status"):
             res = await asyncio.to_thread(_control_dark_mode_sync, a)
         elif s == "screen_timeout" and a in ("status", "set", "on"):
-            res = await asyncio.to_thread(_control_screen_timeout_sync, "status" if a == "status" else "set", value)
+            res = await asyncio.to_thread(
+                _control_screen_timeout_sync,
+                "status" if a == "status" else "set",
+                value,
+            )
         elif s in SETTINGS_PAGES:
             # Pages Windows doesn't expose for silent toggling (e.g. airplane_mode, night_light, hotspot)
             extra = (
@@ -387,7 +407,12 @@ async def control_system_setting(
         else:
             res = _open_settings_page(s)
 
-        log_action("voice", "control_system_setting", {"setting": s, "action": a, "value": value}, res[:120])
+        log_action(
+            "voice",
+            "control_system_setting",
+            {"setting": s, "action": a, "value": value},
+            res[:120],
+        )
         return res
     except Exception as exc:
         return f"❌ System setting error ({s}/{a}): {exc}"
