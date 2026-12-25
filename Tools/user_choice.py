@@ -1,6 +1,9 @@
 import os
 import json
+import tempfile
+import threading
 from datetime import datetime
+from pathlib import Path
 from livekit.agents import function_tool
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -9,15 +12,42 @@ from typing import Optional, Dict, Any
 # User preferences file path
 USER_PREFS_FILE = os.path.join(os.path.expanduser("~"), "user_preferences.json")
 USER_INSTRUCTIONS_FILE = os.path.join(os.path.expanduser("~"), "user_instructions.json")
+_FILE_LOCK = threading.Lock()
+
+
+def _atomic_write_json(path: str, data: Dict) -> None:
+    """Write JSON atomically via temp file + os.replace so crashes can't corrupt it."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), prefix=".nova_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _user_reports_folder() -> str:
+    """Resolve reports folder without assuming OneDrive exists."""
+    home = Path.home()
+    onedrive_pic = home / "OneDrive" / "Pictures" / "nova_screenshots"
+    target = (onedrive_pic if onedrive_pic.exists() else home / "Documents" / "NovaReports") / "user_reports"
+    target.mkdir(parents=True, exist_ok=True)
+    return str(target)
 
 # ==================== USER PREFERENCES & INSTRUCTIONS SYSTEM ====================
 
-@function_tool()
 def load_user_preferences() -> Dict:
     """Load user preferences from JSON file"""
-    if os.path.exists(USER_PREFS_FILE):
-        with open(USER_PREFS_FILE, 'r', encoding='utf-8') as f:
-            return json.load(f)
+    with _FILE_LOCK:
+        if os.path.exists(USER_PREFS_FILE):
+            with open(USER_PREFS_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
     return {
         "user_name": None,
         "address_term": None,  # e.g., "sir ji", "bhaiya", "ma'am"
@@ -29,19 +59,18 @@ def load_user_preferences() -> Dict:
         "last_updated": datetime.now().isoformat()
     }
 
-@function_tool()
 def save_user_preferences(prefs_data: Dict):
-    """Save user preferences to JSON file"""
+    """Save user preferences to JSON file atomically"""
     prefs_data["last_updated"] = datetime.now().isoformat()
-    with open(USER_PREFS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(prefs_data, f, indent=2, ensure_ascii=False)
+    with _FILE_LOCK:
+        _atomic_write_json(USER_PREFS_FILE, prefs_data)
 
-@function_tool()
 def load_user_instructions() -> Dict:
     """Load all user instructions (behavioral changes) from JSON file"""
-    if os.path.exists(USER_INSTRUCTIONS_FILE):
-        with open(USER_INSTRUCTIONS_FILE, 'r', encoding='utf-8') as f:
-            return json.load(f)
+    with _FILE_LOCK:
+        if os.path.exists(USER_INSTRUCTIONS_FILE):
+            with open(USER_INSTRUCTIONS_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
     return {
         "instructions": [],
         "active_rules": {},
@@ -49,12 +78,11 @@ def load_user_instructions() -> Dict:
         "last_updated": datetime.now().isoformat()
     }
 
-@function_tool()
 def save_user_instructions(instructions_data: Dict):
-    """Save user instructions to JSON file"""
+    """Save user instructions to JSON file atomically"""
     instructions_data["last_updated"] = datetime.now().isoformat()
-    with open(USER_INSTRUCTIONS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(instructions_data, f, indent=2, ensure_ascii=False)
+    with _FILE_LOCK:
+        _atomic_write_json(USER_INSTRUCTIONS_FILE, instructions_data)
 
 
 @function_tool()
@@ -298,10 +326,8 @@ async def generate_instructions_report() -> str:
         prefs = load_user_preferences()
         instructions_data = load_user_instructions()
         
-        # Create reports folder
-        reports_folder = os.path.join(os.path.expanduser("~"), "OneDrive", "Pictures", "nova_screenshots", "user_reports")
-        if not os.path.exists(reports_folder):
-            os.makedirs(reports_folder)
+        # Create reports folder (works with or without OneDrive)
+        reports_folder = _user_reports_folder()
         
         # Generate filename
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")

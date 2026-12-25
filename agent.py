@@ -450,20 +450,19 @@ from Tools.user_choice import (
     add_user_instruction,
     set_user_preference,
     update_instruction_usage,
-    save_user_instructions,
-    save_user_preferences,
-    load_user_instructions,
-    load_user_preferences,
     generate_instructions_report,
     get_current_preferences,
     clear_all_preferences,
     deactivate_instruction,
 )
 from Tools.student_progeess import (
+    add_flashcard,
     generate_progress_report,
     add_topic_note,
     get_all_students,
+    get_due_flashcards,
     get_student_progress_summary,
+    review_flashcard,
     track_topic,
     mark_topic_complete,
 )
@@ -573,6 +572,8 @@ from Tools.memory_bank import forget_fact, recall_facts, remember_fact
 from Tools.nova_store import (
     archive_memory_turns,
     is_own_echo,
+    kv_get,
+    kv_set,
     log_action,
     redact,
     remember_said,
@@ -758,6 +759,7 @@ class UltimateAdvancedNova(Agent):
         self._scheduled_tasks: Dict[str, Dict[str, Any]] = {}
         self._scheduler_task: Optional[asyncio.Task] = None
         self._schedule_counter = 0
+        self._load_scheduled_tasks()
 
         self._current_session: Optional[AgentSession] = None
         self._chat_log_path = _get_log_path()
@@ -1033,10 +1035,6 @@ class UltimateAdvancedNova(Agent):
             set_user_preference,
             add_user_instruction,
             update_instruction_usage,
-            save_user_instructions,
-            save_user_preferences,
-            load_user_instructions,
-            load_user_preferences,
             generate_instructions_report,
             get_current_preferences,
             clear_all_preferences,
@@ -1044,6 +1042,9 @@ class UltimateAdvancedNova(Agent):
             track_topic,
             mark_topic_complete,
             add_topic_note,
+            add_flashcard,
+            get_due_flashcards,
+            review_flashcard,
             get_student_progress_summary,
             get_all_students,
             generate_progress_report,
@@ -1391,6 +1392,10 @@ class UltimateAdvancedNova(Agent):
                 )
         if self._reminder_task is None or self._reminder_task.done():
             self._reminder_task = asyncio.create_task(self._monitor_reminders())
+        if self._scheduled_tasks and (
+            self._scheduler_task is None or self._scheduler_task.done()
+        ):
+            self._scheduler_task = asyncio.create_task(self._monitor_scheduled_tasks())
         try:
             import tools
 
@@ -1515,6 +1520,10 @@ class UltimateAdvancedNova(Agent):
     def ensure_reminder_loop(self) -> None:
         if self._reminder_task is None or self._reminder_task.done():
             self._reminder_task = asyncio.create_task(self._monitor_reminders())
+        if self._scheduled_tasks and (
+            self._scheduler_task is None or self._scheduler_task.done()
+        ):
+            self._scheduler_task = asyncio.create_task(self._monitor_scheduled_tasks())
 
     def add_reminder(
         self,
@@ -1624,8 +1633,58 @@ class UltimateAdvancedNova(Agent):
                 pass
 
     # =========================
-    # SCHEDULED TASKS SYSTEM
+    # SCHEDULED TASKS SYSTEM (PERSISTED IN nova.db)
     # =========================
+
+    _TASKS_KV_KEY = "scheduled_tasks_v1"
+
+    def _load_scheduled_tasks(self) -> None:
+        try:
+            raw = kv_get(self._TASKS_KV_KEY)
+            if not raw:
+                return
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                return
+            max_idx = 0
+            for tid, task in data.items():
+                if not isinstance(task, dict):
+                    continue
+                sched_iso = task.get("schedule_time")
+                if not sched_iso:
+                    continue
+                created_iso = task.get("created") or datetime.now().isoformat()
+                self._scheduled_tasks[str(tid)] = {
+                    "task_description": str(task.get("task_description", "")),
+                    "schedule_time": datetime.fromisoformat(sched_iso),
+                    "tool_name": str(task.get("tool_name", "")),
+                    "tool_parameters": str(task.get("tool_parameters", "")),
+                    "created": datetime.fromisoformat(created_iso),
+                }
+                if str(tid).startswith("task_"):
+                    try:
+                        max_idx = max(max_idx, int(str(tid).split("_", 1)[1]) + 1)
+                    except ValueError:
+                        pass
+            self._schedule_counter = max(self._schedule_counter, max_idx)
+        except Exception as exc:
+            logger.debug("Scheduled tasks load skipped: %s", exc)
+
+    def _save_scheduled_tasks(self) -> None:
+        try:
+            serializable = {
+                tid: {
+                    "task_description": t["task_description"],
+                    "schedule_time": t["schedule_time"].isoformat(),
+                    "tool_name": t["tool_name"],
+                    "tool_parameters": t["tool_parameters"],
+                    "created": t["created"].isoformat(),
+                }
+                for tid, t in self._scheduled_tasks.items()
+            }
+            kv_set(self._TASKS_KV_KEY, json.dumps(serializable, ensure_ascii=False))
+        except Exception as exc:
+            logger.debug("Scheduled tasks save skipped: %s", exc)
 
     def add_scheduled_task(
         self,
@@ -1643,19 +1702,33 @@ class UltimateAdvancedNova(Agent):
             "tool_parameters": tool_parameters,
             "created": datetime.now(),
         }
-        if self._scheduler_task is None or self._scheduler_task.done():
-            self._scheduler_task = asyncio.create_task(self._monitor_scheduled_tasks())
+        self._save_scheduled_tasks()
+        try:
+            asyncio.get_running_loop()
+            if self._scheduler_task is None or self._scheduler_task.done():
+                self._scheduler_task = asyncio.create_task(self._monitor_scheduled_tasks())
+        except RuntimeError:
+            pass
         return task_id
 
     def get_scheduled_tasks(self) -> Dict[str, Dict[str, Any]]:
         return self._scheduled_tasks.copy()
 
     def cancel_scheduled_task(self, task_id: str) -> bool:
-        return self._scheduled_tasks.pop(task_id, None) is not None
+        removed = self._scheduled_tasks.pop(task_id, None) is not None
+        if removed:
+            self._save_scheduled_tasks()
+        return removed
 
     async def _monitor_scheduled_tasks(self):
         while True:
             try:
+                if not self._scheduled_tasks:
+                    break
+                # Wait until a live session exists before popping due tasks so nothing drops silently
+                if self._current_session is None:
+                    await asyncio.sleep(5)
+                    continue
                 now = datetime.now()
                 due = [
                     (tid, t)
@@ -1664,6 +1737,7 @@ class UltimateAdvancedNova(Agent):
                 ]
                 for task_id, task in due:
                     self._scheduled_tasks.pop(task_id, None)
+                    self._save_scheduled_tasks()
                     await self._run_scheduled_task(task_id, task)
                 if not self._scheduled_tasks:
                     break

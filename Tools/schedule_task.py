@@ -2,63 +2,45 @@ import re
 from datetime import datetime, timedelta
 from livekit.agents import function_tool
 
-def parse_schedule_time(time_str: str) -> datetime:
-    """Parse schedule time string to datetime"""
-    time_str = time_str.lower().strip()
+def parse_schedule_time(time_str: str) -> datetime | None:
+    """Parse schedule time string to datetime."""
+    time_str = (time_str or "").lower().strip()
     now = datetime.now()
-    
-    # Today at specific time
-    time_match = re.search(r'(\d{1,2}):(\d{2})\s*(am|pm)?', time_str)
-    if time_match:
-        hour = int(time_match.group(1))
-        minute = int(time_match.group(2))
-        am_pm = time_match.group(3)
-        
-        # Convert to 24-hour format
-        if am_pm == 'pm' and hour < 12:
-            hour += 12
-        elif am_pm == 'am' and hour == 12:
-            hour = 0
-            
-        schedule_time = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        
-        # If time already passed today, schedule for tomorrow
-        if schedule_time < now:
-            schedule_time += timedelta(days=1)
-            
-        return schedule_time
-    
-    # After X minutes/hours
+
+    # Relative offset: "after/in X minutes/hours"
     time_patterns = [
-        (r'after\s*(\d+)\s*minutes?', 60),
-        (r'after\s*(\d+)\s*hours?', 3600),
-        (r'in\s*(\d+)\s*minutes?', 60),
-        (r'in\s*(\d+)\s*hours?', 3600),
+        (r"(?:after|in)\s*(\d+)\s*minutes?", 60),
+        (r"(?:after|in)\s*(\d+)\s*hours?", 3600),
     ]
-    
     for pattern, multiplier in time_patterns:
         match = re.search(pattern, time_str)
         if match:
             seconds = int(match.group(1)) * multiplier
             return now + timedelta(seconds=seconds)
-    
-    # Tomorrow at specific time
-    if 'tomorrow' in time_str:
-        time_match = re.search(r'(\d{1,2}):(\d{2})\s*(am|pm)?', time_str)
-        if time_match:
-            hour = int(time_match.group(1))
-            minute = int(time_match.group(2))
-            am_pm = time_match.group(3)
-            
-            if am_pm == 'pm' and hour < 12:
-                hour += 12
-            elif am_pm == 'am' and hour == 12:
-                hour = 0
-                
-            schedule_time = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+    # Explicit clock time (respect "tomorrow" BEFORE checking past-time bump)
+    is_tomorrow = "tomorrow" in time_str
+    time_match = re.search(r"(\d{1,2}):(\d{2})\s*(am|pm)?", time_str)
+    if time_match:
+        hour = int(time_match.group(1))
+        minute = int(time_match.group(2))
+        am_pm = time_match.group(3)
+
+        if am_pm == "pm" and hour < 12:
+            hour += 12
+        elif am_pm == "am" and hour == 12:
+            hour = 0
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            return None
+
+        schedule_time = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if is_tomorrow:
             schedule_time += timedelta(days=1)
-            return schedule_time
-    
+        elif schedule_time < now:
+            # Time already passed today -> bump to tomorrow
+            schedule_time += timedelta(days=1)
+        return schedule_time
+
     return None
 
 @function_tool()
