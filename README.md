@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Built by Sachin**  
-A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 3.1 Flash Live Realtime, Hybrid Screen & Camera Vision, Emotion & Presence Intelligence, Local Hybrid RAG, Cross‑Device Continuity, and **420 Windows automation tools** — running with a Chrome/Browser UI (7 WebGL2 orb editions) synchronized with a live diagnostic console.
+A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 3.1 Flash Live Realtime, Hybrid Screen & Camera Vision, Emotion & Presence Intelligence, Local Hybrid RAG, Cross‑Device Continuity, and **421 Windows automation tools** — running with a Chrome/Browser UI (7 WebGL2 orb editions) synchronized with a live diagnostic console.
 
 ---
 
@@ -70,7 +70,7 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
 - **Singing Engine & Audio Studio (`singing_engine.py`, `Tools/audio_studio.py`, `Tools/sing_song.py`):** local/Spotify/YouTube discovery, time‑synced `.lrc` lyrics + live karaoke overlay, AI song covers (audio‑separator + RVC v2) & custom lyrics (ACE‑Step 1.5 / Bark fallback), SHA‑256 song cache, real‑time regional translator, meeting summarizer, story/PDF narrator, and procedural offline focus soundscapes (rain, brown noise, café hum, soft pad)
 - **Companion, Routines & Banter (`Tools/companion_tools.py`, `Tools/roast_friend.py`):** mood‑aware check‑ins, voice macros/routines, interactive language/interview coach, and situational, opt‑out‑respecting friend roasting with anti‑repetition memory
 
-### 7. 420 Desktop, Developer, Document & Security Tools (`Tools/`)
+### 7. 421 Desktop, Developer, Document & Security Tools (`Tools/`)
 - **Windows, UIA & Power Control:** open apps/websites, list/focus/resize windows, mouse/keyboard/UIA hooks, smooth scrolling, volume/brightness/system status/weather, power actions, OCR text click/find, clipboard history, IDE error watcher, reminder history, morning brief & calendar
 - **Developer Mode & VS Code Suite:** one‑command `turn_on_developer_mode`, 75+ VS Code editor/Git/terminal/debug/refactor tools, AI code fixer, multi‑file code generator & runner, HTML/CSS/JS website builder
 - **Complete PDF Suite (31+ tools, `Tools/pdf_suite.py`):** iLovePDF‑style local tools — merge, split, compress, Office↔PDF, edit, sign, watermark, rotate, HTML/scan→PDF, unlock/protect, organize, PDF/A, repair, page numbers, OCR, compare, redact, crop, forms, summarize, translate, PDF→Markdown, plus Excel automation
@@ -118,7 +118,7 @@ In the Windows app, open **Settings → API Keys & Integrations** to save keys s
 
 ```text
 .
-├── agent.py                     # LiveKit Agents worker (420 tools, Gemini 3.1 Live, event bridge)
+├── agent.py                     # LiveKit Agents worker (421 tools, Gemini 3.1 Live, event bridge)
 ├── prompts.py                   # Humanlike prompt builder, emotion/presence/night-mode injection
 ├── instant_router.py            # Fast local shortcut router for common voice intents
 ├── safety_gate.py               # Global Esc×2 abort, 4 safety modes, confirmation & OTP gate
@@ -213,7 +213,7 @@ End users only need to run `NovaVoiceAssistant-Setup.exe`, complete the first‑
 | **AI / Voice** | LiveKit Agents, Google Gemini 3.1 Flash Live (`gemini-3.1-flash-live-preview`), OpenRouter Vision, Ollama (local fallback), Tesseract OCR, FastEmbed ONNX + LanceDB (Local RAG), WeSpeaker ResNet34 (Voice ID) |
 | **Frontend** | SolidJS 1.9+, Tailwind CSS v4, Vite 6, Three.js 0.175 + 7 WebGL2 orb editions, lucide-solid icons |
 | **Backend** | Python, aiohttp, PyInstaller, Inno Setup 6, Windows DPAPI, SQLite (`nova.db`) |
-| **Desktop Automation** | 420 tools in `Tools/` (pyautogui, pygetwindow, UIA, win32com, mss, pytesseract, PyMuPDF, FFmpeg, Playwright, httpx) |
+| **Desktop Automation** | 421 tools in `Tools/` (pyautogui, pygetwindow, UIA, win32com, mss, pytesseract, PyMuPDF, FFmpeg, Playwright, httpx) |
 | **Media** | WebRTC, Web Audio API, MediaRecorder, Opus/VP8 audio codecs |
 | **Packaging** | PyInstaller (one‑folder exe), Inno Setup 6 (installer), `nova.spec` build spec |
 
