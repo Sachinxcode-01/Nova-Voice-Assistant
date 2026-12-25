@@ -161,17 +161,17 @@ export function ToolsCatalogSection({
           <AnimatedHeading
             as="h2"
             id="tools-heading"
-            text="All 375 assistant tools organized by capability."
-            highlightWords={['375', 'assistant', 'tools']}
+            text="All 422 assistant tools organized by capability."
+            highlightWords={['422', 'assistant', 'tools']}
             className="section-head__title"
           />
           <p className="section-head__lead lead">
-            Every function registered in agent.py is indexed below across 14 specialized Windows automation suites — including PDF, Media/FFmpeg, Local RAG, Continuity, Maps, Shopping, Singing, and Security.
+            Every function registered in agent.py is indexed below across 14 specialized Windows automation suites — including AI Video &amp; File Summarizers, SM-2 Flashcards, Antigravity IDE, PDF, Media/FFmpeg, Local RAG, Continuity, Maps, Shopping, Singing, and Security.
           </p>
         </div>
 
         {/* Category Overview Bento Strip */}
-        <div className="tools-suite-strip" role="tablist" aria-label="375 assistant tool categories">
+        <div className="tools-suite-strip" role="tablist" aria-label="422 assistant tool categories">
           <button
             type="button"
             role="tab"
@@ -185,7 +185,7 @@ export function ToolsCatalogSection({
               </span>
               <span className="suite-filter-card__count">{ALL_375_TOOLS.length}</span>
             </div>
-            <span className="suite-filter-card__name">All 375 Tools</span>
+            <span className="suite-filter-card__name">All 422 Tools</span>
           </button>
 
           {TOOL_SUITE_CATEGORIES.map((cat) => {
@@ -222,8 +222,8 @@ export function ToolsCatalogSection({
               <input
                 type="search"
                 className="tools-search-input"
-                placeholder="Search 375 tools by name, module, or argument (e.g. pdf, rag, maps, continuity, sing)..."
-                aria-label="Search 375 assistant tools"
+                placeholder="Search 422 tools by name, module, or argument (e.g. summarize, flashcard, antigravity, pdf, rag)..."
+                aria-label="Search 422 assistant tools"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />

@@ -124,7 +124,7 @@ export const ORB_STATES: OrbStateSpec[] = [
   {
     id: 'tool',
     label: 'Tool call',
-    telemetry: 'state: tool  registry: 375 Windows modules  rings: active',
+    telemetry: 'state: tool  registry: 422 Windows modules  rings: active',
     morph: 0.38,
     ring: 1.0,
     spin: 1.25,
@@ -177,7 +177,7 @@ export const NOVA_WORKFLOW_STEPS: TraceStep[] = [
   },
   {
     actor: 'Tool dispatch',
-    detail: 'agent.py routes across 375 tools: PDF, Media, RAG, Maps, Shopping, Continuity, VS Code, and Excel.',
+    detail: 'agent.py routes across 422 tools: AI Summarizers, Video/PDF/Excel/Photo/Audio, Antigravity IDE, RAG, Maps, Shopping, Flashcards, and VS Code.',
   },
   {
     actor: 'Live telemetry',
@@ -188,9 +188,9 @@ export const NOVA_WORKFLOW_STEPS: TraceStep[] = [
 export const PINNED_MOMENTS: PinnedMoment[] = [
   {
     id: 'voice',
-    title: 'Emotion-aware native audio & presence',
+    title: 'Humanlike thinking, native audio & presence',
     summary:
-      'Bidirectional streaming voice runs over LiveKit WebRTC and Gemini 3.1 Flash Live with real-time emotion tracking (verbal cues + acoustic VoiceToneAnalyzer), human presence (greetings, resume, repair, day rhythm, recap), intelligent Night Mode (22:00–00:00), and five voice pillars across English, Hindi/Hinglish, and Kannada.',
+      'Bidirectional streaming voice runs over LiveKit WebRTC and Gemini 3.1 Flash Live with real human thinking & talking context (silent room-reading, natural thinking cadence, organic rhythm, memory weaving, self-repair), real-time emotion tracking, human presence, and automatic Night Mode (22:00–00:00) across English, Hindi/Hinglish, and Kannada.',
     source: 'agent.py  emotion_engine.py  night_mode.py  human_presence.py',
     pipeline: 'LiveKit WebRTC -> Gemini 3.1 Flash Live',
     fallback: 'Ollama + local TTS / instant router',
@@ -199,10 +199,10 @@ export const PINNED_MOMENTS: PinnedMoment[] = [
   },
   {
     id: 'vision',
-    title: 'Hybrid vision, RAG & rich HUD drawers',
+    title: 'Universal AI summarizers, vision & RAG',
     summary:
-      'DPI-aware mss capture pairs with OpenRouter/Gemini Vision (Ollama and Tesseract OCR fallback). Interactive HUD drawers connect local hybrid RAG search (FastEmbed ONNX + LanceDB), Google Maps 3D flyovers, and Flipkart/Amazon.in/AJIO shopping co-pilot with hard checkout blocks.',
-    source: 'screen_analyzer.py  local_rag_tool.py  google_maps_tool.py  ecommerce_tool.py',
+      'Summarize PDFs (incl. scanned pages), photos, audio, Word, Excel/CSV, PowerPoint, YouTube/local videos, webpages, and code via Gemini with offline fallbacks — plus optional SM-2 spaced-repetition flashcards. Paired with DPI-aware mss vision, local hybrid RAG (FastEmbed + LanceDB), Maps 3D, and Flipkart/Amazon.in/AJIO shopping.',
+    source: 'universal_summarizer.py  video_summarizer.py  student_progeess.py  local_rag_tool.py',
     pipeline: 'mss + FastEmbed/LanceDB -> Drawers',
     fallback: 'Ollama vision -> Tesseract OCR',
     latencyLabel: 'DPI-aware + offline RAG',
@@ -270,6 +270,9 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
     response: 'Extracted section four answers and exported the workbook via document_converter.',
     toolCall: '[TOOL] pdf_reader -> excel_data_entery -> document_converter',
     modules: [
+      { file: 'Tools/universal_summarizer.py', purpose: 'AI summarizer for PDF, photo, audio, DOCX, Excel/CSV, PPTX, URL, and code' },
+      { file: 'Tools/video_summarizer.py', purpose: 'YouTube & local video AI summarizer with timestamps and offline fallback' },
+      { file: 'Tools/student_progeess.py', purpose: 'Topic tracking, DOCX progress reports, and SM-2 spaced-repetition flashcards' },
       { file: 'pdf_reader.py', purpose: 'Solve questions and generate structured PDFs' },
       { file: 'excel_data_entery.py', purpose: 'Read and populate Excel workbook rows' },
       { file: 'document_converter.py', purpose: 'Convert Word, Excel, PowerPoint, and images to PDF' },

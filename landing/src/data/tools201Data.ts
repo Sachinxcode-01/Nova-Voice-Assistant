@@ -1,4 +1,4 @@
-// Auto-verified registry of all 375 Python function tools registered in agent.py
+// Auto-verified registry of all 422 Python function tools registered in agent.py
 
 export type ToolCategoryIconKey =
   | 'code'
@@ -496,7 +496,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "name": "open_folder",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
-    "description": "Open any folder in Windows File Explorer. Works 100% \u2014 never opens Notepad.",
+    "description": "Open any folder in Windows File Explorer. Works 100% — never opens Notepad.",
     "args": [
       "path"
     ]
@@ -2645,42 +2645,6 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
   },
   {
     "id": 238,
-    "name": "save_user_instructions",
-    "module": "Tools/user_choice.py",
-    "categoryId": "memory-learning",
-    "description": "Save user instructions to JSON file.",
-    "args": [
-      "instructions_data"
-    ]
-  },
-  {
-    "id": 239,
-    "name": "save_user_preferences",
-    "module": "Tools/user_choice.py",
-    "categoryId": "memory-learning",
-    "description": "Save user preferences to JSON file.",
-    "args": [
-      "prefs_data"
-    ]
-  },
-  {
-    "id": 240,
-    "name": "load_user_instructions",
-    "module": "Tools/user_choice.py",
-    "categoryId": "memory-learning",
-    "description": "Load all user instructions (behavioral changes) from JSON file.",
-    "args": []
-  },
-  {
-    "id": 241,
-    "name": "load_user_preferences",
-    "module": "Tools/user_choice.py",
-    "categoryId": "memory-learning",
-    "description": "Load user preferences from JSON file.",
-    "args": []
-  },
-  {
-    "id": 242,
     "name": "generate_instructions_report",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -2688,7 +2652,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 243,
+    "id": 239,
     "name": "get_current_preferences",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -2696,7 +2660,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 244,
+    "id": 240,
     "name": "clear_all_preferences",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -2706,7 +2670,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 245,
+    "id": 241,
     "name": "deactivate_instruction",
     "module": "Tools/user_choice.py",
     "categoryId": "memory-learning",
@@ -2717,7 +2681,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 246,
+    "id": 242,
     "name": "track_topic",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -2729,7 +2693,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 247,
+    "id": 243,
     "name": "mark_topic_complete",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -2740,7 +2704,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 248,
+    "id": 244,
     "name": "add_topic_note",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -2752,7 +2716,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 249,
+    "id": 245,
     "name": "get_student_progress_summary",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -2762,7 +2726,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 250,
+    "id": 246,
     "name": "get_all_students",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -2770,7 +2734,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 251,
+    "id": 247,
     "name": "generate_progress_report",
     "module": "Tools/student_progeess.py",
     "categoryId": "memory-learning",
@@ -2780,7 +2744,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 252,
+    "id": 248,
     "name": "vscode_open_folder_new_window",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2790,7 +2754,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 253,
+    "id": 249,
     "name": "vscode_open_file_quick",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2800,7 +2764,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 254,
+    "id": 250,
     "name": "vscode_explain_current_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2808,7 +2772,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 255,
+    "id": 251,
     "name": "vscode_get_current_file_path",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2816,7 +2780,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 256,
+    "id": 252,
     "name": "vscode_replace_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2827,7 +2791,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 257,
+    "id": 253,
     "name": "vscode_append_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2838,7 +2802,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 258,
+    "id": 254,
     "name": "vscode_search_project",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2848,7 +2812,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 259,
+    "id": 255,
     "name": "vscode_go_to_symbol",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2858,7 +2822,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 260,
+    "id": 256,
     "name": "vscode_format_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2866,7 +2830,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 261,
+    "id": 257,
     "name": "vscode_install_python_packages",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -2876,7 +2840,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 262,
+    "id": 258,
     "name": "vscode_create_venv",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -2886,7 +2850,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 263,
+    "id": 259,
     "name": "vscode_comment_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2898,7 +2862,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 264,
+    "id": 260,
     "name": "vscode_uncomment_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2910,7 +2874,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 265,
+    "id": 261,
     "name": "vscode_copy_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2922,7 +2886,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 266,
+    "id": 262,
     "name": "vscode_duplicate_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2934,7 +2898,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 267,
+    "id": 263,
     "name": "vscode_find_replace",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2946,7 +2910,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 268,
+    "id": 264,
     "name": "vscode_git_commit_push",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -2956,7 +2920,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 269,
+    "id": 265,
     "name": "vscode_open_recent",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2964,7 +2928,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 270,
+    "id": 266,
     "name": "vscode_go_to_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2974,7 +2938,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 271,
+    "id": 267,
     "name": "vscode_save_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2982,7 +2946,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 272,
+    "id": 268,
     "name": "vscode_save_all",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2990,7 +2954,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 273,
+    "id": 269,
     "name": "vscode_close_tab",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -2998,7 +2962,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 274,
+    "id": 270,
     "name": "vscode_split_editor",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3006,7 +2970,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 275,
+    "id": 271,
     "name": "vscode_toggle_sidebar",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3014,7 +2978,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 276,
+    "id": 272,
     "name": "vscode_toggle_terminal",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3022,7 +2986,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 277,
+    "id": 273,
     "name": "vscode_run_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3030,7 +2994,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 278,
+    "id": 274,
     "name": "vscode_debug_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3038,7 +3002,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 279,
+    "id": 275,
     "name": "vscode_open_extensions",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3046,7 +3010,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 280,
+    "id": 276,
     "name": "vscode_install_extension",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3056,7 +3020,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 281,
+    "id": 277,
     "name": "vscode_list_extensions",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3064,7 +3028,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 282,
+    "id": 278,
     "name": "vscode_open_settings",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3072,7 +3036,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 283,
+    "id": 279,
     "name": "vscode_open_keybindings",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3080,7 +3044,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 284,
+    "id": 280,
     "name": "vscode_zen_mode",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3088,7 +3052,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 285,
+    "id": 281,
     "name": "vscode_new_terminal",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3096,7 +3060,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 286,
+    "id": 282,
     "name": "vscode_run_terminal_command",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3106,7 +3070,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 287,
+    "id": 283,
     "name": "vscode_reveal_in_explorer",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3114,7 +3078,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 288,
+    "id": 284,
     "name": "vscode_rename_symbol",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3124,7 +3088,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 289,
+    "id": 285,
     "name": "vscode_insert_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3134,7 +3098,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 290,
+    "id": 286,
     "name": "vscode_move_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3144,7 +3108,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 291,
+    "id": 287,
     "name": "vscode_select_all_occurrences",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3152,7 +3116,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 292,
+    "id": 288,
     "name": "vscode_fold_code",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3162,7 +3126,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 293,
+    "id": 289,
     "name": "vscode_toggle_line_comment",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3170,7 +3134,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 294,
+    "id": 290,
     "name": "vscode_toggle_block_comment",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3178,7 +3142,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 295,
+    "id": 291,
     "name": "vscode_undo",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3186,7 +3150,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 296,
+    "id": 292,
     "name": "vscode_redo",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3194,7 +3158,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 297,
+    "id": 293,
     "name": "vscode_git_status",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3202,7 +3166,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 298,
+    "id": 294,
     "name": "vscode_git_pull",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3210,7 +3174,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 299,
+    "id": 295,
     "name": "vscode_git_log",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3218,7 +3182,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 300,
+    "id": 296,
     "name": "vscode_new_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3226,7 +3190,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 301,
+    "id": 297,
     "name": "vscode_open_file_by_path",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3236,7 +3200,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 302,
+    "id": 298,
     "name": "vscode_read_lines",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3248,7 +3212,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 303,
+    "id": 299,
     "name": "vscode_insert_code_at_line",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3260,7 +3224,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 304,
+    "id": 300,
     "name": "vscode_file_stats",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3270,7 +3234,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 305,
+    "id": 301,
     "name": "vscode_search_in_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3281,7 +3245,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 306,
+    "id": 302,
     "name": "vscode_list_symbols",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3291,7 +3255,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 307,
+    "id": 303,
     "name": "vscode_rename_variable",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3303,7 +3267,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 308,
+    "id": 304,
     "name": "vscode_add_import",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3314,7 +3278,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 309,
+    "id": 305,
     "name": "vscode_diff_files",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3325,7 +3289,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 310,
+    "id": 306,
     "name": "vscode_run_python_file",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3335,7 +3299,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 311,
+    "id": 307,
     "name": "vscode_create_file_with_content",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3347,7 +3311,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 312,
+    "id": 308,
     "name": "vscode_zoom",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3357,7 +3321,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 313,
+    "id": 309,
     "name": "vscode_toggle_word_wrap",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3365,7 +3329,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 314,
+    "id": 310,
     "name": "vscode_run_tests",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3375,7 +3339,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 315,
+    "id": 311,
     "name": "vscode_show_problems",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3383,7 +3347,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 316,
+    "id": 312,
     "name": "vscode_show_output",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3391,7 +3355,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 317,
+    "id": 313,
     "name": "vscode_add_cursor_above",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3399,7 +3363,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 318,
+    "id": 314,
     "name": "vscode_add_cursor_below",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3407,7 +3371,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 319,
+    "id": 315,
     "name": "vscode_git_new_branch",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3417,7 +3381,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 320,
+    "id": 316,
     "name": "vscode_git_switch_branch",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3427,7 +3391,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 321,
+    "id": 317,
     "name": "vscode_git_branches",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3435,7 +3399,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 322,
+    "id": 318,
     "name": "vscode_insert_snippet",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3446,7 +3410,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 323,
+    "id": 319,
     "name": "vscode_open_live_server",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-git-dev",
@@ -3454,7 +3418,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 324,
+    "id": 320,
     "name": "vscode_peek_definition",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3462,7 +3426,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 325,
+    "id": 321,
     "name": "vscode_go_to_definition",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3470,7 +3434,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 326,
+    "id": 322,
     "name": "vscode_trigger_intellisense",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3478,7 +3442,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 327,
+    "id": 323,
     "name": "vscode_toggle_minimap",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3486,7 +3450,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 328,
+    "id": 324,
     "name": "vscode_change_language",
     "module": "Tools/vs_code_contoller.py",
     "categoryId": "vscode-editor",
@@ -3496,7 +3460,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 329,
+    "id": 325,
     "name": "create_website",
     "module": "Tools/website_maker.py",
     "categoryId": "vscode-git-dev",
@@ -3509,7 +3473,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 330,
+    "id": 326,
     "name": "web_scraper",
     "module": "Tools/webScrping.py",
     "categoryId": "vscode-git-dev",
@@ -3519,7 +3483,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 331,
+    "id": 327,
     "name": "click_on_screen_text",
     "module": "Tools/click_on_text.py",
     "categoryId": "vision-ocr",
@@ -3532,7 +3496,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 332,
+    "id": 328,
     "name": "find_all_text_on_screen",
     "module": "Tools/click_on_text.py",
     "categoryId": "vision-ocr",
@@ -3545,7 +3509,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 333,
+    "id": 329,
     "name": "verify_ocr_setup",
     "module": "Tools/click_on_text.py",
     "categoryId": "vision-ocr",
@@ -3553,7 +3517,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 334,
+    "id": 330,
     "name": "create_batch",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -3565,7 +3529,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 335,
+    "id": 331,
     "name": "delete_item",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -3577,7 +3541,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 336,
+    "id": 332,
     "name": "move_item",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -3590,7 +3554,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 337,
+    "id": 333,
     "name": "search_files",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -3603,7 +3567,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 338,
+    "id": 334,
     "name": "open_common_folder",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -3613,7 +3577,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 339,
+    "id": 335,
     "name": "open_path_in_explorer",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -3623,7 +3587,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 340,
+    "id": 336,
     "name": "rename_item",
     "module": "Tools/create_folder.py",
     "categoryId": "files-explorer",
@@ -3635,7 +3599,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 341,
+    "id": 337,
     "name": "remember_fact",
     "module": "Tools/memory_bank.py",
     "categoryId": "memory-learning",
@@ -3645,7 +3609,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 342,
+    "id": 338,
     "name": "forget_fact",
     "module": "Tools/memory_bank.py",
     "categoryId": "memory-learning",
@@ -3655,7 +3619,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 343,
+    "id": 339,
     "name": "recall_facts",
     "module": "Tools/memory_bank.py",
     "categoryId": "memory-learning",
@@ -3665,7 +3629,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 344,
+    "id": 340,
     "name": "get_calendar_events",
     "module": "Tools/calendar_brief.py",
     "categoryId": "comms-telemetry",
@@ -3676,7 +3640,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 345,
+    "id": 341,
     "name": "add_calendar_event",
     "module": "Tools/calendar_brief.py",
     "categoryId": "comms-telemetry",
@@ -3688,7 +3652,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 346,
+    "id": 342,
     "name": "get_morning_brief",
     "module": "Tools/calendar_brief.py",
     "categoryId": "comms-telemetry",
@@ -3698,7 +3662,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 347,
+    "id": 343,
     "name": "search_places",
     "module": "Tools/google_maps_tool.py",
     "categoryId": "maps-shopping",
@@ -3711,7 +3675,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 348,
+    "id": 344,
     "name": "preview_place_3d",
     "module": "Tools/google_maps_tool.py",
     "categoryId": "maps-shopping",
@@ -3721,7 +3685,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 349,
+    "id": 345,
     "name": "get_route_briefing",
     "module": "Tools/google_maps_tool.py",
     "categoryId": "maps-shopping",
@@ -3734,7 +3698,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 350,
+    "id": 346,
     "name": "find_along_route",
     "module": "Tools/google_maps_tool.py",
     "categoryId": "maps-shopping",
@@ -3747,7 +3711,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 351,
+    "id": 347,
     "name": "send_route_via_whatsapp",
     "module": "Tools/google_maps_tool.py",
     "categoryId": "maps-shopping",
@@ -3758,7 +3722,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 352,
+    "id": 348,
     "name": "check_email",
     "module": "Tools/send_email.py",
     "categoryId": "comms-telemetry",
@@ -3768,7 +3732,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 353,
+    "id": 349,
     "name": "draft_email",
     "module": "Tools/send_email.py",
     "categoryId": "comms-telemetry",
@@ -3780,7 +3744,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 354,
+    "id": 350,
     "name": "get_app_usage",
     "module": "Tools/pc_maintenance.py",
     "categoryId": "security-maint",
@@ -3790,7 +3754,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 355,
+    "id": 351,
     "name": "close_app",
     "module": "Tools/pc_maintenance.py",
     "categoryId": "security-maint",
@@ -3800,7 +3764,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 356,
+    "id": 352,
     "name": "clean_temp_files",
     "module": "Tools/pc_maintenance.py",
     "categoryId": "security-maint",
@@ -3808,7 +3772,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 357,
+    "id": 353,
     "name": "list_startup_apps",
     "module": "Tools/pc_maintenance.py",
     "categoryId": "security-maint",
@@ -3816,7 +3780,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 358,
+    "id": 354,
     "name": "set_startup_app",
     "module": "Tools/pc_maintenance.py",
     "categoryId": "security-maint",
@@ -3827,7 +3791,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 359,
+    "id": 355,
     "name": "lock_pc",
     "module": "Tools/pc_maintenance.py",
     "categoryId": "security-maint",
@@ -3835,7 +3799,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 360,
+    "id": 356,
     "name": "system_health_check",
     "module": "Tools/pc_maintenance.py",
     "categoryId": "security-maint",
@@ -3843,7 +3807,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 361,
+    "id": 357,
     "name": "run_pilot_task",
     "module": "Tools/pilot_runner.py",
     "categoryId": "windows-control",
@@ -3853,7 +3817,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 362,
+    "id": 358,
     "name": "recon_scope",
     "module": "Tools/security_recon.py",
     "categoryId": "security-maint",
@@ -3866,7 +3830,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 363,
+    "id": 359,
     "name": "recon_scan",
     "module": "Tools/security_recon.py",
     "categoryId": "security-maint",
@@ -3877,7 +3841,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 364,
+    "id": 360,
     "name": "recon_report",
     "module": "Tools/security_recon.py",
     "categoryId": "security-maint",
@@ -3885,7 +3849,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 365,
+    "id": 361,
     "name": "nova_browser_open",
     "module": "Tools/browser_control.py",
     "categoryId": "security-maint",
@@ -3895,7 +3859,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 366,
+    "id": 362,
     "name": "nova_browser_read",
     "module": "Tools/browser_control.py",
     "categoryId": "security-maint",
@@ -3903,7 +3867,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 367,
+    "id": 363,
     "name": "nova_browser_click",
     "module": "Tools/browser_control.py",
     "categoryId": "security-maint",
@@ -3913,7 +3877,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 368,
+    "id": 364,
     "name": "nova_browser_type",
     "module": "Tools/browser_control.py",
     "categoryId": "security-maint",
@@ -3925,7 +3889,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 369,
+    "id": 365,
     "name": "voice_id_status",
     "module": "Tools/voice_id.py",
     "categoryId": "security-maint",
@@ -3933,7 +3897,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 370,
+    "id": 366,
     "name": "forget_my_voice",
     "module": "Tools/voice_id.py",
     "categoryId": "security-maint",
@@ -3941,7 +3905,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": []
   },
   {
-    "id": 371,
+    "id": 367,
     "name": "search_products",
     "module": "Tools/ecommerce_tool.py",
     "categoryId": "maps-shopping",
@@ -3954,7 +3918,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 372,
+    "id": 368,
     "name": "add_to_cart",
     "module": "Tools/ecommerce_tool.py",
     "categoryId": "maps-shopping",
@@ -3967,7 +3931,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 373,
+    "id": 369,
     "name": "track_product_price",
     "module": "Tools/ecommerce_tool.py",
     "categoryId": "maps-shopping",
@@ -3981,7 +3945,7 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 374,
+    "id": 370,
     "name": "shop_from_screen",
     "module": "Tools/ecommerce_tool.py",
     "categoryId": "maps-shopping",
@@ -3991,13 +3955,584 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     ]
   },
   {
-    "id": 375,
+    "id": 371,
     "name": "check_order_status",
     "module": "Tools/ecommerce_tool.py",
     "categoryId": "maps-shopping",
     "description": "Check recent Flipkart, Amazon.in, and AJIO shipping, delivery, and refund emails.",
     "args": [
       "store"
+    ]
+  },
+  {
+    "id": 372,
+    "name": "summarize_video",
+    "module": "Tools/video_summarizer.py",
+    "categoryId": "documents-pdf",
+    "description": "AI Video Summarizer for YouTube URLs or local video files (.mp4, .mkv, .webm, .mov, etc.).",
+    "args": [
+      "source",
+      "detail",
+      "language",
+      "question",
+      "save_flashcards",
+      "student_name"
+    ]
+  },
+  {
+    "id": 373,
+    "name": "summarize_file",
+    "module": "Tools/universal_summarizer.py",
+    "categoryId": "documents-pdf",
+    "description": "Universal AI Summarizer for PDF, Photo/Image, Audio, Word (.docx), Excel (.xlsx/.csv), PowerPoint (.pptx), Video (.mp4/.mkv/.webm), Web/YouTube URL...",
+    "args": [
+      "source",
+      "detail",
+      "language",
+      "question",
+      "save_flashcards",
+      "student_name"
+    ]
+  },
+  {
+    "id": 374,
+    "name": "verify_user_claim",
+    "module": "Tools/truth_verifier.py",
+    "categoryId": "vision-ocr",
+    "description": "Verify a concrete claim the USER made about what THEY are doing right now.",
+    "args": [
+      "claim",
+      "source"
+    ]
+  },
+  {
+    "id": 375,
+    "name": "play_song_bgm",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Play a song's real karaoke/instrumental BGM softly underneath Nova's voice (falls back to mood chords).",
+    "args": [
+      "song_name",
+      "artist",
+      "mood",
+      "volume"
+    ]
+  },
+  {
+    "id": 376,
+    "name": "stop_song_bgm",
+    "module": "Tools/audio_studio.py",
+    "categoryId": "media-creative",
+    "description": "Stop the background music / karaoke instrumental track.",
+    "args": []
+  },
+  {
+    "id": 377,
+    "name": "bytune_is_liked",
+    "module": "Tools/bytune.py",
+    "categoryId": "media-creative",
+    "description": "Check (read-only) whether the currently playing song in ByTune is liked or not.",
+    "args": []
+  },
+  {
+    "id": 378,
+    "name": "set_speaking_pace",
+    "module": "agent.py",
+    "categoryId": "memory-learning",
+    "description": "Switch Nova's speaking pace live: 'slow', 'natural', or 'brisk' (persists across restarts).",
+    "args": [
+      "pace"
+    ]
+  },
+  {
+    "id": 379,
+    "name": "add_flashcard",
+    "module": "Tools/student_progeess.py",
+    "categoryId": "memory-learning",
+    "description": "Create a spaced-repetition (SM-2) active-recall flashcard for a student.",
+    "args": [
+      "student_name",
+      "topic_name",
+      "question",
+      "answer"
+    ]
+  },
+  {
+    "id": 380,
+    "name": "get_due_flashcards",
+    "module": "Tools/student_progeess.py",
+    "categoryId": "memory-learning",
+    "description": "Return active-recall flashcards due for review right now (most overdue first).",
+    "args": [
+      "student_name",
+      "limit"
+    ]
+  },
+  {
+    "id": 381,
+    "name": "review_flashcard",
+    "module": "Tools/student_progeess.py",
+    "categoryId": "memory-learning",
+    "description": "Record an SM-2 flashcard review result and schedule the next review interval.",
+    "args": [
+      "student_name",
+      "card_id",
+      "quality"
+    ]
+  },
+  {
+    "id": 382,
+    "name": "identify_group_speaker",
+    "module": "Tools/group_speaker.py",
+    "categoryId": "security-maint",
+    "description": "Identify who is speaking in a group using `friends_voices/` voiceprints and conversation clues.",
+    "args": [
+      "spoken_text",
+      "speaker_hint"
+    ]
+  },
+  {
+    "id": 383,
+    "name": "manage_friend_voice",
+    "module": "Tools/group_speaker.py",
+    "categoryId": "security-maint",
+    "description": "Manage friend voice profiles inside `friends_voices/`. Actions: list, add, set_style, rebuild, remove.",
+    "args": [
+      "action",
+      "friend_name",
+      "aliases",
+      "style_notes",
+      "language",
+      "topics"
+    ]
+  },
+  {
+    "id": 384,
+    "name": "change_boss_name",
+    "module": "Tools/group_speaker.py",
+    "categoryId": "security-maint",
+    "description": "Change the fixed Boss/Owner name ONLY after the user explicitly asks and confirms.",
+    "args": [
+      "new_name",
+      "confirmed"
+    ]
+  },
+  {
+    "id": 385,
+    "name": "set_proactive_nudges",
+    "module": "Tools/proactive_observer.py",
+    "categoryId": "memory-learning",
+    "description": "Turn Nova's proactive screen check-ins and break reminders on or off.",
+    "args": [
+      "enabled"
+    ]
+  },
+  {
+    "id": 386,
+    "name": "proactive_nudge_status",
+    "module": "Tools/proactive_observer.py",
+    "categoryId": "memory-learning",
+    "description": "Check whether Nova's proactive screen check-ins are enabled and current dwell time.",
+    "args": []
+  },
+  {
+    "id": 387,
+    "name": "remember_story_thread",
+    "module": "Tools/episodic_memory.py",
+    "categoryId": "memory-learning",
+    "description": "Save or update a multi-day episodic story thread in Nova's long-term memory.",
+    "args": [
+      "topic",
+      "summary",
+      "status"
+    ]
+  },
+  {
+    "id": 388,
+    "name": "mark_story_resolved",
+    "module": "Tools/episodic_memory.py",
+    "categoryId": "memory-learning",
+    "description": "Mark an open episodic story thread matching `topic` as resolved.",
+    "args": [
+      "topic"
+    ]
+  },
+  {
+    "id": 389,
+    "name": "set_banter_mode",
+    "module": "Tools/banter_calibrator.py",
+    "categoryId": "memory-learning",
+    "description": "Switch Nova's banter mode between 'off', 'subtle', 'balanced', and 'playful'.",
+    "args": [
+      "level"
+    ]
+  },
+  {
+    "id": 390,
+    "name": "set_daily_intention",
+    "module": "Tools/rituals.py",
+    "categoryId": "memory-learning",
+    "description": "Save the user's main focus or intention for today's morning ritual.",
+    "args": [
+      "intention"
+    ]
+  },
+  {
+    "id": 391,
+    "name": "log_daily_win",
+    "module": "Tools/rituals.py",
+    "categoryId": "memory-learning",
+    "description": "Save a small or big win from today into the evening win-log ritual.",
+    "args": [
+      "win_text"
+    ]
+  },
+  {
+    "id": 392,
+    "name": "get_ritual_summary",
+    "module": "Tools/rituals.py",
+    "categoryId": "memory-learning",
+    "description": "Show today's morning intention, evening win, and recent wins.",
+    "args": []
+  },
+  {
+    "id": 393,
+    "name": "register_guest_name",
+    "module": "Tools/voice_id.py",
+    "categoryId": "security-maint",
+    "description": "Register the name of a friend or guest currently talking with Nova.",
+    "args": [
+      "name"
+    ]
+  },
+  {
+    "id": 394,
+    "name": "list_learned_habits",
+    "module": "Tools/habit_engine.py",
+    "categoryId": "memory-learning",
+    "description": "List recurring workflows and routines Nova has learned.",
+    "args": []
+  },
+  {
+    "id": 395,
+    "name": "forget_habit",
+    "module": "Tools/habit_engine.py",
+    "categoryId": "memory-learning",
+    "description": "Forget a learned habit matching `target`.",
+    "args": [
+      "target"
+    ]
+  },
+  {
+    "id": 396,
+    "name": "forge_widget",
+    "module": "Tools/widget_forge.py",
+    "categoryId": "vision-ocr",
+    "description": "Create a live, offline-ready floating micro-widget (timer, countdown, checklist, table, or custom) and open it immediately with real-time hot-swap.",
+    "args": [
+      "request",
+      "widget_type"
+    ]
+  },
+  {
+    "id": 397,
+    "name": "update_widget",
+    "module": "Tools/widget_forge.py",
+    "categoryId": "vision-ocr",
+    "description": "Update an existing widget in place (e.g., change timer duration, add buttons, alter columns) and hot-reload its open window live.",
+    "args": [
+      "widget_id_or_title",
+      "instruction"
+    ]
+  },
+  {
+    "id": 398,
+    "name": "clone_screen_to_widget",
+    "module": "Tools/widget_forge.py",
+    "categoryId": "vision-ocr",
+    "description": "Let the user drag-select a screen region and convert it into an interactive floating dark-mode widget using Gemini Vision.",
+    "args": [
+      "title"
+    ]
+  },
+  {
+    "id": 399,
+    "name": "list_widgets",
+    "module": "Tools/widget_forge.py",
+    "categoryId": "vision-ocr",
+    "description": "List all saved forged widgets stored in Nova's database.",
+    "args": []
+  },
+  {
+    "id": 400,
+    "name": "close_widget",
+    "module": "Tools/widget_forge.py",
+    "categoryId": "vision-ocr",
+    "description": "Close a running floating widget window by its widget_id or title (keeps it saved in nova.db).",
+    "args": [
+      "widget_id_or_title"
+    ]
+  },
+  {
+    "id": 401,
+    "name": "peel_screen_region",
+    "module": "Tools/screen_peeler.py",
+    "categoryId": "vision-ocr",
+    "description": "Snip a screen region and extract its text/code to the clipboard.",
+    "args": [
+      "mode"
+    ]
+  },
+  {
+    "id": 402,
+    "name": "open_wormhole",
+    "module": "Tools/wormhole_tunnel.py",
+    "categoryId": "continuity-remote",
+    "description": "Expose localhost:<port> to a public HTTPS URL via cloudflared.",
+    "args": [
+      "port"
+    ]
+  },
+  {
+    "id": 403,
+    "name": "close_wormhole",
+    "module": "Tools/wormhole_tunnel.py",
+    "categoryId": "continuity-remote",
+    "description": "Close a specific tunnel, or every active tunnel when port == 0.",
+    "args": [
+      "port"
+    ]
+  },
+  {
+    "id": 404,
+    "name": "list_wormholes",
+    "module": "Tools/wormhole_tunnel.py",
+    "categoryId": "continuity-remote",
+    "description": "List all active tunnels with their public URLs and uptime.",
+    "args": []
+  },
+  {
+    "id": 405,
+    "name": "organize_folder",
+    "module": "Tools/smart_dropzone.py",
+    "categoryId": "files-explorer",
+    "description": "Preview and organize a cluttered folder into semantic subfolders (with undo).",
+    "args": [
+      "folder_path"
+    ]
+  },
+  {
+    "id": 406,
+    "name": "undo_last_folder_sort",
+    "module": "Tools/smart_dropzone.py",
+    "categoryId": "files-explorer",
+    "description": "Restore every file moved by the last organize_folder run.",
+    "args": [
+      "folder_path"
+    ]
+  },
+  {
+    "id": 407,
+    "name": "antigravity_status",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Check Antigravity IDE, App, `agy` CLI installation, open windows, and Conversations API status.",
+    "args": []
+  },
+  {
+    "id": 408,
+    "name": "antigravity_open",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Open or focus Antigravity IDE / App, optionally opening or adding a folder/workspace or profile.",
+    "args": [
+      "target_path",
+      "new_window",
+      "reuse_window",
+      "add_folder",
+      "profile",
+      "app_variant"
+    ]
+  },
+  {
+    "id": 409,
+    "name": "antigravity_open_file",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Open a file in Antigravity IDE at an optional line and column using `--goto`.",
+    "args": [
+      "file_path",
+      "line",
+      "column",
+      "new_window",
+      "reuse_window"
+    ]
+  },
+  {
+    "id": 410,
+    "name": "antigravity_diff_or_merge",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Compare two files (`--diff`) or run a 3-way merge (`--merge`) in Antigravity IDE.",
+    "args": [
+      "file_a",
+      "file_b",
+      "base_file",
+      "result_file"
+    ]
+  },
+  {
+    "id": 411,
+    "name": "antigravity_remove_folder",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Remove a folder from the last active Antigravity IDE workspace (`--remove`).",
+    "args": [
+      "folder_path"
+    ]
+  },
+  {
+    "id": 412,
+    "name": "antigravity_focus_or_window",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Control the Antigravity window: `focus`, `minimize`, `maximize`, `restore`, `fullscreen`, `new_window`, or `close_window`.",
+    "args": [
+      "action"
+    ]
+  },
+  {
+    "id": 413,
+    "name": "antigravity_ide_action",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Run any built-in Antigravity IDE action by name (AI chat, inline command, accept tab, save, files, git, debug, terminal, layout, editing).",
+    "args": [
+      "action"
+    ]
+  },
+  {
+    "id": 414,
+    "name": "antigravity_command_palette",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Open Antigravity IDE's Command Palette (`Ctrl+Shift+P`), type any command name, and execute it.",
+    "args": [
+      "command_text"
+    ]
+  },
+  {
+    "id": 415,
+    "name": "antigravity_ai_prompt",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Send a spoken prompt into Antigravity IDE's AI: `mode='chat'`, `'new_chat'`, `'inline'`, or `'current'`.",
+    "args": [
+      "prompt",
+      "mode",
+      "auto_submit"
+    ]
+  },
+  {
+    "id": 416,
+    "name": "antigravity_type_or_edit",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Type or paste text/code reliably into the active Antigravity IDE editor or input box.",
+    "args": [
+      "text",
+      "clear_first",
+      "press_enter"
+    ]
+  },
+  {
+    "id": 417,
+    "name": "antigravity_run_terminal_command",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Open Antigravity IDE's integrated terminal and type (or confirm & run) a command.",
+    "args": [
+      "command",
+      "new_terminal",
+      "auto_run"
+    ]
+  },
+  {
+    "id": 418,
+    "name": "antigravity_extensions",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Manage Antigravity IDE extensions via official CLI: `list`, `install`, or `uninstall`.",
+    "args": [
+      "action",
+      "extension_id",
+      "show_versions"
+    ]
+  },
+  {
+    "id": 419,
+    "name": "antigravity_cli_run",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Run a prompt non-interactively through the `agy` CLI (`--print`) and return its response.",
+    "args": [
+      "prompt",
+      "workspace_dir",
+      "model",
+      "effort",
+      "mode",
+      "conversation_id",
+      "continue_last",
+      "sandbox",
+      "timeout_s"
+    ]
+  },
+  {
+    "id": 420,
+    "name": "antigravity_cli_launch_interactive",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Launch an interactive `agy` CLI terminal session in a new console window.",
+    "args": [
+      "workspace_dir",
+      "prompt",
+      "model",
+      "mode",
+      "continue_last",
+      "conversation_id",
+      "remote_control"
+    ]
+  },
+  {
+    "id": 421,
+    "name": "antigravity_cli_manage",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Manage `agy` CLI resources: `models`, `agents`, `mcp_list`, `plugin_list`, `plugin_install`, `plugin_uninstall`, `plugin_enable`, `plugin_disable`,...",
+    "args": [
+      "action",
+      "args"
+    ]
+  },
+  {
+    "id": 422,
+    "name": "antigravity_conversations",
+    "module": "Tools/antigravity_controller.py",
+    "categoryId": "vscode-git-dev",
+    "description": "Manage Antigravity conversations via the documented `ConversationService` API (`list`, `get`, `create`, `update`, `delete`) when `ANTIGRAVITY_LS_AD...",
+    "args": [
+      "action",
+      "conversation_id",
+      "title",
+      "prompt",
+      "model",
+      "tags",
+      "project_id",
+      "archived",
+      "pinned",
+      "starred",
+      "page_size",
+      "include_archived"
     ]
   }
 ];
