@@ -29,7 +29,7 @@ from typing import Optional
 
 from livekit.agents import function_tool
 
-from safety_gate import require_confirmation
+from safety_gate import safety_gate
 
 logger = logging.getLogger("nova.smart_dropzone")
 
@@ -202,13 +202,12 @@ def _build_plan(root: Path) -> tuple[dict, list]:
 
 def _preview_message(root: Path, plan: dict, skipped: list) -> str:
     total = sum(len(files) for files in plan.values())
-    lines = [f"📂 Plan for {root}:"]
-    for category, files in plan.items():
-        if files:
-            lines.append(f"  • {len(files)} {category.replace('_', ' ').lower()} → {category}/")
+    parts = [f"{len(files)} {cat.replace('_', ' ').lower()} -> {cat}/" for cat, files in plan.items() if files]
+    lines = [f"📂 Plan for {root} ({total} file(s)):"]
+    lines.extend(f"  • {p}" for p in parts)
     if skipped:
         lines.append(f"  ⏭️ Skipping {len(skipped)} hidden/shortcut/incomplete file(s)")
-    lines.append(f"Total: {total} file(s). Say 'yes' to move them, anything else to cancel.")
+    lines.append("Ask the user to confirm. After they say yes, call organize_folder again with confirmed=True.")
     return "\n".join(lines)
 
 
@@ -247,15 +246,19 @@ def _write_manifest(path: Path, root: Path, moves: list) -> None:
 # ---------------------------------------------------------------------------
 
 @function_tool()
-async def organize_folder(folder_path: str = "downloads") -> str:
+async def organize_folder(
+    folder_path: str = "downloads", confirmed: bool = False
+) -> str:
     """Preview and organize a cluttered folder into semantic subfolders (with undo).
+
+    Two-step voice flow (never blocks silently before announcing the plan):
+    1. Call with `confirmed=False` (default) to get the dry-run preview immediately.
+    2. Read the summary to the user. Only after they explicitly say yes, call
+       `organize_folder(folder_path=..., confirmed=True)` to move the files.
 
     Args:
         folder_path: 'downloads', 'desktop', 'documents' or any absolute path.
-
-    Returns:
-        A dry-run preview (nothing moved until confirmed), or the result of
-        the confirmed move with the undo journal written.
+        confirmed: False to preview only (default); True to execute after user says yes.
     """
     root = _resolve_folder(folder_path)
     if not root.is_dir():
@@ -269,16 +272,30 @@ async def organize_folder(folder_path: str = "downloads") -> str:
             + (f" ({len(skipped)} file(s) were skipped on purpose)." if skipped else ".")
         )
 
-    # Step 1: dry-run preview through the safety gate — never move blindly.
-    if not await require_confirmation("organize_folder", _preview_message(root, plan, skipped)):
-        return "⚠️ Folder organize cancelled — nothing was moved."
+    # Step 1: non-blocking dry-run preview so Nova can read the plan aloud first.
+    if not confirmed:
+        return _preview_message(root, plan, skipped)
 
-    # Step 2: move (locked files are skipped, never overwritten).
+    # Respect safety_gate modes and Esc x 2 abort before moving anything.
+    mode = safety_gate.get_mode()
+    if mode in ("dry-run", "guide"):
+        return (
+            f"⚠️ Blocked by '{mode}' safety mode — nothing was moved in '{root.name}'. "
+            "Switch to 'background' or 'drive' mode first."
+        )
+    if safety_gate.abort_event.is_set():
+        return "⛔ Aborted by safety kill switch (Esc × 2) — nothing was moved."
+
+    # Step 2: move (locked files are skipped, never overwritten; Esc x 2 stops mid-loop).
     moves: list = []
     problems: list = []
+    aborted = False
     for category, files in plan.items():
         if not files:
             continue
+        if safety_gate.abort_event.is_set():
+            aborted = True
+            break
         category_dir = root / category
         try:
             category_dir.mkdir(exist_ok=True)
@@ -286,6 +303,9 @@ async def organize_folder(folder_path: str = "downloads") -> str:
             problems.append(f"❌ cannot create {category}/: {exc}")
             continue
         for src in files:
+            if safety_gate.abort_event.is_set():
+                aborted = True
+                break
             dst = _unique_destination(category_dir, src.name)
             try:
                 shutil.move(str(src), str(dst))
@@ -295,18 +315,35 @@ async def organize_folder(folder_path: str = "downloads") -> str:
                 problems.append(f"⏭️ locked: {src.name}")
             except OSError as exc:
                 problems.append(f"❌ {src.name}: {exc}")
+        if aborted:
+            break
 
-    _write_manifest(root / MANIFEST_NAME, root, moves)
+    if moves:
+        _write_manifest(root / MANIFEST_NAME, root, moves)
 
-    lines = [f"✅ Organized {len(moves)} file(s) in '{root.name}'."]
+    if not moves and problems:
+        return (
+            f"❌ Could not move any files in '{root.name}' ({len(problems)} error(s)):\n"
+            + "\n".join(f"   {p}" for p in problems[:8])
+        )
+
+    status_icon = "⛔" if aborted else "✅"
+    header = (
+        f"{status_icon} Stopped early — organized {len(moves)} file(s) in '{root.name}'."
+        if aborted
+        else f"{status_icon} Organized {len(moves)} file(s) in '{root.name}'."
+    )
+    lines = [header]
     by_cat: dict = {}
     for move in moves:
         by_cat[Path(move["to"]).parent.name] = by_cat.get(Path(move["to"]).parent.name, 0) + 1
-    lines.append("  " + ", ".join(f"{count} → {cat}" for cat, count in sorted(by_cat.items())))
+    if by_cat:
+        lines.append("  " + ", ".join(f"{count} → {cat}" for cat, count in sorted(by_cat.items())))
     if problems:
         lines.append(f"⚠️ {len(problems)} file(s) could not be moved:")
         lines.extend(f"   {p}" for p in problems[:8])
-    lines.append("Undo anytime with: undo_last_folder_sort")
+    if moves:
+        lines.append("Undo anytime with: undo_last_folder_sort")
     return "\n".join(lines)
 
 
