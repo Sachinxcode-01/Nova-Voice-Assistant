@@ -167,6 +167,21 @@ class TestConcurrentSqliteAndAudio(unittest.TestCase):
         filler.interrupt()
         self.assertTrue(filler.interrupted)
 
+    def test_prompts_include_real_human_thinking_and_talking_context(self) -> None:
+        from prompts import build_agent_instruction, build_text_chat_instruction
+
+        voice_instr = build_agent_instruction("")
+        self.assertIn("[REAL HUMAN THINKING & TALKING CONTEXT]", voice_instr)
+        self.assertIn("Silent room-reading first", voice_instr)
+        self.assertIn("Natural thinking cadence", voice_instr)
+        self.assertIn("Organic human rhythm", voice_instr)
+
+        text_instr = build_text_chat_instruction(
+            "Nova", "Sachin", "Sachin", "Short.", "", ""
+        )
+        self.assertIn("Think like a real human before replying", text_instr)
+        self.assertIn("venting from fix-requests", text_instr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
