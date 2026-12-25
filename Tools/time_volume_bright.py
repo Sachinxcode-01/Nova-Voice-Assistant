@@ -90,6 +90,152 @@ async def get_time_info(context: RunContext) -> str:
         return f"❌ Error: {e}"
 
 
+_MONTH_NAMES = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
+    "jul": 7, "july": 7, "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+
+
+def _parse_flexible_date(raw: str, *, reference: Optional[datetime] = None) -> tuple[datetime, bool]:
+    """Parse flexible date strings. Returns `(date_at_midnight, is_month_only)`."""
+    import calendar
+    from datetime import timedelta
+
+    ref = (reference or datetime.now()).replace(hour=0, minute=0, second=0, microsecond=0)
+    text = (raw or "").strip().lower()
+    if not text or text in ("today", "now", "current date", "current", "aaj"):
+        return ref, False
+    if text in ("yesterday", "kal (past)"):
+        return ref - timedelta(days=1), False
+    if text in ("tomorrow", "kal"):
+        return ref + timedelta(days=1), False
+    if text in ("parso", "day after tomorrow"):
+        return ref + timedelta(days=2), False
+
+    # ISO YYYY-MM or YYYY-MM-DD
+    m_ym = re.fullmatch(r"(\d{4})[-/](\d{1,2})", text)
+    if m_ym:
+        y, mo = int(m_ym.group(1)), int(m_ym.group(2))
+        return datetime(y, mo, 1), True
+
+    # Month name + year (e.g. "june 2026", "jun 2026")
+    m_my = re.fullmatch(r"([a-z]+)\s+(\d{4})", text.replace(",", ""))
+    if m_my and m_my.group(1) in _MONTH_NAMES:
+        return datetime(int(m_my.group(2)), _MONTH_NAMES[m_my.group(1)], 1), True
+
+    # Year only
+    if re.fullmatch(r"\d{4}", text):
+        return datetime(int(text), 1, 1), False
+
+    cleaned = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", text.replace(",", " "))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    for fmt in (
+        "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d",
+        "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y",
+        "%d %B", "%d %b", "%B %d", "%b %d",
+    ):
+        try:
+            dt = datetime.strptime(cleaned, fmt)
+            if "%Y" not in fmt:
+                dt = dt.replace(year=ref.year)
+            return dt.replace(hour=0, minute=0, second=0, microsecond=0), False
+        except ValueError:
+            continue
+
+    # Month name alone (assume current year)
+    if text in _MONTH_NAMES:
+        return datetime(ref.year, _MONTH_NAMES[text], 1), True
+
+    raise ValueError(
+        f"Could not understand date '{raw}'. Try e.g. '2026-06-01', 'June 2026', '15/06/2026', or 'today'."
+    )
+
+
+def _calendar_ymd_diff(d1: datetime, d2: datetime) -> tuple[int, int, int]:
+    """Exact calendar (years, months, days) between d1 <= d2."""
+    import calendar
+
+    if d1 > d2:
+        d1, d2 = d2, d1
+    years = d2.year - d1.year
+    months = d2.month - d1.month
+    days = d2.day - d1.day
+    if days < 0:
+        months -= 1
+        prev_month = d2.month - 1 or 12
+        prev_year = d2.year if d2.month > 1 else d2.year - 1
+        days += calendar.monthrange(prev_year, prev_month)[1]
+    if months < 0:
+        years -= 1
+        months += 12
+    return years, months, days
+
+
+@function_tool()
+async def calculate_date_difference(
+    start_date: str, end_date: str = "today"
+) -> str:
+    """
+    Calculate the exact number of days, weeks, months, and years between two dates.
+    Supports full dates ('2026-06-15', '15/06/2026', 'June 15, 2026'), month+year
+    ('June 2026'), and relative terms ('today', 'current date', 'tomorrow', 'yesterday').
+
+    Args:
+        start_date: First date (e.g. 'June 2026', '2026-06-01', '15/06/2026')
+        end_date: Second date (default: 'today' / current local PC date)
+    """
+    import calendar
+
+    try:
+        now = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        d1, start_is_month = _parse_flexible_date(start_date, reference=now)
+        d2, end_is_month = _parse_flexible_date(end_date, reference=now)
+    except ValueError as exc:
+        return f"❌ {exc}"
+
+    total_days = abs((d2 - d1).days)
+    weeks, rem_days = divmod(total_days, 7)
+    yrs, mos, dys = _calendar_ymd_diff(d1, d2)
+
+    low, high = (d1, d2) if d1 <= d2 else (d2, d1)
+    direction = "ago" if d2 > d1 else ("from now" if d2 < d1 else "same day")
+    parts = []
+    if yrs:
+        parts.append(f"{yrs} year{'s' if yrs != 1 else ''}")
+    if mos:
+        parts.append(f"{mos} month{'s' if mos != 1 else ''}")
+    if dys or not parts:
+        parts.append(f"{dys} day{'s' if dys != 1 else ''}")
+
+    lines = [
+        f"📅 **{low.strftime('%d %B %Y')} → {high.strftime('%d %B %Y')}**",
+        f"• Exact difference: **{total_days} day{'s' if total_days != 1 else ''}**"
+        + (f" ({direction})" if total_days else ""),
+        f"• Weeks: **{weeks} week{'s' if weeks != 1 else ''}, {rem_days} day{'s' if rem_days != 1 else ''}**",
+        f"• Calendar breakdown: **{', '.join(parts)}**",
+    ]
+
+    if start_is_month and not end_is_month:
+        last_day = calendar.monthrange(d1.year, d1.month)[1]
+        d1_end = d1.replace(day=last_day)
+        days_from_end = abs((d2 - d1_end).days)
+        lines.append(
+            f"• Note: '{start_date.strip()}' is a whole month — measured from {d1.strftime('%d %b %Y')} "
+            f"(from {d1_end.strftime('%d %b %Y')} it is **{days_from_end} days**)."
+        )
+    elif end_is_month and not start_is_month:
+        last_day = calendar.monthrange(d2.year, d2.month)[1]
+        d2_end = d2.replace(day=last_day)
+        days_to_end = abs((d2_end - d1).days)
+        lines.append(
+            f"• Note: '{end_date.strip()}' is a whole month — measured to {d2.strftime('%d %b %Y')} "
+            f"(to {d2_end.strftime('%d %b %Y')} it is **{days_to_end} days**)."
+        )
+    return "\n".join(lines)
+
+
 @function_tool()
 async def control_screen_brightness(
     brightness_level: int, prompt: Optional[str] = None, gradual_change: bool = False

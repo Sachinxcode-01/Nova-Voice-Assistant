@@ -221,6 +221,7 @@ from Tools.open_app import open_app
 from Tools.developer_mode import turn_on_developer_mode
 from Tools.scan_system_for_viruses import scan_system_for_viruses
 from Tools.time_volume_bright import (
+    calculate_date_difference,
     control_screen_brightness,
     control_system_volume,
     get_current_volume,
@@ -249,6 +250,7 @@ from Tools.youtube_videos import download_youtube, get_youtube_info, play_media
 from Tools.video_summarizer import summarize_video
 from Tools.universal_summarizer import summarize_file
 from Tools.live_audio_hub import listen_live_audio, talk_to_ai_live
+from Tools.system_settings import control_system_setting
 from Tools.reminder import (
     cancel_reminder,
     pop_due_reminders,
@@ -782,6 +784,7 @@ class UltimateAdvancedNova(Agent):
         tool_list = [
             search_web,
             get_time_info,
+            calculate_date_difference,
             open_app,
             turn_on_developer_mode,
             get_system_info_deep,
@@ -795,6 +798,7 @@ class UltimateAdvancedNova(Agent):
             summarize_file,
             listen_live_audio,
             talk_to_ai_live,
+            control_system_setting,
             press_key,
             write_in_notepad,
             desktop_control,

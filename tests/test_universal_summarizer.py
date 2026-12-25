@@ -190,4 +190,4 @@ def test_summarize_file_registered_in_agent() -> None:
     ]
     assert "summarize_file" in items
     assert len(items) == len(set(items))
-    assert len(items) == 424
+    assert len(items) == 426
