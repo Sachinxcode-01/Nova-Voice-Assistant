@@ -138,7 +138,7 @@ def test_summarize_video_registered_in_agent() -> None:
     ]
     assert "summarize_video" in items
     assert len(items) == len(set(items))
-    assert len(items) == 429
+    assert len(items) == 430
 
 
 def test_gemini_audio_upload_always_cleaned_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

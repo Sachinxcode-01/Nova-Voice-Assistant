@@ -710,6 +710,8 @@ from Tools.antigravity_controller import (
     antigravity_status,
     antigravity_type_or_edit,
 )
+from Tools.tool_packs import select_active_tools
+from Tools.follow_me import follow_me_handoff
 
 
 def _get_log_path() -> str:
@@ -788,7 +790,6 @@ class UltimateAdvancedNova(Agent):
 
         tool_list = [
             search_web,
-            get_time_info,
             calculate_date_difference,
             open_app,
             turn_on_developer_mode,
@@ -981,6 +982,7 @@ class UltimateAdvancedNova(Agent):
             send_to_phone,
             get_phone_inbox,
             send_screenshot_to_phone,
+            follow_me_handoff,
             # Local RAG Document & Codebase Search
             index_folder,
             search_my_files,
@@ -1245,7 +1247,11 @@ class UltimateAdvancedNova(Agent):
             antigravity_cli_launch_interactive,
             antigravity_cli_manage,
             antigravity_conversations,
+            get_time_info,
         ]
+
+        self._all_tools = list(tool_list)
+        active_tools, pack_stats = select_active_tools(tool_list)
 
         super().__init__(
             instructions=build_agent_instruction(
@@ -1253,10 +1259,17 @@ class UltimateAdvancedNova(Agent):
                 night_context=self._night_mode.format_prompt_block(),
                 presence_context=self._presence.format_presence_block(),
             ),
-            tools=tool_list,
+            tools=active_tools,
             llm=self._init_llm(),
         )
-        print(f"Nova initialized with {len(tool_list)} tools", flush=True)
+        if pack_stats.get("compact"):
+            print(
+                f"Nova initialized in COMPACT tool mode: {pack_stats['active']} live / "
+                f"{pack_stats['total']} total ({pack_stats['deferred']} via run_packed_tool)",
+                flush=True,
+            )
+        else:
+            print(f"Nova initialized with {len(tool_list)} tools", flush=True)
 
     def _init_llm(self):
         if not network_available or RealtimeModel is None:
@@ -1933,8 +1946,11 @@ def _print_startup_panel(
     edge = _c("│", "2;37")
 
     def _row(txt: str, visible_len: int | None = None) -> str:
+        inner = w - 2
+        if visible_len is None and len(txt) > inner:
+            txt = txt[: inner - 1] + "…"
         vlen = len(txt) if visible_len is None else visible_len
-        pad = max(0, (w - 2) - vlen)
+        pad = max(0, inner - vlen)
         return f"{edge} {txt}{' ' * pad} {edge}"
 
     aff_txt = "ON" if affective else "OFF"

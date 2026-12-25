@@ -365,4 +365,4 @@ def test_cricket_tools_registered_in_agent() -> None:
     assert "get_live_match_summary" in items
     assert "watch_cricket_match" in items
     assert len(items) == len(set(items))
-    assert len(items) == 429
+    assert len(items) == 430

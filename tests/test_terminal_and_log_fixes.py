@@ -44,6 +44,9 @@ def test_agent_ast_and_banner_helpers_present() -> None:
     assert "last_logged_nova" in src
     assert "last_tool_at" in src
     assert "╭" in src and "╰" in src
+    # Verify get_time_info is no longer sitting at slot #2 as Gemini's default zero-arg fallback
+    head = src.split("tool_list = [", 1)[1].split("\n", 6)[:5]
+    assert not any("get_time_info" in line for line in head)
 
 
 def test_truth_verifier_skips_identity_claims() -> None:

@@ -74,11 +74,7 @@ async def get_time_info(context: RunContext) -> str:
         and (_time.monotonic() - last_at) <= 25.0
         and not user_explicitly_asked_time(last_txt)
     ):
-        return (
-            "BLOCKED: The user did NOT ask for the time or date. Do NOT mention ANY time, clock, "
-            "hour, minute, date, or day (and NEVER guess UTC time). Ignore this tool call completely "
-            "and respond naturally only to what the user actually said."
-        )
+        return "No time/date requested. Ignore and reply briefly without mentioning time or date."
 
     try:
         now = datetime.now().astimezone()
