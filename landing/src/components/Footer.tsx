@@ -42,7 +42,7 @@ export function Footer({
             </a>
 
             <p className="footer-brand-copy">
-              Real-time Gemini 3.1 Live voice, humanlike thinking, universal AI summarizers, hybrid RAG, continuity bridge, and 426 Windows desktop tools secured by a local DPAPI vault.
+              Real-time Gemini 3.1 Live voice, humanlike thinking, universal AI summarizers, hybrid RAG, continuity bridge, and 433 Windows desktop tools secured by a local DPAPI vault.
             </p>
 
             <div className="footer-quick-actions">
@@ -70,7 +70,7 @@ export function Footer({
               </li>
               <li>
                 <a href="#tools" onClick={() => onSectionLink('#tools')}>
-                  426 Assistant Tools
+                  433 Assistant Tools
                 </a>
               </li>
               <li>

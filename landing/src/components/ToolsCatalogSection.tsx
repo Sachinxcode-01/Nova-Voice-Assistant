@@ -161,8 +161,8 @@ export function ToolsCatalogSection({
           <AnimatedHeading
             as="h2"
             id="tools-heading"
-            text="All 426 assistant tools organized by capability."
-            highlightWords={['426', 'assistant', 'tools']}
+            text="All 433 assistant tools organized by capability."
+            highlightWords={['433', 'assistant', 'tools']}
             className="section-head__title"
           />
           <p className="section-head__lead lead">
@@ -171,7 +171,7 @@ export function ToolsCatalogSection({
         </div>
 
         {/* Category Overview Bento Strip */}
-        <div className="tools-suite-strip" role="tablist" aria-label="426 assistant tool categories">
+        <div className="tools-suite-strip" role="tablist" aria-label="433 assistant tool categories">
           <button
             type="button"
             role="tab"
@@ -185,7 +185,7 @@ export function ToolsCatalogSection({
               </span>
               <span className="suite-filter-card__count">{ALL_375_TOOLS.length}</span>
             </div>
-            <span className="suite-filter-card__name">All 426 Tools</span>
+            <span className="suite-filter-card__name">All 433 Tools</span>
           </button>
 
           {TOOL_SUITE_CATEGORIES.map((cat) => {
@@ -222,8 +222,8 @@ export function ToolsCatalogSection({
               <input
                 type="search"
                 className="tools-search-input"
-                placeholder="Search 426 tools by name, module, or argument (e.g. summarize, flashcard, antigravity, pdf, rag)..."
-                aria-label="Search 426 assistant tools"
+                placeholder="Search 433 tools by name, module, or argument (e.g. summarize, flashcard, antigravity, pdf, rag)..."
+                aria-label="Search 433 assistant tools"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />

@@ -124,7 +124,7 @@ export const ORB_STATES: OrbStateSpec[] = [
   {
     id: 'tool',
     label: 'Tool call',
-    telemetry: 'state: tool  registry: 426 Windows modules  rings: active',
+    telemetry: 'state: tool  registry: 433 Windows modules  rings: active',
     morph: 0.38,
     ring: 1.0,
     spin: 1.25,
@@ -177,7 +177,7 @@ export const NOVA_WORKFLOW_STEPS: TraceStep[] = [
   },
   {
     actor: 'Tool dispatch',
-    detail: 'agent.py routes across 426 tools: AI Summarizers, Video/PDF/Excel/Photo/Audio, Antigravity IDE, RAG, Maps, Shopping, Flashcards, and VS Code.',
+    detail: 'agent.py routes across 433 tools: AI Summarizers, Instagram Voice Control, Live Cricket, Follow Me Handoff, Video/PDF/Excel/Photo/Audio, Antigravity IDE, RAG, Maps, Shopping, Flashcards, and VS Code.',
   },
   {
     actor: 'Live telemetry',

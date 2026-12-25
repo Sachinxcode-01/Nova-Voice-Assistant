@@ -64,10 +64,10 @@ const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     id: 'tools',
-    keywords: ['tool', 'tools', '426', '375', '242', '201', 'automation', 'feature', 'capability', 'vscode', 'excel', 'whatsapp', 'pdf', 'rag', 'maps', 'shopping', 'sing', 'summarizer', 'summary', 'video', 'flashcard', 'antigravity', 'what can'],
+    keywords: ['tool', 'tools', '433', '426', '375', '242', '201', 'automation', 'feature', 'capability', 'vscode', 'excel', 'whatsapp', 'instagram', 'reels', 'cricket', 'pdf', 'rag', 'maps', 'shopping', 'sing', 'summarizer', 'summary', 'video', 'flashcard', 'antigravity', 'what can'],
     answer:
-      'Nova has 426 tools across 14 suites: Universal & Video AI Summarizers (PDF, photo, audio, DOCX, Excel, PPTX, YouTube, code), SM-2 Flashcards, Antigravity IDE/CLI & VS Code, Windows/Pilot UI, Widget Forge, 31-tool PDF Suite, FFmpeg Media & Singing Studio, Screen/Camera Vision, Local Hybrid RAG, Continuity & Remote, Maps 3D, Shopping Co-Pilot, and Security/Voice ID.',
-    actions: [{ label: 'Explore 426 tools', hash: '#tools' }],
+      'Nova has 433 tools across 14 suites: Instagram Voice Control (reels, likes, comments, share, DMs), Live Cricket Scores & Alerts, Follow Me PC-to-Phone Handoff, Universal & Video AI Summarizers (PDF, photo, audio, DOCX, Excel, PPTX, YouTube, code), SM-2 Flashcards, Antigravity IDE/CLI & VS Code, Windows/Pilot UI, Widget Forge, 31-tool PDF Suite, FFmpeg Media & Singing Studio, Screen/Camera Vision, Local Hybrid RAG, Continuity & Remote, Maps 3D, Shopping Co-Pilot, and Security/Voice ID.',
+    actions: [{ label: 'Explore 433 tools', hash: '#tools' }],
   },
   {
     id: 'voices',
@@ -81,7 +81,7 @@ const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     keywords: ['remote', 'phone', 'continuity', 'lan', 'qr', 'telegram', 'whatsapp', 'rag', 'knowledge', 'maps', 'shopping', 'roast', 'sing'],
     answer:
       'Nova includes a local LAN Continuity Bridge (QR, TLS, SSE, offline PWA, per-device revoke) plus owner-only Telegram/WhatsApp remote PC control with OTP/button safety approvals, local hybrid RAG search (FastEmbed + LanceDB), Google Maps 3D flyovers, and Flipkart/Amazon.in/AJIO shopping search with hard checkout blocks.',
-    actions: [{ label: 'Explore 426 tools', hash: '#tools' }],
+    actions: [{ label: 'Explore 433 tools', hash: '#tools' }],
   },
   {
     id: 'security',
@@ -138,7 +138,7 @@ const QUICK_PROMPTS = [
   'How do I install Nova?',
   'How do I set up my API key?',
   'Does it work offline?',
-  'What are the 426 tools?',
+  'What are the 433 tools?',
 ];
 
 const AI_ENABLED = isAiChatConfigured();

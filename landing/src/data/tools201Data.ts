@@ -1,4 +1,4 @@
-// Auto-verified registry of all 426 Python function tools registered in agent.py
+// Auto-verified registry of all 433 Python function tools registered in agent.py
 
 export type ToolCategoryIconKey =
   | 'code'
@@ -4584,6 +4584,94 @@ export const ALL_375_TOOLS: AssistantToolItem[] = [
     "args": [
       "start_date",
       "end_date"
+    ]
+  },
+  {
+    "id": 427,
+    "name": "follow_me_handoff",
+    "module": "Tools/follow_me.py",
+    "categoryId": "continuity-remote",
+    "description": "One-command PC-to-phone context handoff: pauses media, sends redacted active window/clipboard URL, optional Privacy-Shield screenshot, and Maps link.",
+    "args": [
+      "destination",
+      "note",
+      "pause_media",
+      "send_screenshot",
+      "lock_after"
+    ]
+  },
+  {
+    "id": 428,
+    "name": "get_live_cricket_scores",
+    "module": "Tools/live_cricket.py",
+    "categoryId": "comms-telemetry",
+    "description": "Get live cricket scores, recent results, and upcoming fixtures worldwide with word-boundary team matching and men's/women's ranking.",
+    "args": [
+      "query",
+      "status_filter",
+      "max_matches"
+    ]
+  },
+  {
+    "id": 429,
+    "name": "get_live_match_summary",
+    "module": "Tools/live_cricket.py",
+    "categoryId": "comms-telemetry",
+    "description": "Get detailed live cricket match summaries, venue, toss, and optional batting/bowling scorecard highlights with quota-aware caching.",
+    "args": [
+      "match_query",
+      "source",
+      "include_scorecard"
+    ]
+  },
+  {
+    "id": 430,
+    "name": "watch_cricket_match",
+    "module": "Tools/live_cricket.py",
+    "categoryId": "comms-telemetry",
+    "description": "Pin a live cricket match to watch for wickets, 50-run milestones, innings breaks, and final results.",
+    "args": [
+      "action",
+      "match_query",
+      "interval_sec"
+    ]
+  },
+  {
+    "id": 431,
+    "name": "instagram_navigate",
+    "module": "Tools/instagram_control.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open Instagram in Nova's dedicated Edge profile and navigate to home, reels, explore, DMs, profile, saved, stories, search, @user, or #hashtag.",
+    "args": [
+      "target",
+      "query"
+    ]
+  },
+  {
+    "id": 432,
+    "name": "instagram_reel_action",
+    "module": "Tools/instagram_control.py",
+    "categoryId": "comms-telemetry",
+    "description": "Voice-control Instagram Reels playback, scrolling (next/prev), mute, like, save, follow, comments (2-step confirmed), copy link, and caption read.",
+    "args": [
+      "action",
+      "count",
+      "text",
+      "confirmed"
+    ]
+  },
+  {
+    "id": 433,
+    "name": "instagram_message",
+    "module": "Tools/instagram_control.py",
+    "categoryId": "comms-telemetry",
+    "description": "Open/read Instagram DMs, send a DM, or share the currently playing Reel/post to a friend with 2-step confirmation and guest voice protection.",
+    "args": [
+      "recipient",
+      "message",
+      "share_current",
+      "read_inbox",
+      "confirmed"
     ]
   }
 ];
