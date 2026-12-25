@@ -1310,6 +1310,19 @@ class ContinuityBridge:
                         self._send_json(code, res)
                         return
 
+                    if path == "/api/voice/turn":
+                        from Tools.live_audio_hub import process_phone_voice_turn
+
+                        res = process_phone_voice_turn(
+                            audio_b64=str(payload.get("audio_b64") or ""),
+                            mime=str(payload.get("mime") or "audio/webm"),
+                            text=str(payload.get("text") or ""),
+                            lang=str(payload.get("lang") or "auto"),
+                        )
+                        code = 200 if res.get("ok") else 400
+                        self._send_json(code, res)
+                        return
+
                     self._send_json(404, {"ok": False, "error": "Not found."})
 
             srv = ThreadingHTTPServer((bind_host, bind_port), Handler)

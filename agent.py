@@ -248,6 +248,7 @@ from Tools.news_provider import get_top_news
 from Tools.youtube_videos import download_youtube, get_youtube_info, play_media
 from Tools.video_summarizer import summarize_video
 from Tools.universal_summarizer import summarize_file
+from Tools.live_audio_hub import listen_live_audio, talk_to_ai_live
 from Tools.reminder import (
     cancel_reminder,
     pop_due_reminders,
@@ -792,6 +793,8 @@ class UltimateAdvancedNova(Agent):
             get_youtube_info,
             summarize_video,
             summarize_file,
+            listen_live_audio,
+            talk_to_ai_live,
             press_key,
             write_in_notepad,
             desktop_control,

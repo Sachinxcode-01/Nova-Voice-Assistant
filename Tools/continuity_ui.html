@@ -178,11 +178,33 @@
         <div id="handoffList" class="meta">No items yet.</div>
       </div>
     </section>
+
+    <section data-tab="voice" class="hidden">
+      <div class="card">
+        <h2>Talk to Nova (Phone Audio)</h2>
+        <div id="voiceTlsNote" class="meta hidden" style="margin-bottom:8px;color:#fbbf24">Mic requires HTTPS on mobile browsers — start bridge with TLS enabled, or type below.</div>
+        <div class="row" style="margin-bottom:8px">
+          <button id="voiceRecBtn" class="primary">Tap to Speak</button>
+          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex:0">
+            <input id="voiceSpeakChk" type="checkbox" checked> Speak reply
+          </label>
+        </div>
+        <div id="voiceStatus" class="meta" style="margin-bottom:8px">Ready.</div>
+        <textarea id="voiceTextInput" placeholder="Or type a message to Nova from your phone..."></textarea>
+        <div style="height:8px"></div>
+        <button id="voiceSendTextBtn" style="width:100%">Send Message</button>
+      </div>
+      <div class="card">
+        <h2>Conversation</h2>
+        <div id="voiceLog" class="meta">No messages yet.</div>
+      </div>
+    </section>
   </div>
 </main>
 
 <nav id="navBar" class="hidden">
   <button data-nav="status" class="active">Status</button>
+  <button data-nav="voice">Voice</button>
   <button data-nav="control">Control</button>
   <button data-nav="clipboard">Clipboard</button>
   <button data-nav="handoff">Handoff</button>
@@ -488,6 +510,95 @@ $("uploadBtn").onclick = async () => {
 // Auto-fill 6-digit PIN from scanned QR URL (?pin=123456)
 const qp = new URLSearchParams(location.search).get("pin");
 if (qp && /^\d{6}$/.test(qp)) { $("pinInput").value = qp; }
+
+// Phone Voice Conversation (MediaRecorder + /api/voice/turn + speechSynthesis)
+let mediaRec = null;
+let audioChunks = [];
+const voiceHistory = [];
+
+if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+  $("voiceTlsNote").classList.remove("hidden");
+}
+
+function renderVoiceLog() {
+  const log = $("voiceLog");
+  log.innerHTML = "";
+  if (!voiceHistory.length) { log.textContent = "No messages yet."; return; }
+  voiceHistory.slice().reverse().forEach(item => {
+    const row = el("div", "list-item");
+    row.appendChild(el("div", "meta", item.who));
+    row.appendChild(el("div", "", item.text));
+    log.appendChild(row);
+  });
+}
+
+function speakOnPhone(text) {
+  if (!$("voiceSpeakChk").checked || !window.speechSynthesis || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+
+async function sendVoiceTurn(payload) {
+  $("voiceStatus").textContent = "Thinking...";
+  try {
+    const res = await api("/api/voice/turn", { method: "POST", body: JSON.stringify(payload) });
+    if (res.transcript) voiceHistory.push({ who: "You (Phone)", text: res.transcript });
+    if (res.reply) {
+      voiceHistory.push({ who: "Nova", text: res.reply });
+      speakOnPhone(res.reply);
+    }
+    renderVoiceLog();
+    $("voiceStatus").textContent = "Ready.";
+  } catch (e) {
+    $("voiceStatus").textContent = `Error: ${e.message}`;
+    showToast(e.message);
+  }
+}
+
+$("voiceSendTextBtn").onclick = () => {
+  const txt = $("voiceTextInput").value.trim();
+  if (!txt) return;
+  $("voiceTextInput").value = "";
+  sendVoiceTurn({ text: txt });
+};
+
+$("voiceRecBtn").onclick = async () => {
+  if (mediaRec && mediaRec.state === "recording") {
+    mediaRec.stop();
+    $("voiceRecBtn").textContent = "Tap to Speak";
+    $("voiceStatus").textContent = "Processing audio...";
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $("voiceStatus").textContent = "Mic unavailable (use HTTPS or type below).";
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+    const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : (MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "");
+    mediaRec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    mediaRec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) audioChunks.push(ev.data); };
+    mediaRec.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(audioChunks, { type: mediaRec.mimeType || "audio/webm" });
+      const reader = new FileReader();
+      reader.onload = () => {
+        const b64 = String(reader.result || "").split(",")[1] || "";
+        sendVoiceTurn({ audio_b64: b64, mime: blob.type || "audio/webm" });
+      };
+      reader.readAsDataURL(blob);
+    };
+    mediaRec.start();
+    $("voiceRecBtn").textContent = "Stop & Send";
+    $("voiceStatus").textContent = "Listening from phone mic...";
+  } catch (e) {
+    $("voiceStatus").textContent = `Mic error: ${e.message}`;
+  }
+};
 
 // Check existing cookie session on load
 api("/api/status").then(() => setPaired(true)).catch(() => setPaired(false));

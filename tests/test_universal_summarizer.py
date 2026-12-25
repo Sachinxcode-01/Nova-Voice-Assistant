@@ -147,9 +147,14 @@ def test_audio_upload_cleaned_up_on_error(tmp_path: Path, monkeypatch: pytest.Mo
             self.models = _FakeModels()
 
     monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    import google
+
     fake_types = SimpleNamespace()
-    monkeypatch.setitem(__import__("sys").modules, "google.genai", SimpleNamespace(Client=_FakeClient, types=fake_types))
+    fake_genai = SimpleNamespace(Client=_FakeClient, types=fake_types)
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setitem(__import__("sys").modules, "google.genai", fake_genai)
     monkeypatch.setitem(__import__("sys").modules, "google.genai.types", fake_types)
+    monkeypatch.setattr(google, "genai", fake_genai, raising=False)
 
     with pytest.raises(RuntimeError, match="api down"):
         universal_summarizer._summarize_with_gemini_sync(
@@ -185,4 +190,4 @@ def test_summarize_file_registered_in_agent() -> None:
     ]
     assert "summarize_file" in items
     assert len(items) == len(set(items))
-    assert len(items) == 422
+    assert len(items) == 424

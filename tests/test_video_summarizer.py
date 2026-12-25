@@ -138,7 +138,7 @@ def test_summarize_video_registered_in_agent() -> None:
     ]
     assert "summarize_video" in items
     assert len(items) == len(set(items))
-    assert len(items) == 422
+    assert len(items) == 424
 
 
 def test_gemini_audio_upload_always_cleaned_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -162,8 +162,12 @@ def test_gemini_audio_upload_always_cleaned_up(tmp_path: Path, monkeypatch: pyte
             self.files = _FakeFiles()
             self.models = _FakeModels()
 
+    import google
+
+    fake_genai = SimpleNamespace(Client=_FakeClient)
     monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
-    monkeypatch.setitem(__import__("sys").modules, "google.genai", SimpleNamespace(Client=_FakeClient))
+    monkeypatch.setitem(__import__("sys").modules, "google.genai", fake_genai)
+    monkeypatch.setattr(google, "genai", fake_genai, raising=False)
 
     meta = {"title": "Clip", "channel": "", "duration": "01:00", "transcript": "", "audio_path": audio}
     with pytest.raises(RuntimeError, match="boom"):
