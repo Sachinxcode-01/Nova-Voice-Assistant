@@ -540,10 +540,61 @@ def _is_result_play_button(item: Dict[str, Any], top: int, bottom: int) -> bool:
             "all your local",
             "queue",
             "playlist",
+            "play next",
+            "play later",
+            "play previous",
+            "play last",
         )
     ):
         return False
     return True
+
+
+def _select_result_song_row_target(
+    items: List[Dict[str, Any]],
+    query: str,
+    left: int,
+    top: int,
+    bottom: int,
+    right: int = 0,
+) -> Optional[Tuple[int, int, str]]:
+    """Find a playable search-result row anchored by ByTune's 'More options for <Title>' button.
+
+    ByTune 1.3.x song rows often omit a visible 'Play' UIA button (exposing only
+    'Play next', 'Add to queue', and 'More options for <Title>'). Returns
+    `(click_x, click_y, title)` on the song title/row area, safely clear of the
+    sidebar and trailing action icons.
+    """
+    q_low = (query or "").strip().lower()
+    prefix = "more options for "
+    candidates: List[Tuple[Tuple[Any, ...], Tuple[int, int, str]]] = []
+    for it in items:
+        if it.get("type") != "Button":
+            continue
+        cy = int(it.get("cy", 0))
+        cx = int(it.get("cx", 0))
+        if cy <= top + 85 or _is_player_bar_area(it, bottom):
+            continue
+        name = (it.get("name") or "").strip()
+        low = name.lower()
+        if not low.startswith(prefix):
+            continue
+        title = name[len(prefix) :].strip()
+        title_low = title.lower()
+        # Score: exact query match > query words match > topmost row.
+        exact_hit = bool(q_low) and q_low in title_low
+        q_words = [w for w in q_low.split() if len(w) >= 2]
+        word_hits = sum(1 for w in q_words if w in title_low)
+        # Keep click safely inside the track row (past ~430px sidebar, well left of action icons).
+        width = max(0, right - left) if right > left else 1920
+        click_x = min(max(left + 520, cx - 700), max(left + 520, cx - 220))
+        if width < 900:
+            click_x = max(left + 200, cx - 260)
+        candidates.append(((exact_hit, word_hits, -cy), (click_x, cy, title)))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    return candidates[0][1]
 
 
 def _select_result_play_button(
@@ -909,9 +960,12 @@ async def _search_and_play_impl(song_name: str) -> str:
     await asyncio.sleep(0.25)
     await asyncio.to_thread(pyautogui.press, "enter")
 
-    # 3. Wait for results to load and click the Top Result Play button (NOT Playlist/sidebar/player bar).
+    # 3. Wait for results to load and click the Top Result Play button (NOT 'Play next'/Playlist/player bar).
     clicked = False
     result_play: Optional[Dict[str, Any]] = None
+    row_target: Optional[Tuple[int, int, str]] = None
+    left = int(getattr(win, "left", 0) or 0)
+    right = left + int(getattr(win, "width", 0) or 0)
     for _attempt in range(6):
         await asyncio.sleep(0.35 if _attempt == 0 else 0.45)
         items = await _scan_uia_fast(
@@ -919,6 +973,18 @@ async def _search_and_play_impl(song_name: str) -> str:
         )
         result_play = _select_result_play_button(items, query, top, bottom)
         if result_play and await asyncio.to_thread(_click_uia_item_sync, result_play):
+            clicked = True
+            break
+        row_target = _select_result_song_row_target(items, query, left, top, bottom, right)
+        if row_target is not None:
+            rx, ry, _title = row_target
+
+            def _row_dblclick() -> None:
+                _activate_window_sync(win)
+                with safety_gate.internal_action():
+                    pyautogui.doubleClick(rx, ry)
+
+            await asyncio.to_thread(_row_dblclick)
             clicked = True
             break
 

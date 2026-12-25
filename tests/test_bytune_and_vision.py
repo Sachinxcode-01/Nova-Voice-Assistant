@@ -79,6 +79,29 @@ class TestByTuneControls(unittest.TestCase):
         assert chosen_exact is not None
         self.assertEqual(chosen_exact["name"], "Play Kesariya")
 
+    def test_select_result_ignores_play_next_and_uses_starboy_row(self) -> None:
+        # Real buttons captured from live ByTune 1.3.x 'Starboy' search results
+        live_items = [
+            {"type": "Button", "name": "Play next", "cy": 265, "cx": 1307},
+            {"type": "Button", "name": "Add to queue", "cy": 265, "cx": 1342},
+            {"type": "Button", "name": "More options for Starboy (feat. Daft Punk)", "cy": 265, "cx": 1411},
+            {"type": "Button", "name": "Play next", "cy": 346, "cx": 1307},
+            {"type": "Button", "name": "More options for Die For You", "cy": 347, "cx": 1411},
+            {"type": "Button", "name": "Play", "cy": 955, "cx": 966},  # player bar
+        ]
+        # Must NOT misclick 'Play next' or player-bar 'Play'
+        self.assertIsNone(bytune._select_result_play_button(live_items, "Starboy", top=1, bottom=1034))
+        target = bytune._select_result_song_row_target(
+            live_items, "Starboy", left=1, top=1, bottom=1034, right=1932
+        )
+        self.assertIsNotNone(target)
+        assert target is not None
+        cx, cy, title = target
+        self.assertEqual(cy, 265)
+        self.assertIn("Starboy", title)
+        self.assertGreater(cx, 430)
+        self.assertLess(cx, 1200)
+
     def test_liked_songs_nav_and_play_helpers(self) -> None:
         items = [
             {"type": "Button", "name": "Add to Liked Songs", "cy": 745, "cx": 260},
@@ -291,7 +314,7 @@ class TestVisionAndAgentDefaults(unittest.TestCase):
         self.assertIn("enable_affective_dialog=affective", src)
         self.assertIn("gemini-3.1-flash-live-preview", src)
         self.assertIn("_print_startup_panel", src)
-        self.assertIn("[SUMMARY]", src)
+        self.assertIn("_print_chat_summary", src)
 
     def test_notification_monitor_prefers_fast_wpndatabase(self) -> None:
         from unittest import mock
