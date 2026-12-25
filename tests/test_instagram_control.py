@@ -6,7 +6,6 @@ import ast
 import asyncio
 import re
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -88,21 +87,26 @@ def test_guest_and_mode_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     monkeypatch.setattr(ig, "_is_guest_blocked", lambda _a: (False, ""))
-    fake_gate = SimpleNamespace(is_aborted=lambda: False, mode="dry-run")
-    with patch.object(ig, "safety_gate", fake_gate):
+    from safety_gate import SafetyGate
+
+    real_gate = SafetyGate()
+    with patch.object(ig, "safety_gate", real_gate):
+        assert ig._mode_guard("open reels") is None
+        real_gate.mode = "dry-run"
         assert "[dry-run]" in asyncio.run(ig.instagram_navigate("reels"))
         assert "[dry-run]" in asyncio.run(ig.instagram_reel_action("next"))
-
-    fake_gate.mode = "guide"
-    with patch.object(ig, "safety_gate", fake_gate):
+        real_gate.mode = "guide"
         assert "[guide]" in asyncio.run(ig.instagram_navigate("dm"))
+        real_gate.abort_event.set()
+        assert "Aborted" in (ig._mode_guard("open reels") or "")
 
 
 def test_mocked_navigate_reel_and_message_flows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ig, "_playwright_available", lambda: True)
     monkeypatch.setattr(ig, "_is_guest_blocked", lambda _a: (False, ""))
-    fake_gate = SimpleNamespace(is_aborted=lambda: False, mode="background")
-    monkeypatch.setattr(ig, "safety_gate", fake_gate)
+    from safety_gate import SafetyGate
+
+    monkeypatch.setattr(ig, "safety_gate", SafetyGate())
 
     async def fake_nav(fn, timeout=30.0):
         return {"status": "search", "url": "https://www.instagram.com/", "results": "Virat -> /virat.kohli/"}

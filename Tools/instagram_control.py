@@ -131,9 +131,9 @@ def _is_guest_blocked(action_desc: str) -> tuple[bool, str]:
 
 
 def _mode_guard(description: str) -> Optional[str]:
-    if safety_gate.is_aborted():
+    if safety_gate.abort_event.is_set():
         return "🛑 Aborted by user (Esc × 2)."
-    mode = getattr(safety_gate, "mode", "background")
+    mode = safety_gate.get_mode()
     if mode == "dry-run":
         return f"[dry-run] Would {description}."
     if mode == "guide":
