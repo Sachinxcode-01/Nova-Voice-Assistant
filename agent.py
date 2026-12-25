@@ -63,6 +63,8 @@ if (
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger("nova.agent")
 logger.setLevel(logging.INFO)
+for _noisy_logger in ("pytesseract", "PIL"):
+    logging.getLogger(_noisy_logger).setLevel(logging.WARNING)
 
 # Instant stop command (freefall-style fast path, no model call).
 _INSTANT_STOP_RE = re.compile(
@@ -712,6 +714,11 @@ from Tools.antigravity_controller import (
 )
 from Tools.tool_packs import select_active_tools
 from Tools.follow_me import follow_me_handoff
+from Tools.instagram_control import (
+    instagram_message,
+    instagram_navigate,
+    instagram_reel_action,
+)
 
 
 def _get_log_path() -> str:
@@ -1192,6 +1199,9 @@ class UltimateAdvancedNova(Agent):
             nova_browser_read,
             nova_browser_click,
             nova_browser_type,
+            instagram_navigate,
+            instagram_reel_action,
+            instagram_message,
             voice_id_status,
             forget_my_voice,
             identify_group_speaker,

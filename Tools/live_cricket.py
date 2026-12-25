@@ -366,15 +366,82 @@ def _normalize_current_match(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_STATE_HINT_WORDS: dict[str, str] = {
+    "recent": "result",
+    "result": "result",
+    "results": "result",
+    "completed": "result",
+    "finished": "result",
+    "yesterday": "result",
+    "kal": "result",
+    "last": "result",
+    "latest": "result",
+    "previous": "result",
+    "upcoming": "fixture",
+    "fixture": "fixture",
+    "fixtures": "fixture",
+    "schedule": "fixture",
+    "scheduled": "fixture",
+    "tomorrow": "fixture",
+    "next": "fixture",
+    "live": "live",
+    "current": "live",
+    "now": "live",
+    "ongoing": "live",
+}
+_WOMEN_OR_YOUTH_RE = re.compile(r"\b(?:women|woman|girls|u-?19|under[- ]?19|indw|rsaw|ausw|engw)\b", re.I)
+
+
+def _contains_term(term: str, haystack: str) -> bool:
+    return bool(re.search(rf"\b{re.escape(term)}\b", haystack))
+
+
+def _extract_query_and_state_hint(query: str) -> tuple[str, str | None]:
+    """Strip state words like 'recent'/'upcoming'/'yesterday' when team tokens are present."""
+    raw = " ".join((query or "").lower().split())
+    if not raw:
+        return "", None
+    words = [t for t in re.split(r"[\s,/-]+", raw) if t]
+    preferred: str | None = None
+    kept: list[str] = []
+    for w in words:
+        hint = _STATE_HINT_WORDS.get(w)
+        if hint and preferred is None:
+            preferred = hint
+        elif not hint:
+            kept.append(w)
+    if not kept:
+        return raw, preferred
+    return " ".join(kept), preferred
+
+
+def _sort_match_candidates(
+    matches: list[dict[str, Any]],
+    query: str,
+    preferred_state: str | None = None,
+) -> list[dict[str, Any]]:
+    wants_women_or_youth = bool(_WOMEN_OR_YOUTH_RE.search(query or ""))
+
+    def _rank(m: dict[str, Any]) -> tuple[int, int]:
+        state_pen = 0
+        if preferred_state and str(m.get("state") or "").lower() != preferred_state:
+            state_pen = 1
+        label = f"{m.get('name') or ''} {m.get('series') or ''}"
+        squad_pen = 1 if (not wants_women_or_youth and _WOMEN_OR_YOUTH_RE.search(label)) else 0
+        return (state_pen, squad_pen)
+
+    return sorted(matches, key=_rank)
+
+
 def _token_matches_haystack(token: str, haystack: str) -> bool:
-    if token in haystack:
+    if _contains_term(token, haystack):
         return True
     aliases = _TEAM_ALIASES.get(token)
     if aliases:
-        return any(a in haystack for a in aliases)
+        return any(_contains_term(a, haystack) for a in aliases)
     # Reverse lookup: full name like "india" matches code "[ind]".
     for code, names in _TEAM_ALIASES.items():
-        if token in names and (code in haystack or any(n in haystack for n in names)):
+        if token in names and (_contains_term(code, haystack) or any(_contains_term(n, haystack) for n in names)):
             return True
     return False
 
@@ -386,6 +453,7 @@ def _matches_query(match: dict[str, Any], query: str) -> bool:
     mid = str(match.get("id") or "").lower()
     if q == mid:
         return True
+    q_clean, _ = _extract_query_and_state_hint(q)
     haystack = " ".join(
         [
             str(match.get("name") or ""),
@@ -396,9 +464,9 @@ def _matches_query(match: dict[str, Any], query: str) -> bool:
             " ".join(match.get("teams") or []),
         ]
     ).lower()
-    if q in haystack:
+    if _contains_term(q_clean, haystack):
         return True
-    tokens = [t for t in re.split(r"[\s,/-]+", q) if t and t not in ("vs", "v", "match")]
+    tokens = [t for t in re.split(r"[\s,/-]+", q_clean) if t and t not in ("vs", "v", "match")]
     return bool(tokens) and all(_token_matches_haystack(tok, haystack) for tok in tokens)
 
 
@@ -610,13 +678,15 @@ async def _enrich_with_match_info(
 
     endpoint = "match_info"
     ttl = _DETAIL_CACHE_TTL_SEC
-    if include_scorecard:
+    if include_scorecard and str(match.get("state") or "").lower() != "fixture":
         rem = _remaining_quota()
         if rem is None or rem >= _SCORECARD_HIT_COST:
             endpoint = "match_scorecard"
             ttl = _SCORECARD_CACHE_TTL_SEC
         else:
             logger.info("Skipping match_scorecard (%s hits left); using match_info", rem)
+    elif include_scorecard:
+        logger.debug("Skipping match_scorecard for upcoming fixture %s", mid)
 
     try:
         payload = await _cricapi_get(endpoint, params={"id": mid}, cache_ttl=ttl)
@@ -734,6 +804,9 @@ async def get_live_cricket_scores(
 ) -> str:
     """Get live cricket scores (and recent/upcoming matches) across matches worldwide.
 
+    Report ONLY the exact teams, status, and start times returned — never mix up Women's/U19
+    matches with Men's teams or guess unreturned fixtures.
+
     Args:
         query: Optional team, alias, tournament, or series filter (e.g., 'IND', 'India', 'RCB', 'BBL').
         status_filter: 'live' (default; falls back to recent results if none are live), 'recent', 'upcoming', or 'all'.
@@ -793,7 +866,13 @@ async def get_live_cricket_scores(
             filtered = upcoming
             note = "No matches are live right now — showing upcoming fixtures instead.\n\n"
 
-    shown = filtered[:limit]
+    shown = _sort_match_candidates(
+        filtered,
+        query,
+        preferred_state=None if effective_status == "all" else (
+            "result" if effective_status == "recent" else ("fixture" if effective_status == "upcoming" else "live")
+        ),
+    )[:limit]
     header_label = {
         "live": "Live Cricket Scores",
         "recent": "Recent Cricket Results",
@@ -889,13 +968,15 @@ async def get_live_match_summary(
 
     note = ""
     if q:
-        selected = [m for m in matches if _matches_query(m, q)]
+        q_clean, preferred_state = _extract_query_and_state_hint(q)
+        selected = [m for m in matches if _matches_query(m, q_clean)]
         if not selected and _get_cricketdata_api_key():
             with contextlib.suppress(Exception):
                 extended = await _load_extended_matches()
-                selected = [m for m in extended if _matches_query(m, q)]
+                selected = [m for m in extended if _matches_query(m, q_clean)]
         if not selected:
             return f"No match found matching '{q}'."
+        selected = _sort_match_candidates(selected, q_clean, preferred_state=preferred_state)
     else:
         selected = [m for m in matches if m["state"] == "live"]
         if not selected:

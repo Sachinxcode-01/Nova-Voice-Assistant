@@ -249,6 +249,148 @@ def test_scorecard_skipped_when_quota_low(monkeypatch: pytest.MonkeyPatch) -> No
     assert "Quota low: 5" in live_cricket._quota_footer_note()
 
 
+def test_word_boundary_prevents_false_ind_match() -> None:
+    domestic = {
+        "id": "dom-1",
+        "name": "Indore Tigers vs MP Malwa",
+        "teams": ["Indore Tigers", "MP Malwa"],
+        "series": "State T20",
+        "venue": "Indore",
+        "status": "Indore Tigers won by 4 runs",
+        "match_type": "T20",
+    }
+    india = {
+        "id": "ind-1",
+        "name": "India [IND] vs Sri Lanka [SL]",
+        "teams": ["India [IND]", "Sri Lanka [SL]"],
+        "series": "SL tour of India",
+        "venue": "",
+        "status": "",
+        "match_type": "T20",
+    }
+    assert not live_cricket._matches_query(domestic, "IND")
+    assert live_cricket._matches_query(india, "IND")
+
+
+def test_upcoming_fixture_skips_scorecard_and_men_sort_before_women(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CRICKETDATA_API_KEY", "test-key")
+    called: list[str] = []
+
+    async def fake_get(endpoint: str, params=None, *, cache_ttl: float = 30.0):
+        called.append(endpoint)
+        return _SAMPLE_MATCH_INFO
+
+    with patch.object(live_cricket, "_cricapi_get", side_effect=fake_get):
+        asyncio.run(
+            live_cricket._enrich_with_match_info(
+                {"id": "fix-1", "name": "IND vs SL", "state": "fixture"},
+                include_scorecard=True,
+            )
+        )
+    assert called == ["match_info"]
+
+    payload = {
+        "status": "success",
+        "data": [
+            {
+                "id": "w-1",
+                "dateTimeGMT": "2026-12-26T08:00:00",
+                "matchType": "t20",
+                "ms": "fixture",
+                "series": "Women T20",
+                "status": "Match starts soon",
+                "t1": "India Women [INDW]",
+                "t1s": "",
+                "t2": "South Africa Women [RSAW]",
+                "t2s": "",
+            },
+            {
+                "id": "m-1",
+                "dateTimeGMT": "2026-12-26T13:30:00",
+                "matchType": "t20",
+                "ms": "fixture",
+                "series": "SL tour of India",
+                "status": "Match starts soon",
+                "t1": "India [IND]",
+                "t1s": "",
+                "t2": "Sri Lanka [SL]",
+                "t2s": "",
+            },
+        ],
+    }
+    with patch.object(live_cricket, "_cricapi_get", AsyncMock(return_value=payload)):
+        out = asyncio.run(
+            live_cricket.get_live_cricket_scores(query="IND", status_filter="upcoming")
+        )
+    assert out.index("India [IND]") < out.index("India Women [INDW]")
+
+
+def test_match_summary_strips_state_hint_and_prefers_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CRICKETDATA_API_KEY", "test-key")
+    payload = {
+        "status": "success",
+        "data": [
+            {
+                "id": "sl-fix",
+                "dateTimeGMT": "2026-12-26T13:30:00",
+                "matchType": "t20",
+                "ms": "fixture",
+                "series": "SL tour of India",
+                "status": "Match starts tomorrow",
+                "t1": "India [IND]",
+                "t1s": "",
+                "t2": "Sri Lanka [SL]",
+                "t2s": "",
+            },
+            {
+                "id": "sl-res",
+                "dateTimeGMT": "2026-12-24T13:30:00",
+                "matchType": "t20",
+                "ms": "result",
+                "series": "SL tour of India",
+                "status": "India won by 30 runs",
+                "t1": "India [IND]",
+                "t1s": "191/5 (20.0)",
+                "t2": "Sri Lanka [SL]",
+                "t2s": "161/8 (20.0)",
+            },
+        ],
+    }
+
+    async def fake_get(endpoint: str, params=None, *, cache_ttl: float = 30.0):
+        if endpoint == "cricScore":
+            return payload
+        mid = (params or {}).get("id")
+        ended = mid == "sl-res"
+        return {
+            "status": "success",
+            "data": {
+                "id": mid,
+                "name": "India vs Sri Lanka",
+                "matchType": "t20",
+                "status": "India won by 30 runs" if ended else "Match starts tomorrow",
+                "teams": ["India", "Sri Lanka"],
+                "matchStarted": ended,
+                "matchEnded": ended,
+                "score": [],
+            },
+        }
+
+    with patch.object(live_cricket, "_cricapi_get", side_effect=fake_get):
+        out = asyncio.run(
+            live_cricket.get_live_match_summary(
+                match_query="IND vs SL recent",
+                include_scorecard=True,
+            )
+        )
+    assert "No match found" not in out
+    assert out.index("[RESULT]") < out.index("[UPCOMING]")
+
+
 def test_persistent_disk_cache_survives_memory_clear() -> None:
     live_cricket._cache_set("cricScore:[]", _SAMPLE_CRICSCORE, ttl=60.0)
     live_cricket._cache.clear()
@@ -365,4 +507,4 @@ def test_cricket_tools_registered_in_agent() -> None:
     assert "get_live_match_summary" in items
     assert "watch_cricket_match" in items
     assert len(items) == len(set(items))
-    assert len(items) == 430
+    assert len(items) == 433

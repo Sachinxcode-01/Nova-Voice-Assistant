@@ -35,9 +35,12 @@ _LAST_USER_UTTERANCE: dict[str, object] = {"text": "", "at": 0.0}
 _TIME_ASK_RE = re.compile(
     r"(?:\b(?:what(?:'s|\s+is)?\s+(?:the\s+|today(?:'s)?\s+)?(?:time|date|day)|current\s+(?:time|date)|"
     r"tell\s+(?:me\s+)?(?:the\s+)?(?:time|date|day)|today(?:'s)?\s+(?:date|day)|what\s+day\s+is\s+(?:it|today)|"
-    r"time\s+(?:now|please|kya|kitna|yeshtu|yestu|estu|check)|date\s+(?:today|kya|please|batao|bata|check)|"
+    r"date\s+(?:aur|and|&|or|,)\s+time|time\s+(?:aur|and|&|or|,)\s+date|"
+    r"time\s+(?:now|please|kya|kitna|batao|bata|batana|yeshtu|yestu|estu|check)|"
+    r"date\s+(?:today|kya|please|batao|bata|batana|check)|"
     r"kitne\s+baje|kya\s+baj|baj\s+rahe|samay\s+kya|kya\s+samay|time\s+kya\s+hai|"
-    r"aaj\s+(?:ki|kya)\s+(?:date|tareekh|tarikh|din|dinank)|tareekh\s+kya|tarikh\s+kya|dinank\s+kya|"
+    r"aaj\s+(?:ki|ka|kya)\s+(?:date|time|tareekh|tarikh|din|dinank)|tareekh\s+(?:kya|batao|bata)|"
+    r"tarikh\s+(?:kya|batao|bata)|dinank\s+kya|"
     r"samaya\s+yeshtu|gante\s+yeshtu|yestu\s+gante|yeshtu\s+gante)\b|"
     r"^\s*(?:time|date)\s*\??\s*$|"
     r"(?:कितने\s*बजे|टाइम\s*क्या|क्या\s*बजे|समय\s*क्या|अभी\s*कितना\s*बजा|तारीख\s*क्या|क्या\s*तारीख|आज\s*(?:की|क्या)\s*(?:तारीख|डेट|दिन)|दिनांक\s*क्या|करंट\s*डेट|कितने\s*दिन|हाउ\s*मेनी\s*डेज|तारीख\w*\s*के\s*बीच)|"
@@ -497,21 +500,27 @@ async def get_weather(city: str) -> str:
 
     """
     try:
+        from urllib.parse import quote
+
         print(f"🌤️ Getting weather for: {city}")
+        city_q = quote(city.strip())
 
         async with aiohttp.ClientSession() as session:
             # Get location coordinates
             async with session.get(
-                f"https://geocoding-api.open-meteo.com/v1/search?name={city}",
-                timeout=aiohttp.ClientTimeout(total=5),
+                f"https://geocoding-api.open-meteo.com/v1/search?name={city_q}",
+                timeout=aiohttp.ClientTimeout(total=8),
             ) as response:
                 geo_data = await response.json()
 
             if not geo_data.get("results"):
                 async with session.get(
-                    f"https://nominatim.openstreetmap.org/search?q={city}&format=json",
-                    timeout=aiohttp.ClientTimeout(total=5),
+                    f"https://nominatim.openstreetmap.org/search?q={city_q}&format=json",
+                    headers={"User-Agent": "NovaVoiceAssistant/1.0"},
+                    timeout=aiohttp.ClientTimeout(total=8),
                 ) as response:
+                    if response.status != 200:
+                        return f"क्षमा करें, मैं स्थान नहीं ढूंढ पाया: {city}."
                     geo_data = await response.json()
                     if not geo_data:
                         return f"क्षमा करें, मैं स्थान नहीं ढूंढ पाया: {city}."
@@ -528,7 +537,7 @@ async def get_weather(city: str) -> str:
             )
 
             async with session.get(
-                weather_url, timeout=aiohttp.ClientTimeout(total=5)
+                weather_url, timeout=aiohttp.ClientTimeout(total=8)
             ) as response:
                 weather_data = await response.json()
 
@@ -544,7 +553,7 @@ async def get_weather(city: str) -> str:
 
             return f"मौसम की जानकारी प्राप्त करने में असमर्थ: {city}"
     except Exception as e:
-        logger.error(f"मौसम त्रुटि: {e}")
+        logger.error(f"मौसम त्रुटि ({city}): {type(e).__name__}: {e or 'no details'}")
         return "मौसम सेवा अस्थायी रूप से अनुपलब्ध है। कृपया बाद में प्रयास करें।"
 
 

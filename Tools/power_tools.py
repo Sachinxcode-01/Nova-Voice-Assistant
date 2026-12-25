@@ -194,13 +194,14 @@ def _extract_error_snippet(ocr_text: str) -> Optional[str]:
 class ErrorWatcher:
     """Watches IDE/terminal change-gated frames locally via Tesseract OCR and flags new errors."""
 
-    def __init__(self, interval_s: float = 4.0) -> None:
+    def __init__(self, interval_s: float = 10.0) -> None:
         self.interval_s = max(2.0, interval_s)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._last_sig = ""
         self._last_error: Dict[str, Any] = {}
         self._last_encode_seen = -1
+        self._last_thumb: Optional[bytes] = None
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -225,6 +226,7 @@ class ErrorWatcher:
         tess_default = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
         if os.name == "nt" and os.path.exists(tess_default):
             pytesseract.pytesseract.tesseract_cmd = tess_default
+        logging.getLogger("pytesseract").setLevel(logging.WARNING)
 
         while not self._stop.is_set():
             try:
@@ -238,6 +240,13 @@ class ErrorWatcher:
                         self._last_encode_seen = encodes
                         if _DEV_WINDOW_RE.search(title):
                             img = Image.open(io.BytesIO(jpg_bytes))
+                            thumb = img.convert("L").resize((32, 18)).tobytes()
+                            if self._last_thumb is not None:
+                                avg_diff = sum(abs(a - b) for a, b in zip(thumb, self._last_thumb)) / len(thumb)
+                                if avg_diff < 1.0:
+                                    self._stop.wait(self.interval_s)
+                                    continue
+                            self._last_thumb = thumb
                             txt = pytesseract.image_to_string(img)
                             snippet = _extract_error_snippet(txt)
                             if snippet:

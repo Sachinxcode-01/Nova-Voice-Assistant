@@ -53,4 +53,4 @@ def test_calculate_date_difference_registered_in_agent() -> None:
     ]
     assert "calculate_date_difference" in items
     assert len(items) == len(set(items))
-    assert len(items) == 430
+    assert len(items) == 433

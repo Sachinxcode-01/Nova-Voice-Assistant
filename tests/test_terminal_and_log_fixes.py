@@ -29,6 +29,10 @@ def test_hindi_date_guard_allows_date_questions_and_blocks_noise() -> None:
     assert user_explicitly_asked_time("जून 2026 टू नाउ करंट डेट हाउ मेनी डेज हैपन?")
     assert user_explicitly_asked_time("कितने दिन हो गए?")
     assert user_explicitly_asked_time("आज की तारीख क्या है?")
+    assert user_explicitly_asked_time("Date aur time batao aaj ka.")
+    assert user_explicitly_asked_time("Time aur date batao")
+    assert user_explicitly_asked_time("Aaj ka date aur time kya hai?")
+    assert user_explicitly_asked_time("Date and time please")
     assert not user_explicitly_asked_time("Aló")
     assert not user_explicitly_asked_time("Ja.")
     assert not user_explicitly_asked_time("Vão.")
@@ -43,10 +47,37 @@ def test_agent_ast_and_banner_helpers_present() -> None:
     assert "_format_tool_log" in src
     assert "last_logged_nova" in src
     assert "last_tool_at" in src
+    assert "pytesseract" in src and "WARNING" in src
     assert "╭" in src and "╰" in src
     # Verify get_time_info is no longer sitting at slot #2 as Gemini's default zero-arg fallback
     head = src.split("tool_list = [", 1)[1].split("\n", 6)[:5]
     assert not any("get_time_info" in line for line in head)
+
+
+def test_weather_logs_exception_type_when_message_is_empty(caplog) -> None:
+    import asyncio
+    import logging
+    from unittest.mock import patch
+    from Tools import time_volume_bright
+
+    class _BoomSession:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def get(self, *args, **kwargs):
+            raise asyncio.TimeoutError()
+
+    with caplog.at_level(logging.ERROR, logger="Tools.time_volume_bright"):
+        with patch.object(time_volume_bright.aiohttp, "ClientSession", _BoomSession):
+            out = asyncio.run(time_volume_bright.get_weather("Gadag"))
+    assert "मौसम सेवा" in out
+    assert "TimeoutError" in caplog.text
 
 
 def test_truth_verifier_skips_identity_claims() -> None:
