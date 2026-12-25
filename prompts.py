@@ -112,14 +112,21 @@ _AFFECTIVE_TOKEN_RE = re.compile(
     re.I,
 )
 
+# Strip leaked pseudo-tool calls spoken literally, e.g. [log_roast('Sachin', 'topic')]
+_LEAKED_TOOL_CALL_RE = re.compile(
+    r"\s*\[\s*[a-z_][a-z0-9_]*\s*\([^]]*\)\s*\]",
+    re.I,
+)
+
 
 def sanitize_spoken_reply(text: str) -> str:
-    """Remove leaked affective-dialog tokens, stage directions, or meta-labels from replies."""
+    """Remove leaked affective-dialog tokens, stage directions, tool tags, or meta-labels."""
     cleaned = (text or "").strip()
     if not cleaned:
         return ""
     # Strip Gemini Live affective-dialog control tokens (e.g. emotion_user calm<ctrl95>)
     cleaned = _AFFECTIVE_TOKEN_RE.sub("", cleaned)
+    cleaned = _LEAKED_TOOL_CALL_RE.sub("", cleaned)
     cleaned = _STAGE_DIRECTION_RE.sub("", cleaned)
     # Strip up to two leading meta-labels (e.g. "Greeting: ...", "Satisfaction. ...")
     for _ in range(2):

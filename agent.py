@@ -1804,6 +1804,82 @@ class UltimateAdvancedNova(Agent):
             pass
 
 
+def _ansi_enabled() -> bool:
+    return (
+        os.getenv("NO_COLOR", "").strip() == ""
+        and os.getenv("NOVA_PLAIN_LOGS", "").strip().lower() not in ("1", "true", "yes")
+        and getattr(sys.stdout, "isatty", lambda: False)()
+    )
+
+
+def _c(text: str, code: str) -> str:
+    if not _ansi_enabled():
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
+_NOVA_ASCII_LOGO = (
+    "  ███╗   ██╗ ██████╗ ██╗   ██╗ █████╗ ",
+    "  ████╗  ██║██╔═══██╗██║   ██║██╔══██╗",
+    "  ██╔██╗ ██║██║   ██║██║   ██║███████║",
+    "  ██║╚██╗██║██║   ██║╚██╗ ██╔╝██╔══██║",
+    "  ██║ ╚████║╚██████╔╝ ╚████╔╝ ██║  ██║",
+    "  ╚═╝  ╚═══╝ ╚═════╝   ╚═══╝  ╚═╝  ╚═╝",
+)
+_LOGO_GRADIENT = ("38;5;208", "38;5;202", "38;5;196", "38;5;161", "38;5;127", "38;5;93")
+
+
+def _play_nova_startup_animation() -> None:
+    """Render an animated NOVA ASCII startup reveal (instant static fallback when non-TTY)."""
+    animate = _ansi_enabled() and os.getenv("NOVA_STARTUP_ANIM", "1").strip().lower() not in (
+        "0", "false", "no"
+    )
+    print("", flush=True)
+    for idx, line in enumerate(_NOVA_ASCII_LOGO):
+        color = _LOGO_GRADIENT[idx % len(_LOGO_GRADIENT)]
+        print(_c(line, f"1;{color}"), flush=True)
+        if animate:
+            time.sleep(0.055)
+    tagline = "  Real-Time Voice  •  Vision  •  Desktop AI Companion"
+    if animate:
+        # Subtle pulse shimmer on tagline
+        for frame in ("2;37", "38;5;214", "1;38;5;220"):
+            sys.stdout.write(f"\r{_c(tagline, frame)}")
+            sys.stdout.flush()
+            time.sleep(0.08)
+        print("\n", flush=True)
+    else:
+        print(f"{tagline}\n", flush=True)
+
+
+def _format_wrapped_turn(label: str, ts_lbl: str, text: str, *, color_code: str, width: int = 86) -> str:
+    """Format a conversation line with aligned columns and clean hanging indent."""
+    import textwrap
+
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    head_plain = f"  [{ts_lbl}] {label:<5} │ "
+    body_w = max(36, width - len(head_plain))
+    wrapped = textwrap.wrap(clean, width=body_w) or [""]
+    pad = " " * (len(head_plain) - 2) + "│ "
+    first = f"{_c(f'  [{ts_lbl}]', '2;37')} {_c(f'{label:<5}', f'1;{color_code}')} {_c('│', '2;37')} {wrapped[0]}"
+    rest = [f"{_c(pad, '2;37')}{line}" for line in wrapped[1:]]
+    return "\n".join([first, *rest])
+
+
+def _format_tool_log(name: str, args: str, result: str, *, max_res: int = 120) -> str:
+    """Single-line aligned tool execution log (collapses raw newlines/spaces)."""
+    compact_args = re.sub(r"\s+", " ", redact(args or "{}").strip())
+    compact_res = re.sub(r"\s+", " ", (result or "Done").strip())
+    if len(compact_args) > 80:
+        compact_args = compact_args[:77] + "..."
+    if len(compact_res) > max_res:
+        compact_res = compact_res[: max_res - 3] + "..."
+    return (
+        f"  {_c('TOOL', '1;33')}   {_c('│', '2;37')} "
+        f"{_c(name, '36')}({_c(compact_args, '2;37')}) {_c('→', '2;37')} {compact_res}"
+    )
+
+
 def _print_startup_panel(
     model_name: str,
     voice_name: str,
@@ -1811,14 +1887,16 @@ def _print_startup_panel(
     silence_ms: int,
     affective: bool,
 ) -> None:
-    """Print a clean startup status banner showing API/key connectivity (never key values)."""
+    """Print animated NOVA ASCII logo and a clean rounded startup dashboard (no secret values)."""
+    _play_nova_startup_animation()
 
     def _is_set(*keys: str) -> bool:
         return any(bool(os.getenv(k, "").strip()) for k in keys)
 
     def _badge(ok: bool, label: str) -> str:
-        mark = "OK" if ok else "--"
-        return f"[{mark}] {label:<20}"
+        dot = _c("●", "32") if ok else _c("○", "2;37")
+        text = f"{label:<21}"
+        return f"{dot} {text}"
 
     lk_ok = all(
         bool(os.getenv(k, "").strip())
@@ -1834,36 +1912,49 @@ def _print_startup_panel(
         if _is_set("OPENROUTER_API_KEY", "OPENROUTER_KEY")
         else ("gemini" if _is_set("GOOGLE_API_KEY") else "ollama/ocr")
     )
-    w = 84
-    bar = "═" * w
+    w = 78
+    top = _c(f"╭{'─' * w}╮", "38;5;161")
+    mid = _c(f"├{'─' * w}┤", "2;37")
+    bot = _c(f"╰{'─' * w}╯", "38;5;161")
+    edge = _c("│", "2;37")
 
-    def _row(txt: str) -> str:
-        return f"║ {txt[: w - 2]:<{w - 2}} ║"
+    def _row(txt: str, visible_len: int | None = None) -> str:
+        vlen = len(txt) if visible_len is None else visible_len
+        pad = max(0, (w - 2) - vlen)
+        return f"{edge} {txt}{' ' * pad} {edge}"
+
+    aff_txt = "ON" if affective else "OFF"
+    r1 = f"Model : {model_name:<32} Voice : {voice_name:<8} Tools : {tool_count}"
+    r2 = f"VAD   : pause={silence_ms}ms  •  Affective: {aff_txt}  •  Vision: {vision_label}"
+    r3 = "Keys  : Ctrl+C quit (2× force)  •  Esc×2 abort action"
 
     rows = [
-        f"╔{bar}╗",
-        _row("NOVA VOICE ASSISTANT — LIVE CONSOLE & REAL-TIME TELEMETRY"),
-        f"╠{bar}╣",
-        _row(f"Model : {model_name:<34} Voice : {voice_name:<8} Tools : {tool_count}"),
+        top,
+        _row(_c("NOVA VOICE ASSISTANT  —  LIVE CONSOLE & TELEMETRY", "1;37"), len("NOVA VOICE ASSISTANT  —  LIVE CONSOLE & TELEMETRY")),
+        mid,
+        _row(r1),
+        _row(r2),
+        _row(r3),
+        mid,
+        _row(_c("API & INTEGRATION STATUS (values hidden)", "2;37"), len("API & INTEGRATION STATUS (values hidden)")),
         _row(
-            f"VAD   : pause={silence_ms}ms | Affective: {'ON' if affective else 'OFF'} | Vision: {vision_label}"
-        ),
-        _row("Stop  : Ctrl+C in terminal (2x force quit) | double-Esc aborts action"),
-        f"╠{bar}╣",
-        _row("API & INTEGRATION STATUS (values hidden)"),
-        _row(
-            f"{_badge(_is_set('GOOGLE_API_KEY'), 'GOOGLE_API_KEY')}{_badge(_is_set('OPENROUTER_API_KEY', 'OPENROUTER_KEY'), 'OPENROUTER_KEY')}{_badge(lk_ok, 'LIVEKIT_CLOUD')}"
-        ),
-        _row(
-            f"{_badge(_is_set('GROQ_API_KEY'), 'GROQ_API_KEY')}{_badge(_is_set('TAVILY_API_KEY'), 'TAVILY_API_KEY')}{_badge(_is_set('OPENAI_API_KEY'), 'OPENAI_API_KEY')}"
+            f"{_badge(_is_set('GOOGLE_API_KEY'), 'GOOGLE_API_KEY')}  {_badge(_is_set('OPENROUTER_API_KEY', 'OPENROUTER_KEY'), 'OPENROUTER_KEY')}  {_badge(lk_ok, 'LIVEKIT_CLOUD')}",
+            23 + 2 + 23 + 2 + 23,
         ),
         _row(
-            f"{_badge(_is_set('ANTHROPIC_API_KEY'), 'ANTHROPIC_API_KEY')}{_badge(_is_set('DEEPSEEK_API_KEY'), 'DEEPSEEK_API_KEY')}{_badge(_is_set('MISTRAL_API_KEY'), 'MISTRAL_API_KEY')}"
+            f"{_badge(_is_set('GROQ_API_KEY'), 'GROQ_API_KEY')}  {_badge(_is_set('TAVILY_API_KEY'), 'TAVILY_API_KEY')}  {_badge(_is_set('OPENAI_API_KEY'), 'OPENAI_API_KEY')}",
+            23 + 2 + 23 + 2 + 23,
         ),
         _row(
-            f"{_badge(_is_set('NVIDIA_API_KEY'), 'NVIDIA_API_KEY')}{_badge(_is_set('GOOGLE_CALENDAR_ICS'), 'GOOGLE_CALENDAR')}{_badge(_is_set('YOUTUBE_API_KEY'), 'YOUTUBE_API_KEY')}"
+            f"{_badge(_is_set('ANTHROPIC_API_KEY'), 'ANTHROPIC_API_KEY')}  {_badge(_is_set('DEEPSEEK_API_KEY'), 'DEEPSEEK_API_KEY')}  {_badge(_is_set('MISTRAL_API_KEY'), 'MISTRAL_API_KEY')}",
+            23 + 2 + 23 + 2 + 23,
         ),
-        f"╚{bar}╝",
+        _row(
+            f"{_badge(_is_set('NVIDIA_API_KEY'), 'NVIDIA_API_KEY')}  {_badge(_is_set('GOOGLE_CALENDAR_ICS'), 'GOOGLE_CALENDAR')}  {_badge(_is_set('YOUTUBE_API_KEY'), 'YOUTUBE_API_KEY')}",
+            23 + 2 + 23 + 2 + 23,
+        ),
+        bot,
+        "",
     ]
     print("\n".join(rows), flush=True)
 
@@ -2075,6 +2166,7 @@ async def entrypoint(ctx: agents.JobContext):
         "last_user": "",
         "last_nova": "",
         "last_logged_user": "",
+        "last_logged_nova": "",
     }
     session_turns: List[Dict[str, str]] = []
 
@@ -2084,13 +2176,13 @@ async def entrypoint(ctx: agents.JobContext):
             if latency["samples"]
             else "n/a"
         )
-        u_short = (chat_summary["last_user"] or "—")[:50]
-        n_short = (chat_summary["last_nova"] or "—")[:60]
-        print(
-            f"💬 [SUMMARY] Turns={chat_summary['turns']} | Avg={avg_s} | "
-            f'User="{u_short}" -> Nova="{n_short}"',
-            flush=True,
+        line = (
+            f"  {_c('TURN', '2;37')}   {_c('│', '2;37')} "
+            f"#{chat_summary['turns']}  •  avg {avg_s}"
         )
+        print(line, flush=True)
+        print(_c("  " + "─" * 78, "2;37"), flush=True)
+        print("", flush=True)
 
     spectrum: Dict[str, Any] = {"last_print": 0.0, "bands": None}
 
@@ -2759,13 +2851,9 @@ async def entrypoint(ctx: agents.JobContext):
                     else ""
                 )
                 print(
-                    f"⏱️ [LATENCY] response={response_s:.2f}s (model={model_label}{extra}, "
-                    f"avg={avg_s:.2f}s, target≤0.80s, spoke={spoke_s:.2f}s, {len(samples)} turns)",
-                    flush=True,
-                )
-                print(
-                    f"🔍 [{datetime.now().strftime('%H:%M:%S')}] DETECT : "
-                    f"spoke={spoke_s:.2f}s | model={model_label} | latency={response_s:.2f}s | avg={avg_s:.2f}s",
+                    f"  {_c('TIME', '1;35')}   {_c('│', '2;37')} "
+                    f"total={response_s:.2f}s  model={model_label}  spoke={spoke_s:.2f}s  "
+                    f"avg={avg_s:.2f}s  ({len(samples)} turns){extra}",
                     flush=True,
                 )
                 asyncio.create_task(
@@ -2803,10 +2891,7 @@ async def entrypoint(ctx: agents.JobContext):
                         human_core.on_tool_start(name, _parsed_args, skip_filler=True)
                     except Exception:
                         pass
-                    print(
-                        f"🛠️ [TOOL] {name}({redact(args)[:120]}) -> {res_txt[:160]}",
-                        flush=True,
-                    )
+                    print(_format_tool_log(name, args, res_txt), flush=True)
                     asyncio.create_task(
                         agent._emit_bridge_event(
                             {
@@ -3181,7 +3266,14 @@ async def entrypoint(ctx: agents.JobContext):
                         chat_summary["last_user"] = clean_text
                         if clean_text != chat_summary["last_logged_user"]:
                             chat_summary["last_logged_user"] = clean_text
-                            print(f"🧑 [{ts_lbl}] USER   : {clean_text}", flush=True)
+                            chat_summary["last_logged_nova"] = ""
+                            print(
+                                "\n"
+                                + _format_wrapped_turn(
+                                    "USER", ts_lbl, clean_text, color_code="36"
+                                ),
+                                flush=True,
+                            )
                         nm_cmd = parse_night_mode_command(clean_text)
                         if nm_cmd is not None:
                             asyncio.create_task(
@@ -3288,10 +3380,18 @@ async def entrypoint(ctx: agents.JobContext):
                             asyncio.create_task(
                                 _queue_instruction_update(_clean_instr, force=True)
                             )
+                        if clean_text == chat_summary["last_logged_nova"]:
+                            return
+                        chat_summary["last_logged_nova"] = clean_text
                         idle["assistant_text"] = clean_text[:400]
                         chat_summary["last_nova"] = clean_text
                         chat_summary["turns"] += 1
-                        print(f"🤖 [{ts_lbl}] NOVA   : {clean_text}", flush=True)
+                        print(
+                            _format_wrapped_turn(
+                                "NOVA", ts_lbl, clean_text, color_code="38;5;214"
+                            ),
+                            flush=True,
+                        )
                         _print_chat_summary()
                         remember_said(clean_text)
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
