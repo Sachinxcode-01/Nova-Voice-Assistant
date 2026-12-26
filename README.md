@@ -7,15 +7,15 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
 
 ---
 
-## Download Windows Setup App (v2.1)
+## Download Windows Setup App (v2.3)
 
 - **Latest Release:** [NovaVoiceAssistant-Setup.exe](https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest) (Windows 10 / 11 x64)
 - **What's Included:**
   - Bundled `NovaVoiceAssistant.exe` with preconfigured LiveKit Realtime Voice
   - First‑run 6‑step Setup Wizard (name, preferred address, voice, GOOGLE_API_KEY, voiceprint recording)
   - Windows DPAPI encrypted credential vault + NTFS user‑only ACLs
-- **SHA‑256 Verification (v2.1):**
-  - `NovaVoiceAssistant-Setup.exe`: `60ED799776FC1E7236DC7D0F2B129DE2A7BBA275441A8FED28D8ECE35F94DC5D` (178.1 MB)
+- **SHA‑256 Verification (v2.3):**
+  - `NovaVoiceAssistant-Setup.exe`: `F771881ED6257E9B576412FA909810C38E2C6040023AFD8359DF11174A5BC765` (188.9 MB)
 
 > After installing, enter your own `GOOGLE_API_KEY` in the first‑run setup wizard (or set it in Windows Environment Variables) and start speaking immediately.
 

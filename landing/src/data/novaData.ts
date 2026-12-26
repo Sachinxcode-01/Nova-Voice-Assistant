@@ -68,13 +68,13 @@ export const RELEASE_URL =
 export const DIRECT_INSTALLER_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest/download/NovaVoiceAssistant-Setup.exe';
 export const INSTALLER_FILENAME = 'NovaVoiceAssistant-Setup.exe';
-export const INSTALLER_SIZE_LABEL = '149.8 MB';
+export const INSTALLER_SIZE_LABEL = '188.9 MB';
 export const REPO_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant';
 export const INSTALLER_SHA256 =
-  'E0A8AF2F8DD5FE0FD91ACB1FF2C999A33C6AE3A056CF56A0717EBFC733790418';
+  'F771881ED6257E9B576412FA909810C38E2C6040023AFD8359DF11174A5BC765';
 export const APP_EXE_SHA256 =
-  '8B659731F51F443879DAF990CD870356E16A1B0DC0877A7BA75D11F7DDD5CC11';
+  'EEB24439432C9DE120FE92EFCC863BCC74CED68AB96394877BDDD0AA08EC3238';
 export const CONTACT_EMAIL = 'kalinganavarsachin@gmail.com';
 export const CONTACT_MAINTAINER = 'Sachin (Sachinxcode-01)';
 export const CONTACT_ISSUES_URL = `${REPO_URL}/issues`;
