@@ -1,0 +1,35 @@
+# Secrets & local credentials
+.env
+*.env
+!.env.example
+livekit.env
+local.properties
+key.properties
+google-services.json
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+nova_history*.json
+
+# Build outputs & caches
+**/build/
+**/.gradle/
+**/.kotlin/
+**/.idea/
+**/captures/
+**/*.apk
+**/*.aab
+**/*.iml
+**/*.log
+**/*.tmp
+
+# Python
+**/__pycache__/
+**/*.pyc
+.venv/
+
+# OS
+.DS_Store
+Thumbs.db

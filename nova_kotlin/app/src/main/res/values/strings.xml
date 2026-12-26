@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nova AI</string>
+    <string name="accessibility_service_label">Nova Screen Control</string>
+    <string name="accessibility_service_desc">Allows Nova to inspect active screen text, tap UI elements by name, and run global navigation actions when requested via voice.</string>
+    <string name="notification_listener_label">Nova Notification Reader</string>
+</resources>
