@@ -9,6 +9,7 @@ import com.nova.assistant.actions.AndroidActionsController
 import com.nova.assistant.actions.ExtendedDeviceController
 import com.nova.assistant.apps.whatsapp.WhatsAppController
 import com.nova.assistant.camera.CameraControlHelper
+import com.nova.assistant.cricket.CricketUpdatesEngine
 import com.nova.assistant.data.NovaHistoryStore
 import com.nova.assistant.guide.NovaFeatureCatalog
 import com.nova.assistant.launcher.AppLauncher
@@ -141,6 +142,19 @@ object OfflineCommandExecutor {
                 val match = NovaFeatureCatalog.findBestMatch(topic)
                 if (match != null) return NovaFeatureCatalog.formatSpeechExplanation(match)
             }
+
+        // Live Cricket Updates (zero API key RSS)
+        if (low.contains("cricket")) {
+            val cat = when {
+                low.contains("news") || low.contains("headline") -> "news"
+                low.contains("upcoming") || low.contains("schedule") || low.contains("fixture") -> "upcoming"
+                low.contains("result") -> "results"
+                low.contains("live") -> "live"
+                else -> "all"
+            }
+            val feed = CricketUpdatesEngine.refresh()
+            return CricketUpdatesEngine.toJson(feed, category = cat, limit = 5).optString("message")
+        }
 
         // Routines
         Regex("""^(?:run\s+)?(?:routine\s+)?(morning|good morning|focus|focus mode|sleep|sleep mode|battery rescue)$""")

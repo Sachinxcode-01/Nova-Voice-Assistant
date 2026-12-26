@@ -83,10 +83,16 @@ data class VerificationState(
     val livenessPct: Int = 0,
     val livenessPassed: Boolean = true,
     val livenessNote: String = "",
-    val method: String = "", // "face" | "auto_camera" | "voice" | "ai_vision" | "manual" | "pin"
+    val method: String = "", // "face" | "realtime_face" | "auto_camera" | "voice" | "ai_vision" | "manual" | "pin"
     val verifiedAtMs: Long = 0L,
+    val sessionExpiresAtMs: Long = 0L, // 0 = no expiry
 ) {
     val isOwnerVerified: Boolean get() = identity == SpeakerIdentity.OWNER
+    fun isSessionActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        isOwnerVerified && (sessionExpiresAtMs == 0L || nowMs < sessionExpiresAtMs)
+    fun remainingSec(nowMs: Long = System.currentTimeMillis()): Int =
+        if (sessionExpiresAtMs <= 0L) -1
+        else ((sessionExpiresAtMs - nowMs) / 1000L).toInt().coerceAtLeast(0)
 }
 
 data class VerificationAuditEntry(
@@ -131,10 +137,13 @@ data class OwnerVerificationSnapshot(
     val failedAttempts: Int = 0,
     val lockoutUntilMs: Long = 0L,
     val autoCheckRequestedAtMs: Long = 0L,
+    val oneTimeOwnerVerified: Boolean = false,
 ) {
     val ownerProfile: EnrolledUserProfile? get() = profiles.firstOrNull { it.isOwner }
     val guestProfiles: List<EnrolledUserProfile> get() = profiles.filterNot { it.isOwner }
     val hasAnyEnrollment: Boolean get() = profiles.any { it.hasFace || it.hasVoice }
+    val hasOwnerFaceAndVoice: Boolean
+        get() = ownerProfile?.let { it.hasFace && it.hasVoice } == true
     val isLockedOut: Boolean get() = System.currentTimeMillis() < lockoutUntilMs
     val lockoutRemainingSec: Int
         get() = ((lockoutUntilMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
@@ -427,6 +436,82 @@ object OwnerVerificationStore {
         }
     }
 
+    /** Saves session expiry TTL in minutes when verifying owner (0 = one-time / never expire). */
+    @Volatile
+    var sessionTtlMin: Int = 0
+
+    fun setSessionTtlMinutes(min: Int) {
+        sessionTtlMin = min.coerceAtLeast(0)
+        // Switching to One-Time (0) clears any active expiry timer immediately.
+        if (sessionTtlMin == 0) {
+            synchronized(lock) {
+                val st = _snapshot.value.state
+                if (st.isOwnerVerified && st.sessionExpiresAtMs > 0L) {
+                    mutate { s -> s.copy(state = st.copy(sessionExpiresAtMs = 0L)) }
+                }
+            }
+        }
+    }
+
+    /** Matches a live camera FaceSignature against all enrolled profiles without mutating state. */
+    fun bestFaceMatch(probe: FaceSignature): Pair<EnrolledUserProfile?, Float> {
+        val enrolled = _snapshot.value.profiles.filter { it.faceSignature != null }
+        var bestUser: EnrolledUserProfile? = null
+        var bestScore = 0f
+        for (p in enrolled) {
+            val s = OwnerFaceDetector.matchScore(probe, p.faceSignature!!)
+            if (s > bestScore) {
+                bestScore = s
+                bestUser = p
+            }
+        }
+        return bestUser to bestScore
+    }
+
+    /** Records an instant owner lock so sensitive actions require fresh verification. */
+    fun lockNow() = synchronized(lock) {
+        val ownerName = _snapshot.value.ownerProfile?.name ?: "Owner"
+        val st = VerificationState(
+            identity = SpeakerIdentity.UNKNOWN,
+            displayName = "Locked",
+            confidencePct = 0,
+            method = "manual_lock",
+            verifiedAtMs = System.currentTimeMillis(),
+            sessionExpiresAtMs = 0L,
+        )
+        mutate { s ->
+            s.copy(
+                state = st,
+                auditLog = (listOf(
+                    VerificationAuditEntry(
+                        identity = SpeakerIdentity.UNKNOWN,
+                        name = ownerName,
+                        method = "Locked Manually",
+                        confidencePct = 0,
+                    ),
+                ) + s.auditLog).take(MAX_AUDIT),
+            )
+        }
+    }
+
+    /** Checks session expiry and automatically locks back if TTL has passed. */
+    fun refreshIfExpired(nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
+        val st = _snapshot.value.state
+        if (st.isOwnerVerified && st.sessionExpiresAtMs > 0L && nowMs >= st.sessionExpiresAtMs) {
+            val locked = st.copy(
+                identity = SpeakerIdentity.UNKNOWN,
+                displayName = "Session Expired",
+                confidencePct = 0,
+                method = "expired",
+                sessionExpiresAtMs = 0L,
+            )
+            mutate { s -> s.copy(state = locked) }
+            true
+        } else {
+            false
+        }
+    }
+
     /** Fast local voice verification against Owner & all enrolled user voiceprints. */
     fun verifyVoice(probe: Voiceprint, logAudit: Boolean = true): VerificationState {
         val snap = _snapshot.value
@@ -464,6 +549,12 @@ object OwnerVerificationStore {
         livenessPassed: Boolean = true,
         livenessNote: String = "",
     ): VerificationState = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val expiresAt = if (identity == SpeakerIdentity.OWNER && sessionTtlMin > 0) {
+            now + sessionTtlMin * 60_000L
+        } else {
+            0L
+        }
         val st = VerificationState(
             identity = identity,
             displayName = name,
@@ -472,7 +563,8 @@ object OwnerVerificationStore {
             livenessPassed = livenessPassed,
             livenessNote = livenessNote,
             method = method,
-            verifiedAtMs = System.currentTimeMillis(),
+            verifiedAtMs = now,
+            sessionExpiresAtMs = expiresAt,
         )
         mutate { s ->
             val shouldLog = logAudit && (
@@ -484,10 +576,12 @@ object OwnerVerificationStore {
                 )
             val nextFailures = if (identity == SpeakerIdentity.OWNER) 0 else s.failedAttempts
             val nextLockout = if (identity == SpeakerIdentity.OWNER) 0L else s.lockoutUntilMs
+            val nextOneTime = s.oneTimeOwnerVerified || (identity == SpeakerIdentity.OWNER && method != "manual_lock")
             s.copy(
                 state = st,
                 failedAttempts = nextFailures,
                 lockoutUntilMs = nextLockout,
+                oneTimeOwnerVerified = nextOneTime,
                 auditLog = if (shouldLog) {
                     (listOf(
                         VerificationAuditEntry(
@@ -531,6 +625,7 @@ object OwnerVerificationStore {
 
     fun formatPromptBlock(enabled: Boolean, securityLevel: String): String {
         if (!enabled) return ""
+        refreshIfExpired()
         val snap = _snapshot.value
         if (!snap.hasAnyEnrollment) {
             return "[SPEAKER VERIFICATION: Not yet enrolled. Mention verification only if asked.]"
@@ -590,7 +685,8 @@ object OwnerVerificationStore {
                     .put("livenessPassed", s.state.livenessPassed)
                     .put("livenessNote", s.state.livenessNote)
                     .put("method", s.state.method)
-                    .put("verifiedAtMs", s.state.verifiedAtMs),
+                    .put("verifiedAtMs", s.state.verifiedAtMs)
+                    .put("sessionExpiresAtMs", s.state.sessionExpiresAtMs),
             )
             val logArr = JSONArray()
             s.auditLog.forEach { logArr.put(it.toJson()) }
@@ -600,6 +696,7 @@ object OwnerVerificationStore {
             root.put("lastUnknownAtMs", s.lastUnknownAtMs)
             root.put("failedAttempts", s.failedAttempts)
             root.put("lockoutUntilMs", s.lockoutUntilMs)
+            root.put("oneTimeOwnerVerified", s.oneTimeOwnerVerified)
 
             val file = File(baseDir, FILE_NAME)
             val tmp = File(baseDir, "$FILE_NAME.tmp")
@@ -633,6 +730,7 @@ object OwnerVerificationStore {
                     livenessNote = so.optString("livenessNote"),
                     method = so.optString("method"),
                     verifiedAtMs = so.optLong("verifiedAtMs", 0L),
+                    sessionExpiresAtMs = so.optLong("sessionExpiresAtMs", 0L),
                 )
             } else {
                 VerificationState()
@@ -652,6 +750,7 @@ object OwnerVerificationStore {
                 lastUnknownAtMs = root.optLong("lastUnknownAtMs", 0L),
                 failedAttempts = root.optInt("failedAttempts", 0),
                 lockoutUntilMs = root.optLong("lockoutUntilMs", 0L),
+                oneTimeOwnerVerified = root.optBoolean("oneTimeOwnerVerified", false),
             )
         } catch (_: Exception) {
             OwnerVerificationSnapshot()

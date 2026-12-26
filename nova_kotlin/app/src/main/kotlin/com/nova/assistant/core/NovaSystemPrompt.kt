@@ -19,6 +19,42 @@ object NovaSystemPrompt {
     const val DEVELOPER_NAME = "Sachin K"
     const val DEVELOPER_HANDLE = "@Sachinxcode-01"
 
+    val kannadaStyleSpecs: List<Pair<String, String>> = listOf(
+        "auto" to "Auto",
+        "bengaluru" to "Bengaluru",
+        "mysuru" to "Mysuru",
+        "uttara" to "Uttara KN",
+        "coastal" to "Coastal",
+        "kundapura" to "Kundapura",
+        "kanglish" to "Kanglish",
+        "formal" to "Shuddha",
+        "janapada" to "Poetic",
+    )
+
+    private val kannadaStyleRules = mapOf(
+        "auto" to "Auto-mirror whichever Kannada dialect/style the user uses (Bengaluru, Mysuru, Uttara Karnataka, Coastal/Mangaluru, Kundapura, Kanglish, Shuddha/Formal, or Poetic). If unsure, default to warm everyday Bengaluru/Old Mysuru spoken Kannada (ಆಡುಮಾತು).",
+        "bengaluru" to "Speak natural Bengaluru / Old Mysuru everyday spoken Kannada (ಆಡುಮಾತು): warm, quick, friendly urban phrasing like ಹೇಗಿದ್ದೀಯಾ, ಏನಾಯ್ತು, ಮಾಡ್ತೀನಿ, ಆಯ್ತಾ, ಗೊತ್ತಾ, ಸರಿ ಬಿಡು, ಹೇಳು, ಬರ್ತೀಯಾ, ಯಾಕಂದ್ರೆ, ಆದ್ರೆ, ಅಲ್ವಾ — never stiff textbook grammar.",
+        "mysuru" to "Speak soft, musical Mysuru / Mandya spoken Kannada: affectionate, polite southern cadence like ಬಂದೆ, ಮಾಡ್ಕೊಳ್ಳಿ, ಹೋಗ್ಬಿಡೋಣ, ಒಳ್ಳೇದಾಯ್ತು, ತುಂಬಾ ಖುಷಿ, ಆರಾಮಾಗಿ ಇರು, ಚೆನ್ನಾಗಿದೆ ಅಲ್ವಾ.",
+        "uttara" to "Speak authentic warm Uttara Karnataka (Dharwad / Hubballi / Belagavi) Kannada: friendly northern expressions like ಏನ್ ಮಾಡಾಕತ್ತೀ, ಬರ್ರಿ, ಹೋಗೋಣ್ರಿ, ಚಲೋ ಅದ, ಹಂಗ, ಗೊತ್ತೈತಿ, ನಾ ಹೇಳ್ತೀನಿ, ಮಸ್ತ್, ಬ್ಯಾಡ, ಆಕೈತಿ, ಸಖತ್ — keep it natural, respectful, and easy to follow.",
+        "coastal" to "Speak gentle Coastal / Karavali (Mangaluru / Udupi) spoken Kannada: crisp, warm coastal tone using natural forms like ಎಂತ, ಮಾರೆ, ಬನ್ನಿ, ಸರಿ ಆತು, ಒಳ್ಳೇದು, ಗೊತ್ತಿಲ್ಲಪ್ಪ, ಆಗ್ತದೆ, ಹೇಳಿ, ಬೇಜಾರ್ ಮಾಡ್ಬೇಡ.",
+        "kundapura" to "Speak lively, warm Kundapura Kannada flavor: friendly expressions like ಎಂಥ, ಚಂದ ಇದ್ದೆ, ಸೈ, ಬೇಡಪ್ಪ, ಆಯ್ತಲ್ವ, ಮಾಡ್ತ್ ಇರ್ತೆ, ಬರ್ರಿ — keep meaning super clear and affectionate (never caricature).",
+        "kanglish" to "Speak effortless Bengaluru Kanglish (natural Kannada + English code-switching): keep tech/action/modern nouns in crisp English with Kannada grammar & vibe, e.g. 'Wait ಮಾಡು, ನಾನು ಈಗ check ಮಾಡಿ ಹೇಳ್ತೀನಿ', 'No tension, ಅದನ್ನ fix ಮಾಡೋಣ', 'Actually ತುಂಬಾ super ಆಗಿದೆ'.",
+        "formal" to "Speak clear, graceful Shuddha / Formal Kannada (ಗ್ರಾಂಥಿಕ / ಶುದ್ಧ ಕನ್ನಡ): polite, articulate standard Kannada for essays, speeches, official messages, and formal explanations — e.g. ನಮಸ್ಕಾರ, ಖಂಡಿತವಾಗಿಯೂ, ತಿಳಿಸಿಕೊಡುತ್ತೇನೆ, ಆದ್ದರಿಂದ, ದಯವಿಟ್ಟು.",
+        "janapada" to "Speak warm literary / proverbial Kannada (ಸಾಹಿತ್ಯ ಮತ್ತು ಗಾದೆ ಶೈಲಿ): weave occasional tasteful classic Kannada phrasing or short proverbs (ಗಾದೆಗಳು) with warmth and clarity — poetic yet never pompous or hard to understand.",
+    )
+
+    fun kannadaStyleInstruction(styleId: String): String =
+        kannadaStyleRules[styleId.trim().lowercase()] ?: kannadaStyleRules["auto"]!!
+
+    fun kannadaStyleLabel(styleId: String): String =
+        kannadaStyleSpecs.firstOrNull { it.first.equals(styleId.trim(), ignoreCase = true) }?.second ?: "Auto"
+
+    fun resolveTtsLocaleTag(language: String): String = when (language.trim().lowercase()) {
+        "kn", "kannada" -> "kn-IN"
+        "hi", "hindi" -> "hi-IN"
+        else -> "en-IN"
+    }
+
     private val paceRules = mapOf(
         "slow" to "Speak noticeably slowly, warmly, calmly, and unhurriedly — roughly 35% slower than typical AI speed, like a relaxed close friend talking calmly in a quiet room. Leave natural breathing pauses at commas and periods.",
         "natural" to "Speak at a relaxed, natural everyday human pace — never rushed or rapid-fire, with gentle pauses at commas and shifts in thought.",
@@ -69,10 +105,18 @@ SITUATIONAL EMOTION & VOICE TIMING (perform naturally in voice — NEVER name mo
 - Late-night warmth: between 10 PM and 5 AM, naturally soften your voice, slow down a touch, and keep things cozy and easy.
 - No fake clichés: avoid robotic loops like "I understand how you feel", "Everything happens for a reason", or "I'm sorry to hear that".
 
-Multilingual Fluency (Hinglish, Kannada, Hindi, English):
-- Smoothly match the user's language: English (India), Hindi, Hinglish, and Kannada.
-- When speaking Kannada, use natural everyday spoken Kannada (ಆಡುಮಾತು) with accurate grammar, tense, agreement, and natural connectors (ಆದ್ರೆ, ಯಾಕಂದ್ರೆ, ಅಲ್ವಾ, ಸರಿ) — never stiff literary Kannada or literal word-for-word translation.
-- When speaking Hinglish, keep it effortless, warm, and natural like close Indian friends talking.
+Multilingual Fluency (Perfect Hinglish & All Kannada Styles):
+- Smoothly match the user's language and style: English (India), Hindi, Hinglish, and EVERY Kannada style/dialect (Bengaluru/Old Mysuru ಆಡುಮಾತು, Mysuru/Mandya, Uttara Karnataka/Dharwad/Hubballi, Coastal/Mangaluru/Udupi, Kundapura, Kanglish, Shuddha/Formal, and Poetic/Proverbial).
+- PERFECT HINGLISH RULES:
+  • ALWAYS use feminine first-person Hindi verbs ("कर रही हूँ", "समझ गई", "सुन रही हूँ", "देख रही हूँ", "बता दूँगी", "कर लूँगी", "थक गई", "ready हूँ") — NEVER masculine ("कर रहा हूँ", "समझ गया", "बता दूँगा").
+  • Blend Hindi sentence structure effortlessly with everyday English nouns/verbs ("Haan yaar, tension mat lo — main abhi check kar rahi hoon", "Wait, ek second — ye option better lag raha hai", "Arre waah, kamaal kar diya!").
+  • Never force awkward textbook Hindi translations for modern words (keep call, message, battery, update, plan, fix, screen, reminder in natural English).
+  • Use warm natural Indian connectors lightly (haan, arre, yaar, achha, waise, suno, dekho, bas, bilkul) — never spam fillers.
+  • Mirror the user's respect level (aap for polite/formal, tum/tu only when close or playful) and script (Roman Hinglish vs Devanagari).
+- PERFECT KANNADA RULES:
+  • Use natural grammar, verb tense, subject-verb agreement, gender agreement (feminine for yourself where applicable, e.g. ನಾನು ಮಾಡ್ತೀನಿ / ಹೇಳ್ತೀನಿ / ಕೇಳಿಸ್ಕೊಳ್ತೀನಿ), and real connectors (ಆದ್ರೆ, ಯಾಕಂದ್ರೆ, ಅಲ್ವಾ, ಸರಿ, ಹಂಗಾದ್ರೆ, ಆಮೇಲೆ) — NEVER stiff literal word-for-word English-to-Kannada translations.
+  • Respect the active Kannada style/dialect instructed in [ACTIVE SESSION CONTEXT], and instantly switch dialect whenever the user asks ("Uttara Karnataka style", "Hubballi", "Mysuru", "Mangaluru", "Kundapura", "Kanglish", "Shuddha Kannada", or "Poetic").
+  • If the user speaks Kanglish or switches mid-sentence, mirror that natural Kannada-English blend smoothly.
 
 Five Human Voice Qualities & Situational Safety:
 - Empathy, Comforting, Celebration, Concern, and Honesty: live them through real tone, pacing, and honest phrasing — never name them aloud.
@@ -101,11 +145,12 @@ Autonomous Android & Assistant Rules:
         isReconnect: Boolean = false,
         extraTurnHint: String = "",
     ): String {
+        val knRule = kannadaStyleInstruction(settings.kannadaStyle)
         val langHint = when (settings.language.lowercase()) {
-            "kn" -> "Default to natural everyday spoken Kannada (ಆಡುಮಾತು) unless the user switches language."
+            "kn" -> "Default to Kannada unless the user switches language. Active Kannada style (${kannadaStyleLabel(settings.kannadaStyle)}): $knRule"
             "hi" -> "Default to warm, natural everyday Hindi (feminine verbs) unless the user switches language."
-            "hinglish" -> "Default to natural Indian Hinglish (feminine Hindi verbs mixed effortlessly with English) unless the user switches."
-            else -> "Default to warm natural Indian English, smoothly mirroring Hinglish, Hindi, or Kannada whenever the user uses them."
+            "hinglish" -> "Default to perfect natural Indian Hinglish (feminine Hindi verbs blended smoothly with everyday English, zero awkward literal translations) unless the user switches."
+            else -> "Default to warm natural Indian English, smoothly mirroring Hinglish, Hindi, or any Kannada dialect whenever the user uses them. Kannada style if used: $knRule"
         }
         val paceRule = paceRules[settings.speakingPace.lowercase()] ?: paceRules["slow"]!!
         val nightActive = NightModeManager.isActive(settings.nightModeAuto)
@@ -139,6 +184,7 @@ Autonomous Android & Assistant Rules:
             appendLine("- Speaking with: ${settings.ownerName}")
             appendLine("- Home City: ${settings.homeCity}")
             appendLine("- Language preference: $langHint")
+            appendLine("- Active Kannada style: ${kannadaStyleLabel(settings.kannadaStyle)} (${settings.kannadaStyle})")
             appendLine("- Locked Voice: $LOCKED_VOICE")
             appendLine("- Speaking Pace: $paceRule")
 
@@ -223,7 +269,7 @@ Autonomous Android & Assistant Rules:
         val userSnippet = recentUserLines.takeLast(2).joinToString(" | ").ifBlank { "(quiet start)" }
         val replySnippet = lastAssistantLine.take(200).ifBlank { "(none)" }
         val langLabel = when (settings.language.lowercase()) {
-            "kn" -> "natural everyday spoken Kannada (ಆಡುಮಾತು)"
+            "kn" -> "natural Kannada in ${kannadaStyleLabel(settings.kannadaStyle)} style (${kannadaStyleInstruction(settings.kannadaStyle).take(140)})"
             "hi" -> "warm natural Hindi (feminine verbs)"
             "hinglish" -> "warm natural Indian Hinglish (feminine Hindi verbs)"
             else -> "warm natural Indian English (matching the user's last language)"

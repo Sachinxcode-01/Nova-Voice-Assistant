@@ -25,25 +25,31 @@ import kotlin.math.sqrt
 data class FaceSignature(
     val grayPatch: FloatArray, // 256-dim zero-mean unit-variance patch (16x16)
     val colorHist: FloatArray, // 24-dim L2-normalized RGB histogram (8 bins x 3 channels)
+    val gradMap: FloatArray = FloatArray(0), // Optional 256-dim normalized edge/gradient map (lighting-invariant)
     val faceDetected: Boolean,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("faceDetected", faceDetected)
         .put("grayPatch", JSONArray().apply { grayPatch.forEach { put(it.toDouble()) } })
         .put("colorHist", JSONArray().apply { colorHist.forEach { put(it.toDouble()) } })
+        .apply {
+            if (gradMap.isNotEmpty()) put("gradMap", JSONArray().apply { gradMap.forEach { put(it.toDouble()) } })
+        }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is FaceSignature) return false
         return faceDetected == other.faceDetected &&
             grayPatch.contentEquals(other.grayPatch) &&
-            colorHist.contentEquals(other.colorHist)
+            colorHist.contentEquals(other.colorHist) &&
+            gradMap.contentEquals(other.gradMap)
     }
 
     override fun hashCode(): Int {
         var r = faceDetected.hashCode()
         r = 31 * r + grayPatch.contentHashCode()
         r = 31 * r + colorHist.contentHashCode()
+        r = 31 * r + gradMap.contentHashCode()
         return r
     }
 
@@ -58,14 +64,37 @@ data class FaceSignature(
             val gArr = obj.optJSONArray("grayPatch") ?: return null
             val cArr = obj.optJSONArray("colorHist") ?: return null
             if (gArr.length() != PATCH_LEN || cArr.length() != HIST_LEN) return null
+            val grArr = obj.optJSONArray("gradMap")
+            val grad = if (grArr != null && grArr.length() == PATCH_LEN) {
+                FloatArray(PATCH_LEN) { i -> grArr.optDouble(i, 0.0).toFloat() }
+            } else {
+                FloatArray(0)
+            }
             return FaceSignature(
                 grayPatch = FloatArray(PATCH_LEN) { i -> gArr.optDouble(i, 0.0).toFloat() },
                 colorHist = FloatArray(HIST_LEN) { i -> cArr.optDouble(i, 0.0).toFloat() },
+                gradMap = grad,
                 faceDetected = obj.optBoolean("faceDetected", false),
             )
         }
     }
 }
+
+data class NormalizedFaceBox(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val confidence: Float,
+)
+
+data class LiveFrameAnalysis(
+    val faceBox: NormalizedFaceBox?,
+    val signature: FaceSignature?,
+    val liveness: LivenessResult,
+    val lighting: LightingCondition,
+    val gray16: FloatArray,
+)
 
 data class FaceEnrollmentResult(
     val savedPhotoPath: String,
@@ -120,16 +149,63 @@ object OwnerFaceDetector {
     }
 
     /**
-     * Compares two face signatures with horizontal mirror tolerance (for selfies).
-     * Returns similarity score in 0f..1f.
+     * Compares two face signatures with horizontal mirror tolerance (for selfies) and
+     * lighting-invariant gradient edges when available. Returns similarity score in 0f..1f.
      */
     fun matchScore(candidate: FaceSignature, enrolled: FaceSignature): Float {
         val directGray = cosine(candidate.grayPatch, enrolled.grayPatch)
         val mirroredGray = cosine(mirrorPatch(candidate.grayPatch), enrolled.grayPatch)
+        val useMirror = mirroredGray > directGray
         val bestGray = maxOf(directGray, mirroredGray)
         val graySim = ((bestGray + 0.2f) / 1.2f).coerceIn(0f, 1f)
         val colorSim = cosine(candidate.colorHist, enrolled.colorHist).coerceIn(0f, 1f)
-        return (graySim * 0.72f + colorSim * 0.28f).coerceIn(0f, 1f)
+        return if (candidate.gradMap.isNotEmpty() && enrolled.gradMap.isNotEmpty()) {
+            val candGrad = if (useMirror) mirrorPatch(candidate.gradMap) else candidate.gradMap
+            val gradSim = ((cosine(candGrad, enrolled.gradMap) + 0.1f) / 1.1f).coerceIn(0f, 1f)
+            (graySim * 0.44f + gradSim * 0.36f + colorSim * 0.20f).coerceIn(0f, 1f)
+        } else {
+            (graySim * 0.72f + colorSim * 0.28f).coerceIn(0f, 1f)
+        }
+    }
+
+    /** Fast single-pass live camera frame analyzer for the real-time Face ID scanner. */
+    fun analyzeLiveFrame(bitmap: Bitmap): LiveFrameAnalysis {
+        val (crop, faceDetected, box) = extractFaceWithBounds(bitmap)
+        val liveness = assessLiveness(crop)
+        val lighting = estimateLighting(crop)
+        val sig = if (faceDetected) computeSignature(crop, true) else null
+        val gray16 = extractRawGray16(bitmap)
+        if (crop !== bitmap) crop.recycle()
+        return LiveFrameAnalysis(
+            faceBox = box,
+            signature = sig,
+            liveness = liveness,
+            lighting = lighting,
+            gray16 = gray16,
+        )
+    }
+
+    private fun estimateLighting(bmp: Bitmap): LightingCondition {
+        val tiny = scaleMax(bmp, 32)
+        val pixels = IntArray(tiny.width * tiny.height)
+        tiny.getPixels(pixels, 0, tiny.width, 0, 0, tiny.width, tiny.height)
+        if (tiny !== bmp) tiny.recycle()
+        var sum = 0f
+        for (p in pixels) {
+            sum += 0.299f * ((p shr 16) and 0xFF) + 0.587f * ((p shr 8) and 0xFF) + 0.114f * (p and 0xFF)
+        }
+        return FaceMatchEvaluator.classifyLighting(sum / pixels.size.coerceAtLeast(1))
+    }
+
+    private fun extractRawGray16(src: Bitmap): FloatArray {
+        val small = Bitmap.createScaledBitmap(src, 16, 16, true)
+        val pixels = IntArray(256)
+        small.getPixels(pixels, 0, 16, 0, 0, 16, 16)
+        small.recycle()
+        return FloatArray(256) { i ->
+            val p = pixels[i]
+            0.299f * ((p shr 16) and 0xFF) + 0.587f * ((p shr 8) and 0xFF) + 0.114f * (p and 0xFF)
+        }
     }
 
     /**
@@ -234,9 +310,16 @@ object OwnerFaceDetector {
         }
     }
 
+    private data class FaceCropResult(val bitmap: Bitmap, val detected: Boolean, val box: NormalizedFaceBox?)
+
     private fun extractFaceOrCenterCrop(src: Bitmap): Pair<Bitmap, Boolean> {
+        val res = extractFaceWithBounds(src)
+        return res.bitmap to res.detected
+    }
+
+    private fun extractFaceWithBounds(src: Bitmap): FaceCropResult {
         // Android's FaceDetector requires RGB_565 and an even width.
-        val detectInput = scaleMax(src, 480)
+        val detectInput = scaleMax(src, 360)
         val evenW = (detectInput.width / 2) * 2
         val evenH = (detectInput.height / 2) * 2
         val rgb565 = Bitmap.createBitmap(evenW.coerceAtLeast(2), evenH.coerceAtLeast(2), Bitmap.Config.RGB_565)
@@ -264,31 +347,41 @@ object OwnerFaceDetector {
             val mid = PointF()
             face.getMidPoint(mid)
             val eyeDist = face.eyesDistance()
-            val halfW = (eyeDist * 1.45f * scaleBackX).toInt()
-            val halfH = (eyeDist * 1.75f * scaleBackY).toInt()
+            // Tight inner-face crop reduces background wall/shirt interference.
+            val halfW = (eyeDist * 1.32f * scaleBackX).toInt()
+            val halfH = (eyeDist * 1.58f * scaleBackY).toInt()
             val cx = (mid.x * scaleBackX).toInt()
-            val cy = (mid.y * scaleBackY + eyeDist * 0.15f * scaleBackY).toInt()
+            val cy = (mid.y * scaleBackY + eyeDist * 0.16f * scaleBackY).toInt()
             val left = (cx - halfW).coerceIn(0, (src.width - 2).coerceAtLeast(0))
             val top = (cy - halfH).coerceIn(0, (src.height - 2).coerceAtLeast(0))
             val right = (cx + halfW).coerceIn(left + 2, src.width)
             val bottom = (cy + halfH).coerceIn(top + 2, src.height)
-            return Bitmap.createBitmap(src, left, top, right - left, bottom - top) to true
+            val normBox = NormalizedFaceBox(
+                left = left.toFloat() / src.width.coerceAtLeast(1),
+                top = top.toFloat() / src.height.coerceAtLeast(1),
+                right = right.toFloat() / src.width.coerceAtLeast(1),
+                bottom = bottom.toFloat() / src.height.coerceAtLeast(1),
+                confidence = face.confidence(),
+            )
+            return FaceCropResult(Bitmap.createBitmap(src, left, top, right - left, bottom - top), true, normBox)
         }
 
         // Fallback: crisp centered square portrait crop.
         val side = min(src.width, src.height)
         val left = (src.width - side) / 2
         val top = (src.height - side) / 2
-        return Bitmap.createBitmap(src, left, top, side.coerceAtLeast(1), side.coerceAtLeast(1)) to false
+        return FaceCropResult(Bitmap.createBitmap(src, left, top, side.coerceAtLeast(1), side.coerceAtLeast(1)), false, null)
     }
 
     private fun computeSignature(crop: Bitmap, faceDetected: Boolean): FaceSignature {
-        val small = Bitmap.createScaledBitmap(crop, FaceSignature.PATCH_DIM, FaceSignature.PATCH_DIM, true)
+        val d = FaceSignature.PATCH_DIM
+        val small = Bitmap.createScaledBitmap(crop, d, d, true)
         val pixels = IntArray(FaceSignature.PATCH_LEN)
-        small.getPixels(pixels, 0, FaceSignature.PATCH_DIM, 0, 0, FaceSignature.PATCH_DIM, FaceSignature.PATCH_DIM)
+        small.getPixels(pixels, 0, d, 0, 0, d, d)
         small.recycle()
 
         val gray = FloatArray(FaceSignature.PATCH_LEN)
+        val rawLum = FloatArray(FaceSignature.PATCH_LEN)
         val hist = FloatArray(FaceSignature.HIST_LEN)
         var mean = 0f
         for (i in pixels.indices) {
@@ -297,6 +390,7 @@ object OwnerFaceDetector {
             val g = (p shr 8) and 0xFF
             val b = p and 0xFF
             val lum = 0.299f * r + 0.587f * g + 0.114f * b
+            rawLum[i] = lum
             gray[i] = lum
             mean += lum
             hist[r / 32] += 1f
@@ -306,19 +400,35 @@ object OwnerFaceDetector {
         mean /= FaceSignature.PATCH_LEN
         var varSum = 0f
         for (i in gray.indices) {
-            val d = gray[i] - mean
-            gray[i] = d
-            varSum += d * d
+            val diff = gray[i] - mean
+            gray[i] = diff
+            varSum += diff * diff
         }
         val std = sqrt(varSum / FaceSignature.PATCH_LEN).coerceAtLeast(1e-5f)
         for (i in gray.indices) gray[i] /= std
+
+        // Illumination-invariant gradient-magnitude map (eyes, brows, nose bridge, mouth contours).
+        val grad = FloatArray(FaceSignature.PATCH_LEN)
+        var gSumSq = 0f
+        for (y in 1 until d - 1) {
+            val row = y * d
+            for (x in 1 until d - 1) {
+                val gx = rawLum[row + x + 1] - rawLum[row + x - 1]
+                val gy = rawLum[row + d + x] - rawLum[row - d + x]
+                val mag = sqrt(gx * gx + gy * gy)
+                grad[row + x] = mag
+                gSumSq += mag * mag
+            }
+        }
+        val gNorm = sqrt(gSumSq).coerceAtLeast(1e-5f)
+        for (i in grad.indices) grad[i] /= gNorm
 
         var hNorm = 0f
         for (v in hist) hNorm += v * v
         val hDiv = sqrt(hNorm).coerceAtLeast(1e-5f)
         for (i in hist.indices) hist[i] /= hDiv
 
-        return FaceSignature(grayPatch = gray, colorHist = hist, faceDetected = faceDetected)
+        return FaceSignature(grayPatch = gray, colorHist = hist, gradMap = grad, faceDetected = faceDetected)
     }
 
     private fun mirrorPatch(patch: FloatArray): FloatArray {

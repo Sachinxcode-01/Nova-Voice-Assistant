@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -239,7 +239,7 @@ fun ProfilePhotoEditorDialog(
                 ) {
                     ShadcnButton(
                         text = "Rotate",
-                        icon = Icons.Outlined.RotateRight,
+                        icon = Icons.AutoMirrored.Outlined.RotateRight,
                         variant = ShadcnButtonVariant.Outline,
                         heightDp = 38,
                         onClick = {

@@ -831,13 +831,20 @@ class GeminiLiveEngine(
                             turnRmsCount++
                         }
                         // Fast non-blocking speaker detection on active user speech only.
+                        // In One-Time Verify mode, skip repeated re-verification once the owner is already verified.
                         val cfg = lastSettings
+                        val curSnap = OwnerVerificationStore.snapshot.value
+                        val skipBecauseOneTimeDone = cfg != null &&
+                            cfg.oneTimeVerifyMode &&
+                            curSnap.oneTimeOwnerVerified &&
+                            curSnap.state.isOwnerVerified
                         if (
                             cfg != null &&
                             cfg.userVerificationEnabled &&
                             cfg.autoVoiceDetectEnabled &&
+                            !skipBecauseOneTimeDone &&
                             rms >= 0.032f &&
-                            OwnerVerificationStore.snapshot.value.profiles.any { it.hasVoice }
+                            curSnap.profiles.any { it.hasVoice }
                         ) {
                             voiceBuffer.pushSpeechChunk(chunk)?.let { vp ->
                                 scope.launch {
@@ -1034,7 +1041,7 @@ class GeminiLiveEngine(
         put(decl("get_weather", "Get live weather for any city (defaults to user's home city).", obj("city" to str("City name"))))
         put(decl("search_web", "Search the live web for facts, answers, or info.", obj("query" to str("Search query")), listOf("query")))
         put(decl("get_top_news", "Get top India news headlines or news on a topic.", obj("topic" to str("Optional topic"), "limit" to intParam("Max headlines"))))
-        put(decl("get_live_cricket", "Get live cricket match scores.", obj("limit" to intParam("Max matches"))))
+        put(decl("get_live_cricket", "Get all cricket updates: live scores, upcoming fixtures, recent results, and news (optionally filtered by team).", obj("category" to str("all, live, upcoming, results, or news"), "team" to str("Optional team filter like India, IPL, RCB, CSK, MI"), "limit" to intParam("Max items"))))
         put(decl("search_shopping", "Open shopping search on Amazon.in, Flipkart, AJIO, or Myntra.", obj("query" to str("Product query"), "store" to str("amazon, flipkart, ajio, or myntra")), listOf("query")))
         put(decl("get_datetime", "Get current local date, day of week, and time."))
         put(decl("morning_brief", "Full daily briefing: date, weather, top 3 news, battery, and open reminders."))
@@ -1051,6 +1058,7 @@ class GeminiLiveEngine(
         put(decl("manage_roast_friend", "Manage friend roast profiles: profile, opt_out, opt_in, log_roast, add_moment.", obj("action" to str("Action"), "friend" to str("Friend name"), "note" to str("Optional roast angle or moment")), listOf("action", "friend")))
         put(decl("get_day_recap", "Get a gentle summary of today's mood, chats, and reminders."))
         put(decl("set_speaking_pace", "Change Nova's speaking pace: slow, natural, or brisk.", obj("pace" to str("slow, natural, or brisk")), listOf("pace")))
+        put(decl("set_language_style", "Switch Nova's default language (hinglish, kn, hi, en-IN) and/or Kannada dialect style (auto, bengaluru, mysuru, uttara, coastal, kundapura, kanglish, formal, janapada).", obj("language" to str("Optional: hinglish, kn, hi, or en-IN"), "kannada_style" to str("Optional: auto, bengaluru, mysuru, uttara, coastal, kundapura, kanglish, formal, or janapada"))))
         put(decl("set_banter_mode", "Switch Nova's humor, teasing, and roasting style: off, subtle, balanced, or playful.", obj("level" to str("off, subtle, balanced, or playful")), listOf("level")))
         put(decl("set_quiet_check_ins", "Enable or disable warm emotional check-ins when the user goes quiet during live voice.", obj("enabled" to boolParam("true to enable, false to disable")), listOf("enabled")))
         put(decl("get_ui_tree", "Inspect the current screen's interactive UI nodes."))

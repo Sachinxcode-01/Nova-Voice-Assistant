@@ -14,6 +14,8 @@ import com.nova.assistant.ai.NovaAiClient
 import com.nova.assistant.apps.whatsapp.WhatsAppController
 import com.nova.assistant.calls.NovaCallTracker
 import com.nova.assistant.camera.CameraControlHelper
+import com.nova.assistant.core.NovaSystemPrompt
+import com.nova.assistant.cricket.CricketUpdatesEngine
 import com.nova.assistant.data.NovaConfigStore
 import com.nova.assistant.data.NovaHistoryStore
 import com.nova.assistant.data.OwnerVerificationStore
@@ -408,7 +410,13 @@ class NovaToolExecutor(private val context: Context) {
                 }
                 "search_web" -> WebIntelligenceTools.searchWeb(args.optString("query"))
                 "get_top_news" -> WebIntelligenceTools.getTopNews(args.optString("topic"), args.optInt("limit", 5))
-                "get_live_cricket" -> WebIntelligenceTools.getLiveCricket(args.optInt("limit", 5))
+                "get_live_cricket" -> {
+                    val category = args.optString("category", "all").ifBlank { "all" }
+                    val team = args.optString("team").trim()
+                    val limit = args.optInt("limit", 6)
+                    val feed = CricketUpdatesEngine.refresh(team)
+                    CricketUpdatesEngine.toJson(feed, category = category, teamFilter = team, limit = limit)
+                }
                 "search_shopping" -> {
                     val q = args.optString("query")
                     val store = args.optString("store", "amazon")
@@ -501,6 +509,35 @@ class NovaToolExecutor(private val context: Context) {
                     configStore.update { it.copy(speakingPace = pace) }
                     JSONObject().put("ok", true).put("speaking_pace", pace)
                 }
+                "set_language_style" -> {
+                    val rawLang = args.optString("language").trim().lowercase()
+                    val rawStyle = args.optString("kannada_style").trim().lowercase()
+                    val validStyles = NovaSystemPrompt.kannadaStyleSpecs.map { it.first }.toSet()
+                    val nextLang = when (rawLang) {
+                        "kannada", "kn" -> "kn"
+                        "hindi", "hi" -> "hi"
+                        "english", "en", "en-in" -> "en-IN"
+                        "hinglish" -> "hinglish"
+                        else -> null
+                    }
+                    val nextStyle = rawStyle.takeIf { it in validStyles }
+                    if (nextLang == null && nextStyle == null) {
+                        JSONObject().put("ok", false).put("error", "Provide language (hinglish, kn, hi, en-IN) and/or kannada_style (${validStyles.joinToString(", ")}).")
+                    } else {
+                        configStore.update { cur ->
+                            cur.copy(
+                                language = nextLang ?: cur.language,
+                                kannadaStyle = nextStyle ?: cur.kannadaStyle,
+                            )
+                        }
+                        val updated = configStore.settings.value
+                        JSONObject()
+                            .put("ok", true)
+                            .put("language", updated.language)
+                            .put("kannada_style", updated.kannadaStyle)
+                            .put("message", "Updated language=${updated.language}, Kannada style=${NovaSystemPrompt.kannadaStyleLabel(updated.kannadaStyle)}.")
+                    }
+                }
                 "set_banter_mode" -> {
                     val level = args.optString("level", "balanced").trim().lowercase()
                     val normalized = when (level) {
@@ -555,6 +592,7 @@ class NovaToolExecutor(private val context: Context) {
     private fun ownerGateReason(requireStrict: Boolean = true): String? {
         val cfg = configStore.settings.value
         if (!cfg.userVerificationEnabled) return null
+        OwnerVerificationStore.refreshIfExpired()
         val snap = OwnerVerificationStore.snapshot.value
         if (snap.isLockedOut) {
             return "Security lockout active (${snap.lockoutRemainingSec}s left). Verify as Owner with face or PIN."

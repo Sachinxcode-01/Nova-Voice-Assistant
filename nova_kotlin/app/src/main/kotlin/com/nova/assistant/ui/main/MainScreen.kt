@@ -93,7 +93,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.assistant.BuildConfig
 import com.nova.assistant.ai.NovaAiClient
+import com.nova.assistant.auth.GoogleAuthManager
 import com.nova.assistant.core.NovaStateHolder
+import com.nova.assistant.core.NovaSystemPrompt
 import com.nova.assistant.data.NovaAppSettings
 import com.nova.assistant.data.NovaConfigStore
 import com.nova.assistant.data.NovaHistoryStore
@@ -105,8 +107,10 @@ import com.nova.assistant.livekit.NovaLiveKitManager
 import com.nova.assistant.offline.OfflineCommandExecutor
 import com.nova.assistant.permissions.PermissionChecker
 import com.nova.assistant.service.NovaForegroundService
+import com.nova.assistant.ui.auth.GoogleAccountCard
 import com.nova.assistant.ui.components.MarkdownMessageView
 import com.nova.assistant.ui.components.NovaOrb
+import com.nova.assistant.ui.cricket.CricketHubScreen
 import com.nova.assistant.ui.guide.FeatureGuideScreen
 import com.nova.assistant.ui.history.HistoryScreen
 import com.nova.assistant.ui.legal.InfoDocumentScreen
@@ -114,8 +118,10 @@ import com.nova.assistant.ui.legal.InfoPageType
 import com.nova.assistant.ui.openui.OpenUiCardView
 import com.nova.assistant.ui.openui.OpenUiParser
 import com.nova.assistant.ui.profile.HelpMaxCard
+import com.nova.assistant.ui.profile.RealtimeFaceAuthDialog
 import com.nova.assistant.ui.profile.SpeakerVerificationPill
 import com.nova.assistant.ui.profile.UserVerificationCard
+import com.nova.assistant.ui.profile.VerifiedPresenceBanner
 import com.nova.assistant.ui.routines.RoutinesScreen
 import com.nova.assistant.ui.shadcn.ShadcnBadge
 import com.nova.assistant.ui.shadcn.ShadcnButton
@@ -162,6 +168,8 @@ fun MainScreen(
     aiClient: NovaAiClient,
     openRoutinesOnStart: Boolean = false,
     onRoutinesRequestConsumed: () -> Unit = {},
+    openCricketOnStart: Boolean = false,
+    onCricketRequestConsumed: () -> Unit = {},
     onOpenPermissions: () -> Unit,
 ) {
     val settings by configStore.settings.collectAsState()
@@ -171,6 +179,7 @@ fun MainScreen(
     var showHistory by remember { mutableStateOf(false) }
     var showRoutines by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
+    var showCricket by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     val chatEntries = remember { mutableStateListOf<ChatEntry>() }
     var activeChatThreadId by remember { mutableStateOf<String?>(null) }
@@ -179,6 +188,13 @@ fun MainScreen(
         if (openRoutinesOnStart) {
             showRoutines = true
             onRoutinesRequestConsumed()
+        }
+    }
+
+    LaunchedEffect(openCricketOnStart) {
+        if (openCricketOnStart) {
+            showCricket = true
+            onCricketRequestConsumed()
         }
     }
 
@@ -193,6 +209,14 @@ fun MainScreen(
         InfoDocumentScreen(
             page = activeInfoPage!!,
             onBack = { activeInfoPage = null },
+        )
+        return
+    }
+
+    if (showCricket) {
+        CricketHubScreen(
+            onBack = { showCricket = false },
+            onShowToast = { msg -> toastMessage = msg },
         )
         return
     }
@@ -294,6 +318,7 @@ fun MainScreen(
                         onOpenHistory = { showHistory = true },
                         onOpenRoutines = { showRoutines = true },
                         onOpenGuide = { showGuide = true },
+                        onOpenCricket = { showCricket = true },
                         onOpenInfoPage = { activeInfoPage = it },
                         onShowToast = { msg -> toastMessage = msg },
                     )
@@ -400,6 +425,7 @@ private fun CleanVoiceHomeTab(
     val context = LocalContext.current
     val ui by NovaStateHolder.state.collectAsState()
     val hasKey = settings.googleApiKey.isNotBlank()
+    var showFaceAuth by remember { mutableStateOf(false) }
 
     fun toggleVoice() {
         if (geminiLiveEngine.isRunning()) {
@@ -465,6 +491,13 @@ private fun CleanVoiceHomeTab(
                     }
                 }
             }
+
+            // Live Verified Session Presence Strip (countdown + Lock / 1-tap Face ID)
+            VerifiedPresenceBanner(
+                settings = settings,
+                onOpenFaceAuth = { showFaceAuth = true },
+                modifier = Modifier.padding(top = 8.dp),
+            )
 
             // Centerpiece live audio-reactive orb
             Box(
@@ -599,6 +632,18 @@ private fun CleanVoiceHomeTab(
                 )
             }
         }
+    }
+
+    if (showFaceAuth) {
+        RealtimeFaceAuthDialog(
+            settings = settings,
+            onDismiss = { showFaceAuth = false },
+            onStartVoiceAfterVerify = {
+                if (!geminiLiveEngine.isRunning() && hasKey) {
+                    geminiLiveEngine.start(settings = settings, liveModel = settings.liveModel)
+                }
+            },
+        )
     }
 }
 
@@ -876,7 +921,7 @@ private fun NovaAiChatTab(
                 onClick = {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, NovaSystemPrompt.resolveTtsLocaleTag(settings.language))
                         putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your message to Nova")
                     }
                     try {
@@ -933,6 +978,7 @@ private fun SettingsTab(
     onOpenHistory: () -> Unit,
     onOpenRoutines: () -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenCricket: () -> Unit,
     onOpenInfoPage: (InfoPageType) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
@@ -971,6 +1017,11 @@ private fun SettingsTab(
 
         when (section) {
             0 -> {
+                GoogleAccountCard(
+                    configStore = configStore,
+                    settings = settings,
+                    onShowToast = onShowToast,
+                )
                 UserVerificationCard(
                     configStore = configStore,
                     settings = settings,
@@ -996,6 +1047,23 @@ private fun SettingsTab(
                                     variant = if (settings.language == code) ShadcnButtonVariant.Primary else ShadcnButtonVariant.Outline,
                                     heightDp = 34,
                                     onClick = { configStore.update { it.copy(language = code) } },
+                                )
+                            }
+                        }
+                        Text("Kannada Style / Dialect", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            NovaSystemPrompt.kannadaStyleSpecs.forEach { (id, label) ->
+                                ShadcnButton(
+                                    text = label,
+                                    variant = if (settings.kannadaStyle == id) ShadcnButtonVariant.Primary else ShadcnButtonVariant.Outline,
+                                    heightDp = 32,
+                                    onClick = {
+                                        configStore.update { it.copy(kannadaStyle = id) }
+                                        onShowToast("Kannada style: $label")
+                                    },
                                 )
                             }
                         }
@@ -1240,7 +1308,8 @@ private fun SettingsTab(
                 }
             }
             else -> {
-                val ok = LiveKitTokenGenerator.hasBuiltInCredentials()
+                val ok = (settings.backendUrl.isNotBlank() && settings.isGoogleSignedIn) ||
+                    LiveKitTokenGenerator.hasBuiltInCredentials()
                 val storeSnap by NovaHistoryStore.snapshot.collectAsState()
                 var backendUrl by remember(settings.backendUrl) { mutableStateOf(settings.backendUrl) }
                 var backendPin by remember(settings.backendPin) { mutableStateOf(settings.backendPin) }
@@ -1253,6 +1322,13 @@ private fun SettingsTab(
                     icon = Icons.Outlined.HelpOutline,
                     variant = ShadcnButtonVariant.Primary,
                     onClick = onOpenGuide,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ShadcnButton(
+                    text = "Cricket Updates (Live, Fixtures & News)",
+                    icon = Icons.Outlined.AutoAwesome,
+                    variant = ShadcnButtonVariant.Secondary,
+                    onClick = onOpenCricket,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 ShadcnButton(
@@ -1308,11 +1384,27 @@ private fun SettingsTab(
                                 scope.launch {
                                     if (ui.isConnected) liveKitManager.disconnect()
                                     else {
-                                        val token = LiveKitTokenGenerator.generateAccessToken(
-                                            roomName = roomName,
-                                            identity = "nova-${ownerName.lowercase().replace(" ", "-")}",
-                                        )
-                                        liveKitManager.connect(BuildConfig.LIVEKIT_URL, token, enableMic = true)
+                                        val identity = "nova-${ownerName.lowercase().replace(" ", "-")}"
+                                        if (settings.backendUrl.isNotBlank()) {
+                                            val res = GoogleAuthManager.fetchLiveKitToken(
+                                                backendUrl = settings.backendUrl,
+                                                sessionToken = settings.backendSessionToken,
+                                                room = roomName,
+                                                identity = identity,
+                                                name = ownerName,
+                                            )
+                                            res.onSuccess { lk ->
+                                                liveKitManager.connect(lk.url, lk.token, enableMic = true)
+                                            }.onFailure { err ->
+                                                onShowToast(err.message ?: "Could not get LiveKit token")
+                                            }
+                                        } else {
+                                            val token = LiveKitTokenGenerator.generateAccessToken(
+                                                roomName = roomName,
+                                                identity = identity,
+                                            )
+                                            liveKitManager.connect(BuildConfig.LIVEKIT_URL, token, enableMic = true)
+                                        }
                                     }
                                 }
                             },

@@ -126,6 +126,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Background Live Cricket Score Alerts -->
+        <receiver
+            android:name=".cricket.CricketAlertReceiver"
+            android:exported="false" />
+
         <!-- Help Nova Lost-Phone SOS SMS Receiver -->
         <receiver
             android:name=".safety.HelpMaxReceiver"

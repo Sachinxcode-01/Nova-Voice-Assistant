@@ -5,6 +5,14 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
+      - key: GOOGLE_WEB_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: NOVA_REQUIRE_GOOGLE_AUTH
+        value: "1"
+      - key: NOVA_SESSION_SECRET
+        generateValue: true
       - key: LIVEKIT_URL
         sync: false
       - key: LIVEKIT_API_KEY

@@ -4,6 +4,11 @@ import com.nova.assistant.ai.NovaAiClient
 import com.nova.assistant.calls.CallPhase
 import com.nova.assistant.calls.CallTransitionEvent
 import com.nova.assistant.calls.NovaCallTracker
+import com.nova.assistant.core.NovaSystemPrompt
+import com.nova.assistant.cricket.CricketMatch
+import com.nova.assistant.cricket.CricketUpdatesEngine
+import com.nova.assistant.cricket.MatchStatus
+import com.nova.assistant.data.NovaAppSettings
 import com.nova.assistant.guide.NovaFeatureCatalog
 import com.nova.assistant.routines.CustomRoutine
 import com.nova.assistant.routines.CustomRoutineStore
@@ -180,5 +185,74 @@ class NovaHelpersTest {
         val speech = NovaFeatureCatalog.formatSpeechExplanation(wake!!)
         assertTrue(speech.contains("Step 1:"))
         assertTrue(NovaFeatureCatalog.formatOverview().contains("built-in features"))
+    }
+
+    @Test
+    fun cricketEngine_parsesClassifiesFiltersAndDetectsChanges() {
+        val xml = """
+            <rss><channel>
+              <item>
+                <title><![CDATA[IND 184/3 (18.2 ov) vs AUS *]]></title>
+                <description><![CDATA[India lead by 20 runs]]></description>
+                <link>https://example.com/m1</link>
+                <pubDate>Sat, 26 Dec 2026 10:00:00 GMT</pubDate>
+              </item>
+              <item>
+                <title>ENG beat PAK by 5 wickets</title>
+                <description>Match finished</description>
+                <link>https://example.com/m2</link>
+              </item>
+              <item>
+                <title>RCB vs CSK, Match 12</title>
+                <description>Starts at 7:30 PM IST</description>
+                <link>https://example.com/m3</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val raw = CricketUpdatesEngine.parseRssItems(xml, 10)
+        assertEquals(3, raw.size)
+        assertEquals(MatchStatus.LIVE, CricketUpdatesEngine.classifyMatch(raw[0].title, raw[0].description))
+        assertEquals(MatchStatus.RESULT, CricketUpdatesEngine.classifyMatch(raw[1].title, raw[1].description))
+        assertEquals(MatchStatus.UPCOMING, CricketUpdatesEngine.classifyMatch(raw[2].title, raw[2].description))
+
+        val matches = raw.map {
+            CricketMatch(it.link, it.title, it.description, it.link, it.pubDate, CricketUpdatesEngine.classifyMatch(it.title, it.description))
+        }
+        assertEquals(1, CricketUpdatesEngine.filterMatches(matches, "IND").size)
+
+        val prev = mapOf("https://example.com/m1" to "IND 170/3 (17.0 ov) vs AUS *")
+        val changed = CricketUpdatesEngine.detectScoreChanges(prev, matches)
+        assertEquals(1, changed.size)
+        assertEquals("https://example.com/m1", changed[0].id)
+    }
+
+    @Test
+    fun languageStyles_coverAllKannadaDialectsAndHinglish() {
+        assertEquals("kn-IN", NovaSystemPrompt.resolveTtsLocaleTag("kn"))
+        assertEquals("hi-IN", NovaSystemPrompt.resolveTtsLocaleTag("hi"))
+        assertEquals("en-IN", NovaSystemPrompt.resolveTtsLocaleTag("hinglish"))
+        assertEquals("en-IN", NovaSystemPrompt.resolveTtsLocaleTag("en-IN"))
+
+        assertTrue(NovaSystemPrompt.kannadaStyleSpecs.size >= 8)
+        NovaSystemPrompt.kannadaStyleSpecs.forEach { (id, label) ->
+            assertEquals(label, NovaSystemPrompt.kannadaStyleLabel(id))
+            val rule = NovaSystemPrompt.kannadaStyleInstruction(id)
+            assertTrue("Missing instruction for $id", rule.length > 30)
+        }
+
+        val sessionKn = NovaSystemPrompt.buildForSession(
+            NovaAppSettings(language = "kn", kannadaStyle = "uttara"),
+        )
+        assertTrue(sessionKn.contains("Uttara Karnataka"))
+        assertTrue(sessionKn.contains("PERFECT HINGLISH RULES"))
+        assertTrue(sessionKn.contains("PERFECT KANNADA RULES"))
+
+        val quietKn = NovaSystemPrompt.buildQuietCheckInPrompt(
+            settings = NovaAppSettings(language = "kn", kannadaStyle = "coastal"),
+            quietSeconds = 30L,
+            recentUserLines = listOf("ನಮಸ್ಕಾರ"),
+            lastAssistantLine = "ಎಂತ ಸಮಾಚಾರ?",
+        )
+        assertTrue(quietKn.contains("Coastal"))
     }
 }

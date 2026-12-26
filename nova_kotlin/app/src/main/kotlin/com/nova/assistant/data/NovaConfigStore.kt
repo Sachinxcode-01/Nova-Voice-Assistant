@@ -52,6 +52,7 @@ data class NovaAppSettings(
     val ownerName: String = "Sachin K",
     val homeCity: String = BuildConfig.DEFAULT_HOME_CITY,
     val language: String = "hinglish",
+    val kannadaStyle: String = "auto", // auto | bengaluru | mysuru | uttara | coastal | kundapura | kanglish | formal | janapada
     val orbEdition: OrbEdition = OrbEdition.NEURAL,
     val themeId: String = "arc",
     val preferredProvider: String = "gemini", // gemini | openrouter | groq
@@ -71,6 +72,7 @@ data class NovaAppSettings(
     val missedCallReminderEnabled: Boolean = true,
     val quickRejectMessage: String = "Busy right now, I'll call you back soon.",
     val userVerificationEnabled: Boolean = true,
+    val oneTimeVerifyMode: Boolean = true, // Verify face & voice once; update anytime later
     val autoVoiceDetectEnabled: Boolean = true,
     val autoCameraVerifyEnabled: Boolean = true,
     val autoCameraOnStartEnabled: Boolean = false,
@@ -78,6 +80,7 @@ data class NovaAppSettings(
     val strictOwnerMode: Boolean = false,
     val securityLevel: String = "balanced", // relaxed | balanced | strict
     val ownerPinHash: String = "",
+    val verifySessionTtlMin: Int = 0, // 0 = never expire (one-time), 5 | 15 | 30 minutes
     val helpMaxEnabled: Boolean = false,
     val helpMaxTrigger: String = "Help Nova",
     val helpMaxTrustedNumbers: String = "",
@@ -87,12 +90,29 @@ data class NovaAppSettings(
     val autoConnectLiveKit: Boolean = false,
     val acceptedTerms: Boolean = false,
     val customRoomName: String = "nova-mobile-room",
-    val backendUrl: String = "",
+    val backendUrl: String = BuildConfig.NOVA_BACKEND_URL,
     val backendPin: String = "",
     val googleApiKey: String = "",
     val openRouterApiKey: String = "",
     val groqApiKey: String = "",
-)
+    val googleWebClientId: String = BuildConfig.GOOGLE_WEB_CLIENT_ID,
+    val googleAccountEmail: String = "",
+    val googleAccountName: String = "",
+    val googleAccountPhotoUrl: String = "",
+    val googleAccountSub: String = "",
+    val googleIdToken: String = "",
+    val googleSignedInAtMs: Long = 0L,
+    val backendSessionToken: String = "",
+    val backendSessionExpiresAtMs: Long = 0L,
+) {
+    val isBackendVerified: Boolean
+        get() = backendUrl.isBlank() || (
+            backendSessionToken.isNotBlank() && backendSessionExpiresAtMs > System.currentTimeMillis()
+        )
+
+    val isGoogleSignedIn: Boolean
+        get() = googleAccountEmail.isNotBlank() && googleAccountSub.isNotBlank() && isBackendVerified
+}
 
 /**
  * Stores user API keys encrypted via Android KeyStore (AES-256-GCM) and
@@ -142,6 +162,7 @@ class NovaConfigStore(context: Context) {
         homeCity = prefs.getString("homeCity", BuildConfig.DEFAULT_HOME_CITY)
             ?: BuildConfig.DEFAULT_HOME_CITY,
         language = prefs.getString("language", "hinglish") ?: "hinglish",
+        kannadaStyle = prefs.getString("kannadaStyle", "auto") ?: "auto",
         orbEdition = OrbEdition.fromId(prefs.getString("orbEdition", OrbEdition.NEURAL.id)),
         themeId = prefs.getString("themeId", "arc") ?: "arc",
         preferredProvider = prefs.getString("preferredProvider", "gemini") ?: "gemini",
@@ -166,6 +187,7 @@ class NovaConfigStore(context: Context) {
         quickRejectMessage = prefs.getString("quickRejectMessage", "Busy right now, I'll call you back soon.")
             ?: "Busy right now, I'll call you back soon.",
         userVerificationEnabled = prefs.getBoolean("userVerificationEnabled", true),
+        oneTimeVerifyMode = prefs.getBoolean("oneTimeVerifyMode", true),
         autoVoiceDetectEnabled = prefs.getBoolean("autoVoiceDetectEnabled", true),
         autoCameraVerifyEnabled = prefs.getBoolean("autoCameraVerifyEnabled", true),
         autoCameraOnStartEnabled = prefs.getBoolean("autoCameraOnStartEnabled", false),
@@ -173,6 +195,7 @@ class NovaConfigStore(context: Context) {
         strictOwnerMode = prefs.getBoolean("strictOwnerMode", false),
         securityLevel = prefs.getString("securityLevel", "balanced") ?: "balanced",
         ownerPinHash = prefs.getString("ownerPinHash", "") ?: "",
+        verifySessionTtlMin = prefs.getInt("verifySessionTtlMin", 0),
         helpMaxEnabled = prefs.getBoolean(KEY_HELP_MAX_ENABLED, false),
         helpMaxTrigger = prefs.getString(KEY_HELP_MAX_TRIGGER, DEFAULT_HELP_MAX_TRIGGER)
             ?.trim()?.ifEmpty { DEFAULT_HELP_MAX_TRIGGER }
@@ -185,11 +208,22 @@ class NovaConfigStore(context: Context) {
         autoConnectLiveKit = prefs.getBoolean("autoConnectLiveKit", false),
         acceptedTerms = prefs.getBoolean("acceptedTerms", false),
         customRoomName = prefs.getString("customRoomName", "nova-mobile-room") ?: "nova-mobile-room",
-        backendUrl = prefs.getString("backendUrl", "") ?: "",
+        backendUrl = (prefs.getString("backendUrl", null)?.trim()?.ifBlank { BuildConfig.NOVA_BACKEND_URL })
+            ?: BuildConfig.NOVA_BACKEND_URL,
         backendPin = decrypt(prefs.getString("enc_backend_pin", "")),
         googleApiKey = decrypt(prefs.getString("enc_google_key", "")),
         openRouterApiKey = decrypt(prefs.getString("enc_openrouter_key", "")),
         groqApiKey = decrypt(prefs.getString("enc_groq_key", "")),
+        googleWebClientId = prefs.getString("googleWebClientId", BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            ?.ifBlank { BuildConfig.GOOGLE_WEB_CLIENT_ID } ?: BuildConfig.GOOGLE_WEB_CLIENT_ID,
+        googleAccountEmail = decrypt(prefs.getString("enc_google_account_email", "")),
+        googleAccountName = prefs.getString("googleAccountName", "") ?: "",
+        googleAccountPhotoUrl = prefs.getString("googleAccountPhotoUrl", "") ?: "",
+        googleAccountSub = decrypt(prefs.getString("enc_google_account_sub", "")),
+        googleIdToken = decrypt(prefs.getString("enc_google_id_token", "")),
+        googleSignedInAtMs = prefs.getLong("googleSignedInAtMs", 0L),
+        backendSessionToken = decrypt(prefs.getString("enc_backend_session_token", "")),
+        backendSessionExpiresAtMs = prefs.getLong("backendSessionExpiresAtMs", 0L),
     )
 
     private fun save(s: NovaAppSettings) {
@@ -198,6 +232,7 @@ class NovaConfigStore(context: Context) {
             .putString("ownerName", s.ownerName.trim().ifEmpty { "Boss" })
             .putString("homeCity", s.homeCity.trim().ifEmpty { "Pune" })
             .putString("language", s.language)
+            .putString("kannadaStyle", s.kannadaStyle)
             .putString("orbEdition", s.orbEdition.id)
             .putString("themeId", s.themeId)
             .putString("preferredProvider", s.preferredProvider)
@@ -217,6 +252,7 @@ class NovaConfigStore(context: Context) {
             .putBoolean("missedCallReminderEnabled", s.missedCallReminderEnabled)
             .putString("quickRejectMessage", s.quickRejectMessage.trim().ifEmpty { "Busy right now, I'll call you back soon." })
             .putBoolean("userVerificationEnabled", s.userVerificationEnabled)
+            .putBoolean("oneTimeVerifyMode", s.oneTimeVerifyMode)
             .putBoolean("autoVoiceDetectEnabled", s.autoVoiceDetectEnabled)
             .putBoolean("autoCameraVerifyEnabled", s.autoCameraVerifyEnabled)
             .putBoolean("autoCameraOnStartEnabled", s.autoCameraOnStartEnabled)
@@ -224,6 +260,7 @@ class NovaConfigStore(context: Context) {
             .putBoolean("strictOwnerMode", s.strictOwnerMode)
             .putString("securityLevel", s.securityLevel)
             .putString("ownerPinHash", s.ownerPinHash)
+            .putInt("verifySessionTtlMin", s.verifySessionTtlMin)
             .putBoolean(KEY_HELP_MAX_ENABLED, s.helpMaxEnabled)
             .putString(KEY_HELP_MAX_TRIGGER, s.helpMaxTrigger.trim().ifEmpty { DEFAULT_HELP_MAX_TRIGGER })
             .putString(KEY_HELP_MAX_TRUSTED, s.helpMaxTrustedNumbers.trim())
@@ -238,6 +275,15 @@ class NovaConfigStore(context: Context) {
             .putString("enc_google_key", encrypt(s.googleApiKey.trim()))
             .putString("enc_openrouter_key", encrypt(s.openRouterApiKey.trim()))
             .putString("enc_groq_key", encrypt(s.groqApiKey.trim()))
+            .putString("googleWebClientId", s.googleWebClientId.trim())
+            .putString("enc_google_account_email", encrypt(s.googleAccountEmail.trim()))
+            .putString("googleAccountName", s.googleAccountName.trim())
+            .putString("googleAccountPhotoUrl", s.googleAccountPhotoUrl.trim())
+            .putString("enc_google_account_sub", encrypt(s.googleAccountSub.trim()))
+            .putString("enc_google_id_token", encrypt(s.googleIdToken.trim()))
+            .putLong("googleSignedInAtMs", s.googleSignedInAtMs)
+            .putString("enc_backend_session_token", encrypt(s.backendSessionToken.trim()))
+            .putLong("backendSessionExpiresAtMs", s.backendSessionExpiresAtMs)
             .apply()
     }
 

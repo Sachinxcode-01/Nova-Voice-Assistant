@@ -46,6 +46,11 @@ val lkSecret = escapeBuildConfig(dotEnv["LIVEKIT_API_SECRET"] ?: "")
 val defaultName = escapeBuildConfig(dotEnv["NOVA_NAME"] ?: "Nova AI")
 val defaultCity = escapeBuildConfig(dotEnv["NOVA_HOME_CITY"] ?: "Pune")
 val defaultOwner = escapeBuildConfig(dotEnv["NOVA_OWNER"] ?: "Sachin K")
+val googleWebClientId = escapeBuildConfig(
+    dotEnv["GOOGLE_WEB_CLIENT_ID"]
+        ?: "177862673361-hdtl4i2ehcu69img8fei5iqostn7c6ei.apps.googleusercontent.com",
+)
+val novaBackendUrl = escapeBuildConfig(dotEnv["NOVA_BACKEND_URL"] ?: "")
 
 val keyPropsFile = rootProject.file("key.properties")
 val keyProps = Properties().apply {
@@ -68,6 +73,8 @@ android {
         buildConfigField("String", "DEFAULT_ASSISTANT_NAME", "\"$defaultName\"")
         buildConfigField("String", "DEFAULT_OWNER_NAME", "\"$defaultOwner\"")
         buildConfigField("String", "DEFAULT_HOME_CITY", "\"$defaultCity\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+        buildConfigField("String", "NOVA_BACKEND_URL", "\"$novaBackendUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -148,6 +155,11 @@ dependencies {
     // Offline on-device "Hey Nova" wake-word recognition (Vosk + JNA)
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+
+    // Sign in with Google via Android Credential Manager
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

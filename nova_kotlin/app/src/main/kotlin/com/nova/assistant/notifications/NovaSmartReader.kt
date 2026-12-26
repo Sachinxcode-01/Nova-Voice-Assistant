@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.speech.tts.TextToSpeech
+import com.nova.assistant.core.NovaSystemPrompt
 import com.nova.assistant.data.NovaConfigStore
 import com.nova.assistant.service.NovaNotificationItem
 import java.util.Locale
@@ -85,16 +86,35 @@ object NovaSmartReader {
         speak(context.applicationContext, text)
     }
 
+    private fun applyTtsLocale(engine: TextToSpeech, context: Context) {
+        val lang = try {
+            NovaConfigStore(context.applicationContext).settings.value.language
+        } catch (_: Exception) {
+            "en-IN"
+        }
+        val tag = NovaSystemPrompt.resolveTtsLocaleTag(lang)
+        val target = Locale.forLanguageTag(tag)
+        val res = try {
+            engine.setLanguage(target)
+        } catch (_: Exception) {
+            TextToSpeech.LANG_NOT_SUPPORTED
+        }
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            engine.language = Locale.forLanguageTag("en-IN")
+        }
+    }
+
     private fun speak(context: Context, text: String) {
         val existing = tts
         if (existing != null && ttsReady) {
+            applyTtsLocale(existing, context)
             existing.speak(text, TextToSpeech.QUEUE_ADD, null, "nova_notif_${System.currentTimeMillis()}")
             return
         }
         try {
             tts = TextToSpeech(context) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    tts?.language = Locale("en", "IN")
+                    tts?.let { applyTtsLocale(it, context) }
                     tts?.setSpeechRate(0.92f)
                     ttsReady = true
                     tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "nova_notif_${System.currentTimeMillis()}")

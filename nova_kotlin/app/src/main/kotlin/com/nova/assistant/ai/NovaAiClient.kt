@@ -113,10 +113,16 @@ Do not force a card on casual human chat.
                             put("image_mime", imageMime)
                         }
                     }
+                val authHeaders = buildMap {
+                    if (settings.backendPin.isNotBlank()) put("X-Nova-Pin", settings.backendPin.trim())
+                    if (settings.backendSessionToken.isNotBlank()) {
+                        put("Authorization", "Bearer ${settings.backendSessionToken.trim()}")
+                    }
+                }
                 val raw = postJson(
                     "$backendBase/api/chat",
                     payload.toString(),
-                    if (settings.backendPin.isNotBlank()) mapOf("X-Nova-Pin" to settings.backendPin.trim()) else emptyMap(),
+                    authHeaders,
                     readTimeoutMs = 35_000,
                 )
                 val obj = JSONObject(raw)

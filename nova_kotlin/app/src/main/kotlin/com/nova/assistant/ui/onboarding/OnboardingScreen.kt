@@ -1,7 +1,9 @@
 package com.nova.assistant.ui.onboarding
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -42,16 +44,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,8 +90,10 @@ import com.nova.assistant.core.OrbState
 import com.nova.assistant.data.NovaAppSettings
 import com.nova.assistant.data.NovaConfigStore
 import com.nova.assistant.data.OrbEdition
+import com.nova.assistant.guide.NovaFeatureCatalog
 import com.nova.assistant.permissions.NovaPermissionsSnapshot
 import com.nova.assistant.permissions.PermissionChecker
+import com.nova.assistant.ui.auth.GoogleAccountCard
 import com.nova.assistant.ui.components.NovaOrb
 import com.nova.assistant.ui.legal.InfoDocumentScreen
 import com.nova.assistant.ui.legal.InfoPageType
@@ -190,7 +199,7 @@ fun OnboardingScreen(
             ) { page ->
                 when (page) {
                     0 -> WelcomePage(settings = settings, accent = accent)
-                    1 -> CapabilitiesPage(accent = accent)
+                    1 -> CapabilitiesPage(assistantName = settings.assistantName, accent = accent)
                     2 -> InteractivePreviewPage(
                         configStore = configStore,
                         settings = settings,
@@ -261,14 +270,18 @@ fun OnboardingScreen(
                     val isLast = pagerState.currentPage == 4
                     val nextEnabled = when (pagerState.currentPage) {
                         3 -> permissions.allCoreGranted
-                        4 -> settings.acceptedTerms
+                        4 -> settings.acceptedTerms && settings.isGoogleSignedIn
                         else -> true
                     }
                     ShadcnButton(
                         text = when (pagerState.currentPage) {
                             0 -> "Get Started"
                             3 -> if (permissions.allCoreGranted) "Continue" else "Grant Mic & Overlay"
-                            4 -> if (settings.acceptedTerms) "Launch ${settings.assistantName}" else "Accept Terms to Launch"
+                            4 -> when {
+                                !settings.isGoogleSignedIn -> "Sign in with Google to Launch"
+                                !settings.acceptedTerms -> "Accept Terms to Launch"
+                                else -> "Launch ${settings.assistantName}"
+                            }
                             else -> "Next"
                         },
                         icon = if (nextEnabled) Icons.AutoMirrored.Outlined.ArrowForward else null,
@@ -307,7 +320,7 @@ private fun WelcomePage(
             dense = true,
         )
         Spacer(modifier = Modifier.height(24.dp))
-        ShadcnBadge(text = "Autonomous Android Assistant", tone = accent, filled = true)
+        ShadcnBadge(text = "Voice, Vision & Android AI Companion", tone = accent, filled = true)
         Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "Meet ${settings.assistantName}",
@@ -316,7 +329,7 @@ private fun WelcomePage(
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "Speak naturally to control apps, read screens, inspect the camera, reply to notifications, and get instant answers — all from your phone.",
+            text = "Talk naturally in English, Hindi, Hinglish, or Kannada to control apps, make WhatsApp voice & video calls, manage incoming calls, read screens, run routines, and stay safe.",
             style = MaterialTheme.typography.bodyMedium,
             color = ShadcnTokens.MutedForeground,
             textAlign = TextAlign.Center,
@@ -326,22 +339,59 @@ private fun WelcomePage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ShadcnStatTile(label = "Voice", value = "Live", subtext = "EN • HI • KN", modifier = Modifier.weight(1f))
-            ShadcnStatTile(label = "Tools", value = "19+", subtext = "Native OS", modifier = Modifier.weight(1f))
-            ShadcnStatTile(label = "Safety", value = "On", subtext = "UPI Guard", modifier = Modifier.weight(1f))
+            ShadcnStatTile(label = "Voice", value = "Leda", subtext = "EN • HI • KN", modifier = Modifier.weight(1f))
+            ShadcnStatTile(label = "Tools", value = "90+", subtext = "Native OS", modifier = Modifier.weight(1f))
+            ShadcnStatTile(label = "Safety", value = "On", subtext = "Guard • SOS", modifier = Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun CapabilitiesPage(accent: Color) {
+private fun CapabilitiesPage(
+    assistantName: String,
+    accent: Color,
+) {
     val capabilities = listOf(
-        Triple(Icons.Outlined.Apps, "Apps, Deep Links & System", "Open apps with fuzzy names (insta, gpay), URLs, alarms, timers, volume, and battery status."),
-        Triple(Icons.Outlined.TouchApp, "Screen Reading & Control", "Extracts compact UI trees, taps nodes by ID, types text with submit, swipes 60%, Back/Home/Recents."),
-        Triple(Icons.Outlined.CameraAlt, "Camera & Vision Analysis", "Toggle flashlight, open rear/selfie camera, capture 720p screenshots, and analyze with Gemini Vision."),
-        Triple(Icons.Outlined.NotificationsActive, "Notifications & Replies", "Read active notifications aloud and reply inline using Android RemoteInput actions."),
-        Triple(Icons.Outlined.GraphicEq, "Direct Live Voice & Chat", "Two-way Gemini Live audio with barge-in plus ChatGPT-style Nova AI chat (Gemini, OpenRouter, Groq)."),
-        Triple(Icons.Outlined.Security, "Financial Guard & Emergency Stop", "Pauses banking/UPI/delete actions for approval. Hold Volume Down 1.5s anytime to abort immediately."),
+        Triple(
+            Icons.Outlined.GraphicEq,
+            "\"Hey Nova\" Wake Word & Live Voice",
+            "Steady 16 kHz wake detection (optional ~36 MB offline Vosk model) plus Gemini 3.8 Live audio in the Leda voice with echo cancellation & barge-in.",
+        ),
+        Triple(
+            Icons.Outlined.Call,
+            "WhatsApp Voice, Video & Messaging",
+            "Places WhatsApp & WhatsApp Business voice and video calls, searches contacts, and auto-sends messages via Contacts or Accessibility.",
+        ),
+        Triple(
+            Icons.Outlined.PhoneInTalk,
+            "Call Assistant & Help Nova SOS",
+            "Announces callers with Pick, Reject & Reject+SMS, creates missed-call reminders, and replies to trusted SOS texts with location, battery & callback.",
+        ),
+        Triple(
+            Icons.Outlined.CameraAlt,
+            "Floating Orb & Ask Screen Vision",
+            "Draggable orb over any app with long-press Quick Menu (Voice, Ask Screen, Routines, Hide). Summarizes 720p screenshots with Gemini Vision.",
+        ),
+        Triple(
+            Icons.Outlined.Apps,
+            "Apps, Routines & Smart Notifications",
+            "90+ tools for apps, YouTube, Spotify, maps, alarms, system toggles, daily & custom routines, and headphones-only notification reading & replies.",
+        ),
+        Triple(
+            Icons.Outlined.Forum,
+            "Streaming Chat, Notes & Reminders",
+            "Token-streaming chat (Gemini, OpenRouter, Groq) with Markdown, copyable code, OpenUI cards, dictation, offline commands, memory & AlarmManager reminders.",
+        ),
+        Triple(
+            Icons.Outlined.FavoriteBorder,
+            "Emotions, Banter & Night Mode",
+            "On-device mood detection adapts tone and pacing across English, Hindi, Hinglish & Kannada, with quiet check-ins, optional teasing & calm Night Mode.",
+        ),
+        Triple(
+            Icons.Outlined.Security,
+            "Owner Lock, Guardrail & Emergency Stop",
+            "Optional voice, face + liveness & PIN verification. Pauses UPI, payments, calls, checkout & deletes; hold Volume Down 1.5s anytime to abort.",
+        ),
     )
 
     Column(
@@ -351,9 +401,9 @@ private fun CapabilitiesPage(accent: Color) {
             .padding(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Everything Nova can control", style = MaterialTheme.typography.headlineMedium)
+        Text("Everything $assistantName can do", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Designed for step-by-step autonomous Android actions with built-in safety.",
+            "${NovaFeatureCatalog.features.size} built-in features designed for live voice, automation, and safety.",
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -443,6 +493,59 @@ private fun InteractivePreviewPage(
         }
 
         ShadcnCard {
+            var ownerName by remember(settings.ownerName) { mutableStateOf(settings.ownerName) }
+            var homeCity by remember(settings.homeCity) { mutableStateOf(settings.homeCity) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Personal details", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ShadcnInput(
+                        value = ownerName,
+                        onValueChange = {
+                            ownerName = it
+                            configStore.update { s -> s.copy(ownerName = it) }
+                        },
+                        label = "Your name",
+                        placeholder = "Your name",
+                        modifier = Modifier.weight(1f),
+                    )
+                    ShadcnInput(
+                        value = homeCity,
+                        onValueChange = {
+                            homeCity = it
+                            configStore.update { s -> s.copy(homeCity = it) }
+                        },
+                        label = "City",
+                        placeholder = "Pune",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text("Default language", fontSize = 12.sp, color = ShadcnTokens.MutedForeground)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        "hinglish" to "Hinglish",
+                        "en" to "English",
+                        "hi" to "Hindi",
+                        "kn" to "Kannada",
+                    ).forEach { (code, label) ->
+                        val selected = settings.language.equals(code, ignoreCase = true)
+                        ShadcnButton(
+                            text = label,
+                            variant = if (selected) ShadcnButtonVariant.Primary else ShadcnButtonVariant.Outline,
+                            heightDp = 34,
+                            onClick = { configStore.update { s -> s.copy(language = code) } },
+                        )
+                    }
+                }
+            }
+        }
+
+        ShadcnCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -450,7 +553,7 @@ private fun InteractivePreviewPage(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Safety Guardrail Preview", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    Text("See how UPI, payment & delete actions pause.", fontSize = 12.sp, color = ShadcnTokens.MutedForeground)
+                    Text("Pauses UPI, payments, calls, WhatsApp, checkout & delete.", fontSize = 12.sp, color = ShadcnTokens.MutedForeground)
                 }
                 ShadcnButton(
                     text = if (safetyDemoOpen) "Hide" else "Try",
@@ -459,6 +562,12 @@ private fun InteractivePreviewPage(
                     onClick = { safetyDemoOpen = !safetyDemoOpen },
                 )
             }
+            Text(
+                "Tip: Hold Volume Down for 1.5s anytime to abort automation.",
+                fontSize = 11.5.sp,
+                color = ShadcnTokens.MutedForeground,
+                modifier = Modifier.padding(top = 8.dp),
+            )
             AnimatedVisibility(visible = safetyDemoOpen) {
                 Surface(
                     color = ShadcnTokens.Warning.copy(alpha = 0.10f),
@@ -506,10 +615,21 @@ private fun PermissionsPage(
 ) {
     val context = LocalContext.current
     var showRestrictedGuide by remember { mutableStateOf(!permissions.accessibility) }
+    var extraPermTick by remember { mutableIntStateOf(0) }
+    val callsSmsLocGranted = remember(permissions, extraPermTick) {
+        val phone = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        val sms = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        val loc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        phone && sms && loc
+    }
 
     val runtimeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { onRefreshPermissions() }
+    ) {
+        extraPermTick++
+        onRefreshPermissions()
+    }
 
     Column(
         modifier = Modifier
@@ -520,7 +640,7 @@ private fun PermissionsPage(
     ) {
         Text("Permissions", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Microphone and Overlay are required. Accessibility and Notifications unlock full Android control.",
+            "Microphone and Overlay are required. Accessibility, Notifications, and Calls/SMS unlock full hands-free control & SOS.",
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -528,7 +648,7 @@ private fun PermissionsPage(
         PermissionShadcnRow(
             icon = Icons.Outlined.Mic,
             title = "Mic, Camera, Contacts & Alerts",
-            desc = "Live voice, vision, calling by name, flashlight & foreground service.",
+            desc = "Live voice & wake word, vision & face verify, WhatsApp & phone calls, notifications.",
             granted = permissions.microphone && permissions.camera && permissions.notifications,
             actionLabel = "Grant",
             onAction = {
@@ -548,7 +668,7 @@ private fun PermissionsPage(
         PermissionShadcnRow(
             icon = Icons.Outlined.Layers,
             title = "Display Over Other Apps",
-            desc = "Required for the floating draggable orb overlay.",
+            desc = "Floating orb overlay with tap-to-talk, Ask Screen & quick menu.",
             granted = permissions.overlay,
             actionLabel = "Open",
             onAction = { context.startActivity(PermissionChecker.overlaySettingsIntent(context)) },
@@ -557,7 +677,7 @@ private fun PermissionsPage(
         PermissionShadcnRow(
             icon = Icons.Outlined.AccessibilityNew,
             title = "Accessibility Service",
-            desc = "Screen text reading, taps, swipes & 1.5s Vol-Down abort.",
+            desc = "Screen reading, Ask Screen, WhatsApp auto-send/call fallback & 1.5s Vol-Down stop.",
             granted = permissions.accessibility,
             actionLabel = "Enable",
             onAction = { context.startActivity(PermissionChecker.accessibilitySettingsIntent()) },
@@ -616,10 +736,30 @@ private fun PermissionsPage(
         PermissionShadcnRow(
             icon = Icons.Outlined.NotificationsActive,
             title = "Notification Listener",
-            desc = "Read active notifications and reply inline via voice.",
+            desc = "Smart message reader, call notifications & inline voice replies.",
             granted = permissions.notificationListener,
             actionLabel = "Enable",
             onAction = { context.startActivity(PermissionChecker.notificationListenerSettingsIntent()) },
+        )
+
+        PermissionShadcnRow(
+            icon = Icons.Outlined.Shield,
+            title = "Calls, SMS & Location (Optional)",
+            desc = "Incoming/missed call assistant, Reject+SMS & Help Nova lost-phone SOS.",
+            granted = callsSmsLocGranted,
+            actionLabel = "Allow",
+            onAction = {
+                val perms = arrayOf(
+                    Manifest.permission.READ_PHONE_STATE,
+                    Manifest.permission.ANSWER_PHONE_CALLS,
+                    Manifest.permission.READ_CALL_LOG,
+                    Manifest.permission.SEND_SMS,
+                    Manifest.permission.RECEIVE_SMS,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+                runtimeLauncher.launch(perms)
+            },
         )
     }
 }
@@ -703,14 +843,22 @@ private fun FinishPage(
     ) {
         Text("Ready to launch", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Optionally enter your Google AI Studio key now so live voice and chat work immediately.",
+            "Add your Google AI Studio key for Gemini 3.8 Live voice & chat. Offline commands work even without a key.",
             style = MaterialTheme.typography.bodySmall,
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ShadcnStatTile(label = "Permissions", value = "$grantedCount/6", subtext = "Active", modifier = Modifier.weight(1f))
+            ShadcnStatTile(label = "Permissions", value = "$grantedCount/6", subtext = "Core & OS", modifier = Modifier.weight(1f))
             ShadcnStatTile(label = "Model", value = "3.8", subtext = "Gemini Live", modifier = Modifier.weight(1f))
+            ShadcnStatTile(label = "Features", value = "${NovaFeatureCatalog.features.size}", subtext = "Built-in", modifier = Modifier.weight(1f))
         }
+
+        GoogleAccountCard(
+            configStore = configStore,
+            settings = settings,
+            onShowToast = {},
+            compact = false,
+        )
 
         ShadcnCard {
             ShadcnInput(
@@ -721,8 +869,19 @@ private fun FinishPage(
                 },
                 label = "Google API Key (Optional now)",
                 placeholder = "Paste key from Google AI Studio",
-                helperText = "Encrypted on-device using Android KeyStore. You can also add OpenRouter & Groq keys in Settings.",
+                helperText = "Encrypted on-device with Android KeyStore (AES-256-GCM). Add OpenRouter or Groq keys later in Settings → Keys.",
                 isPassword = true,
+            )
+        }
+
+        ShadcnCard(contentPadding = PaddingValues(14.dp)) {
+            Text("Customize later in Settings", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "Turn on \"Hey Nova\" Wake Word (or ~36 MB offline Vosk model), Help Nova SOS, User Verification (voice/face/PIN), Smart Message Reader, and Humor/Banter mode anytime.",
+                fontSize = 11.5.sp,
+                lineHeight = 16.5.sp,
+                color = ShadcnTokens.MutedForeground,
             )
         }
 

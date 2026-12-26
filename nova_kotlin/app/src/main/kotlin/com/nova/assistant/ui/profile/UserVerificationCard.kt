@@ -234,6 +234,7 @@ fun UserVerificationCard(
     var cropCandidateUserId by remember { mutableStateOf("owner") }
     var managingUser by remember { mutableStateOf<EnrolledUserProfile?>(null) }
     var managingUserBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var showRealtimeFaceAuth by remember { mutableStateOf(false) }
     var pendingVoiceUserId by remember { mutableStateOf<String?>(null) }
     var recordingUserId by remember { mutableStateOf<String?>(null) }
     var playingClipPath by remember { mutableStateOf<String?>(null) }
@@ -777,14 +778,28 @@ fun UserVerificationCard(
                 }
             }
 
+            // Live Verified Session Presence Strip
+            VerifiedPresenceBanner(
+                settings = settings,
+                onOpenFaceAuth = { showRealtimeFaceAuth = true },
+            )
+
             // Train Voice & Verification Action Row
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ShadcnButton(
-                    text = if (recordingUserId == "owner") "Recording..." else "Train Voice",
+                    text = "Live Face ID",
+                    icon = Icons.Outlined.VerifiedUser,
+                    heightDp = 36,
+                    enabled = owner?.hasFace == true && !verifyingAi && !autoChecking,
+                    onClick = { showRealtimeFaceAuth = true },
+                )
+                ShadcnButton(
+                    text = if (recordingUserId == "owner") "Recording..." else if (owner?.hasVoice == true) "Update Voice" else "Train Voice",
                     icon = Icons.Outlined.Mic,
+                    variant = ShadcnButtonVariant.Secondary,
                     heightDp = 36,
                     enabled = recordingUserId == null && !verifyingAi && !autoChecking,
                     onClick = { triggerVoiceTrain("owner") },
@@ -792,7 +807,7 @@ fun UserVerificationCard(
                 ShadcnButton(
                     text = if (autoChecking) "Scanning..." else "Auto Cam Check",
                     icon = Icons.Outlined.Face,
-                    variant = ShadcnButtonVariant.Secondary,
+                    variant = ShadcnButtonVariant.Outline,
                     heightDp = 36,
                     enabled = owner?.hasFace == true && !autoChecking && !verifyingAi,
                     onClick = { runSilentAutoCameraCheck() },
@@ -858,6 +873,37 @@ fun UserVerificationCard(
                     configStore.update { it.copy(securityLevel = level, strictOwnerMode = level == "strict") }
                 },
             )
+
+            // One-Time Verify Mode Toggle (default ON: verify once, update anytime)
+            ShadcnToggleRow(
+                title = "One-Time Face & Voice Verify",
+                description = "Verify once and stay unlocked — update your photo or voice anytime later.",
+                checked = settings.oneTimeVerifyMode,
+                onCheckedChange = { v ->
+                    OwnerVerificationStore.setSessionTtlMinutes(if (v) 0 else settings.verifySessionTtlMin.takeIf { it > 0 } ?: 15)
+                    configStore.update {
+                        it.copy(
+                            oneTimeVerifyMode = v,
+                            verifySessionTtlMin = if (v) 0 else it.verifySessionTtlMin.takeIf { t -> t > 0 } ?: 15,
+                        )
+                    }
+                },
+            )
+
+            // Auto-Relock Session Timer (only when One-Time mode is turned off)
+            if (!settings.oneTimeVerifyMode) {
+                Text("Verified Session Auto-Lock", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ShadcnTokens.Foreground)
+                val ttlOptions = listOf(5 to "5m", 15 to "15m", 30 to "30m", 0 to "Never")
+                ShadcnSegmentedTabs(
+                    items = ttlOptions.map { it.second },
+                    selectedIndex = ttlOptions.indexOfFirst { it.first == settings.verifySessionTtlMin }.coerceAtLeast(1),
+                    onSelect = { idx ->
+                        val min = ttlOptions[idx].first
+                        OwnerVerificationStore.setSessionTtlMinutes(min)
+                        configStore.update { it.copy(verifySessionTtlMin = min, oneTimeVerifyMode = min == 0) }
+                    },
+                )
+            }
 
             ShadcnToggleRow(
                 title = "Auto Camera on Non-Owner",
@@ -1118,6 +1164,15 @@ fun UserVerificationCard(
             onDeletePhoto = {
                 handleDeletePhoto(latest.id, latest.name)
             },
+        )
+    }
+
+    // Real-time Camera2 Face ID Scanner + Post-Verification Dashboard
+    if (showRealtimeFaceAuth) {
+        RealtimeFaceAuthDialog(
+            settings = settings,
+            onDismiss = { showRealtimeFaceAuth = false },
+            onVerifiedToast = onShowToast,
         )
     }
 

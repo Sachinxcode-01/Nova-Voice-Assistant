@@ -198,6 +198,22 @@ object NovaFeatureCatalog {
             keywords = listOf("automation", "apps", "whatsapp", "flashlight", "volume", "brightness", "alarm", "guardrail", "emergency stop"),
         ),
         NovaFeatureGuide(
+            id = "cricket_updates",
+            title = "Cricket Updates & Live Alerts",
+            category = "AI & Vision",
+            tagline = "Live scores, upcoming fixtures, results, news & score-change alerts",
+            howItWorks = "CricketUpdatesEngine pulls live scores, fixtures, and results from ESPNcricinfo RSS plus cricket headlines from Google News RSS with zero API keys. The hub auto-refreshes every 30 seconds while open, filters by favorite team, reads scores aloud via TTS, and can poll in the background every 2 minutes to notify you only when a score changes.",
+            steps = listOf(
+                "Open Settings → System → Cricket Updates (or ask Nova for cricket scores/news).",
+                "Switch between Live, Upcoming, Results, and News tabs and pick a team filter.",
+                "Turn on Live Score Alerts (and optionally Speak Alerts Aloud) for background notifications.",
+                "Tap any match or headline card to open the full scorecard or article.",
+            ),
+            permissions = listOf("Internet", "Notifications (for live score alerts)"),
+            examples = listOf("Get live cricket scores", "India cricket news", "Upcoming cricket matches"),
+            keywords = listOf("cricket", "score", "ipl", "rcb", "csk", "mi", "match", "fixtures", "live score"),
+        ),
+        NovaFeatureGuide(
             id = "history_notes_reminders",
             title = "History, Notes & Scheduled Reminders",
             category = "Automation",
