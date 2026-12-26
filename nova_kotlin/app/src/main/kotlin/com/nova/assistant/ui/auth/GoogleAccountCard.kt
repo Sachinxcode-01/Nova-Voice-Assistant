@@ -239,7 +239,7 @@ fun GoogleAccountCard(
             if (!compact) {
                 ShadcnSectionHeader(
                     title = "Google Account",
-                    description = "Sign in securely with Android Credential Manager.",
+                    description = "Optional — sign in to connect your account or use Nova without signing in.",
                     showDivider = true,
                     trailing = if (settings.isGoogleSignedIn) {
                         {
