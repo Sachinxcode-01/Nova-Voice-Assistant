@@ -28,7 +28,10 @@ import com.nova.assistant.verification.OwnerVoiceDetector
 import com.nova.assistant.verification.SilentCameraVerifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -58,6 +61,7 @@ import kotlin.math.sqrt
 class GeminiLiveEngine(
     context: Context,
     private val onSessionStateChanged: ((active: Boolean) -> Unit)? = null,
+    private val settingsProvider: (() -> NovaAppSettings)? = null,
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -96,6 +100,40 @@ class GeminiLiveEngine(
     private var userSpokeSinceLastTurn = false
     @Volatile
     private var consecutiveAutoTurns = 0
+    @Volatile
+    private var allowNextAutoTurn = false
+    @Volatile
+    private var lastUserActivityAtMs = 0L
+    @Volatile
+    private var lastIdleCheckInAtMs = 0L
+    @Volatile
+    private var idleCheckInCount = 0
+    @Volatile
+    private var quietCheckInPaused = false
+    @Volatile
+    private var lastLiveContextSig = ""
+    @Volatile
+    private var turnRmsSum = 0.0
+    @Volatile
+    private var turnRmsCount = 0
+    @Volatile
+    private var turnSpeechStartMs = 0L
+    private var idleWatchdogJob: Job? = null
+    private val recentUserLines = ArrayDeque<String>()
+
+    private val quietPauseRegex = Regex(
+        """^(?:(?:no|hey|ok|okay|nova|please)[,\s]+)*(?:stop(?:\s+(?:it|now|please|that))?|shut\s+up|be\s+quiet|quiet\s+please|ruko|ruk\s+jao|chup|bas|band\s+karo|sumne\s+iru)[\s.!?,]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    companion object {
+        private const val IDLE_FIRST_MS = 45_000L
+        private const val IDLE_REPEAT_MS = 90_000L
+        private const val IDLE_NIGHT_FIRST_MS = 90_000L
+        private const val IDLE_MAX_NORMAL = 2
+        private const val IDLE_MAX_NIGHT = 1
+        private const val IDLE_POLL_MS = 2_000L
+    }
 
     private var lastSettings: NovaAppSettings? = null
     private var lastLiveModel: String = "gemini-3.8-live"
@@ -124,6 +162,14 @@ class GeminiLiveEngine(
         reconnectAttempts = 0
         consecutiveAutoTurns = 0
         userSpokeSinceLastTurn = false
+        allowNextAutoTurn = false
+        lastUserActivityAtMs = 0L
+        lastIdleCheckInAtMs = 0L
+        idleCheckInCount = 0
+        quietCheckInPaused = false
+        lastLiveContextSig = ""
+        resetTurnAcousticCounters()
+        synchronized(bufLock) { recentUserLines.clear() }
         activeThreadId = initialThreadId ?: NovaHistoryStore.startThread("voice", "Voice Chat")
         onSessionStateChanged?.invoke(true)
         enterCommunicationAudioMode()
@@ -177,6 +223,7 @@ class GeminiLiveEngine(
                     val saved = lastSettings
                     if (saved != null && reconnectAttempts < 2) {
                         reconnectAttempts++
+                        idleWatchdogJob?.cancel()
                         stopMic()
                         stopAudioTrack()
                         NovaStateHolder.setConnection(false, "Reconnecting...")
@@ -207,7 +254,11 @@ class GeminiLiveEngine(
         running = false
         setupComplete = false
         speaking = false
+        allowNextAutoTurn = false
         playbackEndAtMs = 0L
+        idleWatchdogJob?.cancel()
+        idleWatchdogJob = null
+        resetTurnAcousticCounters()
         stopMic()
         stopAudioTrack()
         leaveCommunicationAudioMode()
@@ -217,6 +268,7 @@ class GeminiLiveEngine(
         }
         webSocket = null
         NovaStateHolder.setMicEnabled(false)
+        NovaStateHolder.setDetectedMood("neutral")
         NovaStateHolder.setConnection(false, "Tap orb to talk")
         NovaStateHolder.setOrbState(OrbState.IDLE)
         if (notifyCallback) onSessionStateChanged?.invoke(false)
@@ -225,8 +277,11 @@ class GeminiLiveEngine(
     fun sendText(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || !setupComplete) return
+        val now = System.currentTimeMillis()
         userSpokeSinceLastTurn = true
         consecutiveAutoTurns = 0
+        allowNextAutoTurn = false
+        markUserActivity(now, clean)
         observeUserTurnIntelligence(clean)
         activeThreadId?.let { NovaHistoryStore.appendMessage(it, "user", clean, sourceFallback = "voice") }
         val msg = JSONObject().put(
@@ -308,6 +363,7 @@ class GeminiLiveEngine(
             NovaStateHolder.setMicEnabled(true)
             NovaStateHolder.setOrbState(OrbState.LISTENING)
             startMicCapture()
+            startIdleWatchdog()
             val cfg = lastSettings
             if (
                 cfg != null &&
@@ -342,6 +398,10 @@ class GeminiLiveEngine(
                 if (!looksLikeOwnEcho(liveUser)) {
                     userSpokeSinceLastTurn = true
                     consecutiveAutoTurns = 0
+                    allowNextAutoTurn = false
+                    lastUserActivityAtMs = System.currentTimeMillis()
+                    idleCheckInCount = 0
+                    lastIdleCheckInAtMs = 0L
                     NovaStateHolder.setUserTranscript(liveUser)
                 }
             }
@@ -357,7 +417,7 @@ class GeminiLiveEngine(
 
         val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
         if (parts != null) {
-            val shouldDropLoop = !userSpokeSinceLastTurn && consecutiveAutoTurns >= 1
+            val shouldDropLoop = !userSpokeSinceLastTurn && !allowNextAutoTurn && consecutiveAutoTurns >= 1
             for (i in 0 until parts.length()) {
                 val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
                 val mime = inline.optString("mimeType")
@@ -378,8 +438,12 @@ class GeminiLiveEngine(
         }
 
         if (sc.optBoolean("turnComplete", false)) {
+            val wasIntentionalAuto = allowNextAutoTurn
             speaking = false
-            if (!userSpokeSinceLastTurn) {
+            allowNextAutoTurn = false
+            if (wasIntentionalAuto) {
+                lastIdleCheckInAtMs = System.currentTimeMillis()
+            } else if (!userSpokeSinceLastTurn) {
                 consecutiveAutoTurns++
             } else {
                 consecutiveAutoTurns = 0
@@ -404,6 +468,7 @@ class GeminiLiveEngine(
 
         val tid = activeThreadId ?: return
         if (userText.length >= 2 && !looksLikeOwnEcho(userText)) {
+            markUserActivity(System.currentTimeMillis(), userText)
             observeUserTurnIntelligence(userText)
             NovaHistoryStore.appendMessage(tid, "user", userText, sourceFallback = "voice")
         }
@@ -416,13 +481,119 @@ class GeminiLiveEngine(
         }
     }
 
+    private fun markUserActivity(nowMs: Long, text: String) {
+        lastUserActivityAtMs = nowMs
+        idleCheckInCount = 0
+        lastIdleCheckInAtMs = 0L
+        quietCheckInPaused = quietPauseRegex.containsMatchIn(text.trim())
+        synchronized(bufLock) {
+            recentUserLines.addLast(text.take(180))
+            while (recentUserLines.size > 3) recentUserLines.removeFirst()
+        }
+    }
+
+    private fun resetTurnAcousticCounters() {
+        turnRmsSum = 0.0
+        turnRmsCount = 0
+        turnSpeechStartMs = 0L
+    }
+
+    private fun currentSettings(): NovaAppSettings? = settingsProvider?.invoke() ?: lastSettings
+
     private fun observeUserTurnIntelligence(text: String) {
-        val settings = lastSettings ?: return
-        val emo = EmotionEngine.analyzeUserUtterance(text)
-        HumanPresence.observeUserMessage(text, settings.language, emo.mood)
-        RoastManager.observeUserMessage(text)
-        NightModeManager.parseCommand(text)?.let { cmd ->
+        val settings = currentSettings() ?: return
+        val now = System.currentTimeMillis()
+        // Consume local mic acoustic stats (avg RMS + turn duration) with zero allocations.
+        val avgRms = if (turnRmsCount > 0) (turnRmsSum / turnRmsCount).toFloat() else 0f
+        val durationSec = if (turnSpeechStartMs > 0L) ((now - turnSpeechStartMs) / 1000f).coerceAtLeast(0f) else 0f
+        resetTurnAcousticCounters()
+        if (avgRms > 0f || durationSec >= 7f) {
+            EmotionEngine.observeAcoustic(avgRms, durationSec, now)
+        }
+
+        val emo = EmotionEngine.analyzeUserUtterance(text, now)
+        NovaStateHolder.setDetectedMood(emo.mood)
+        val listeningCue = HumanPresence.observeUserMessage(text, settings.language, emo.mood)
+        val roastCue = RoastManager.observeUserMessage(text, settings.banterLevel, now)
+        val nightCue = NightModeManager.parseCommand(text)?.let { cmd ->
             NightModeManager.applyCommand(cmd, settings.nightModeAuto)
+        }.orEmpty()
+        val extraHint = listOf(listeningCue, roastCue, nightCue).filter { it.isNotBlank() }.joinToString("\n")
+        val nightActive = NightModeManager.isActive(settings.nightModeAuto)
+        val sig = "${emo.signature()}|$nightActive|${settings.banterLevel}"
+        if (sig != lastLiveContextSig || extraHint.isNotBlank()) {
+            lastLiveContextSig = sig
+            sendSilentLiveContext(NovaSystemPrompt.buildLiveContextUpdate(settings, extraHint))
+        }
+    }
+
+    /** Injects mood/banter/acoustic steering mid-session without interrupting or forcing a reply. */
+    private fun sendSilentLiveContext(contextText: String) {
+        val ws = webSocket ?: return
+        if (!setupComplete || contextText.isBlank()) return
+        val payload = JSONObject().put(
+            "clientContent",
+            JSONObject()
+                .put(
+                    "turns",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("parts", JSONArray().put(JSONObject().put("text", contextText))),
+                    ),
+                )
+                .put("turnComplete", false),
+        )
+        ws.send(payload.toString())
+    }
+
+    /** Gently asks a mood- and context-matched check-in when the user goes quiet during live voice. */
+    private fun startIdleWatchdog() {
+        idleWatchdogJob?.cancel()
+        idleWatchdogJob = scope.launch {
+            while (isActive && running && setupComplete) {
+                delay(IDLE_POLL_MS)
+                val settings = currentSettings() ?: continue
+                if (!settings.idleCheckInEnabled || quietCheckInPaused) continue
+                if (speaking || allowNextAutoTurn) continue
+                val lastUser = lastUserActivityAtMs
+                if (lastUser <= 0L) continue
+                val now = System.currentTimeMillis()
+                if (now < playbackEndAtMs + 1_500L) continue
+
+                val nightActive = NightModeManager.isActive(settings.nightModeAuto)
+                val maxChecks = if (nightActive) IDLE_MAX_NIGHT else IDLE_MAX_NORMAL
+                if (idleCheckInCount >= maxChecks) continue
+                val firstWait = if (nightActive) IDLE_NIGHT_FIRST_MS else IDLE_FIRST_MS
+                if (now - lastUser < firstWait) continue
+                if (lastIdleCheckInAtMs > 0L && now - lastIdleCheckInAtMs < IDLE_REPEAT_MS) continue
+
+                val quietSec = (now - maxOf(lastUser, lastIdleCheckInAtMs)) / 1000L
+                val recentCopy = synchronized(bufLock) { recentUserLines.toList() }
+                val prompt = NovaSystemPrompt.buildQuietCheckInPrompt(
+                    settings = settings,
+                    quietSeconds = quietSec,
+                    recentUserLines = recentCopy,
+                    lastAssistantLine = lastAssistantSpokenRaw,
+                )
+                idleCheckInCount++
+                lastIdleCheckInAtMs = now
+                allowNextAutoTurn = true
+                val payload = JSONObject().put(
+                    "clientContent",
+                    JSONObject()
+                        .put(
+                            "turns",
+                            JSONArray().put(
+                                JSONObject()
+                                    .put("role", "user")
+                                    .put("parts", JSONArray().put(JSONObject().put("text", prompt))),
+                            ),
+                        )
+                        .put("turnComplete", true),
+                )
+                webSocket?.send(payload.toString())
+            }
         }
     }
 
@@ -654,6 +825,10 @@ class GeminiLiveEngine(
                         if (rms >= 0.025f) {
                             userSpokeSinceLastTurn = true
                             consecutiveAutoTurns = 0
+                            allowNextAutoTurn = false
+                            if (turnSpeechStartMs == 0L) turnSpeechStartMs = now
+                            turnRmsSum += rms
+                            turnRmsCount++
                         }
                         // Fast non-blocking speaker detection on active user speech only.
                         val cfg = lastSettings
@@ -876,6 +1051,8 @@ class GeminiLiveEngine(
         put(decl("manage_roast_friend", "Manage friend roast profiles: profile, opt_out, opt_in, log_roast, add_moment.", obj("action" to str("Action"), "friend" to str("Friend name"), "note" to str("Optional roast angle or moment")), listOf("action", "friend")))
         put(decl("get_day_recap", "Get a gentle summary of today's mood, chats, and reminders."))
         put(decl("set_speaking_pace", "Change Nova's speaking pace: slow, natural, or brisk.", obj("pace" to str("slow, natural, or brisk")), listOf("pace")))
+        put(decl("set_banter_mode", "Switch Nova's humor, teasing, and roasting style: off, subtle, balanced, or playful.", obj("level" to str("off, subtle, balanced, or playful")), listOf("level")))
+        put(decl("set_quiet_check_ins", "Enable or disable warm emotional check-ins when the user goes quiet during live voice.", obj("enabled" to boolParam("true to enable, false to disable")), listOf("enabled")))
         put(decl("get_ui_tree", "Inspect the current screen's interactive UI nodes."))
         put(decl("capture_screen", "Capture a 720p screenshot of the current screen for visual understanding."))
         put(decl("analyze_screen", "Capture and analyze the current screen using Vision AI (supports gemini, openrouter, or groq).", obj("prompt" to str("Question about the screen"), "provider" to str("Optional: auto, gemini, openrouter, or groq"))))

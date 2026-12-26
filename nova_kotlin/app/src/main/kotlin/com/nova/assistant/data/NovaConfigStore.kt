@@ -62,6 +62,8 @@ data class NovaAppSettings(
     val groqModel: String = "llama-3.3-70b-versatile",
     val nightModeAuto: Boolean = true,
     val speakingPace: String = "slow", // slow | natural | brisk
+    val idleCheckInEnabled: Boolean = true,
+    val banterLevel: String = "balanced", // off | subtle | balanced | playful
     val wakeWordEnabled: Boolean = false,
     val smartNotifReadEnabled: Boolean = false,
     val smartNotifHeadphonesOnly: Boolean = true,
@@ -154,6 +156,8 @@ class NovaConfigStore(context: Context) {
             ?: "llama-3.3-70b-versatile",
         nightModeAuto = prefs.getBoolean("nightModeAuto", true),
         speakingPace = prefs.getString("speakingPace", "slow") ?: "slow",
+        idleCheckInEnabled = prefs.getBoolean("idleCheckInEnabled", true),
+        banterLevel = prefs.getString("banterLevel", "balanced") ?: "balanced",
         wakeWordEnabled = prefs.getBoolean("wakeWordEnabled", false),
         smartNotifReadEnabled = prefs.getBoolean("smartNotifReadEnabled", false),
         smartNotifHeadphonesOnly = prefs.getBoolean("smartNotifHeadphonesOnly", true),
@@ -204,6 +208,8 @@ class NovaConfigStore(context: Context) {
             .putString("groqModel", s.groqModel)
             .putBoolean("nightModeAuto", s.nightModeAuto)
             .putString("speakingPace", s.speakingPace)
+            .putBoolean("idleCheckInEnabled", s.idleCheckInEnabled)
+            .putString("banterLevel", s.banterLevel)
             .putBoolean("wakeWordEnabled", s.wakeWordEnabled)
             .putBoolean("smartNotifReadEnabled", s.smartNotifReadEnabled)
             .putBoolean("smartNotifHeadphonesOnly", s.smartNotifHeadphonesOnly)

@@ -31,6 +31,7 @@ data class NovaUiState(
     val isMicEnabled: Boolean = false,
     val isOverlayActive: Boolean = false,
     val audioLevel: Float = 0f,
+    val detectedMood: String = "neutral",
     val connectionMessage: String = "Tap orb to talk",
     val lastUserTranscript: String = "",
     val lastTranscript: String = "",
@@ -92,6 +93,11 @@ object NovaStateHolder {
 
     fun clearCaptions() {
         _state.update { it.copy(lastUserTranscript = "", lastTranscript = "") }
+    }
+
+    fun setDetectedMood(mood: String) {
+        val clean = mood.trim().lowercase().ifEmpty { "neutral" }
+        _state.update { if (it.detectedMood == clean) it else it.copy(detectedMood = clean) }
     }
 
     fun pushToolLog(entry: ToolCallLog) {

@@ -60,6 +60,7 @@ object NovaVoiceRuntime {
                         wakeWordListener.resumeAfterVoiceSession(delayMs = 3_000L)
                     }
                 },
+                settingsProvider = { configStore.settings.value },
             )
 
             wakeWordListener = WakeWordListener(

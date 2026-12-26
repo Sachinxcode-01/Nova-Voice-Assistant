@@ -501,6 +501,22 @@ class NovaToolExecutor(private val context: Context) {
                     configStore.update { it.copy(speakingPace = pace) }
                     JSONObject().put("ok", true).put("speaking_pace", pace)
                 }
+                "set_banter_mode" -> {
+                    val level = args.optString("level", "balanced").trim().lowercase()
+                    val normalized = when (level) {
+                        "off", "none", "disable", "disabled" -> "off"
+                        "subtle", "light", "low" -> "subtle"
+                        "playful", "high", "max", "savage" -> "playful"
+                        else -> "balanced"
+                    }
+                    configStore.update { it.copy(banterLevel = normalized) }
+                    JSONObject().put("ok", true).put("banter_level", normalized)
+                }
+                "set_quiet_check_ins" -> {
+                    val enabled = args.optBoolean("enabled", true)
+                    configStore.update { it.copy(idleCheckInEnabled = enabled) }
+                    JSONObject().put("ok", true).put("idle_check_ins_enabled", enabled)
+                }
                 "check_speaker_status" -> {
                     val snap = OwnerVerificationStore.snapshot.value
                     val st = snap.state

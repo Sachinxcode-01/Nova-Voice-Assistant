@@ -1,5 +1,6 @@
 package com.nova.assistant.ai
 
+import com.nova.assistant.core.NovaStateHolder
 import com.nova.assistant.core.NovaSystemPrompt
 import com.nova.assistant.data.NovaAppSettings
 import com.nova.assistant.intelligence.EmotionEngine
@@ -90,8 +91,9 @@ Do not force a card on casual human chat.
         val start = System.currentTimeMillis()
         val hasImage = !imageBase64.isNullOrBlank()
         val emo = EmotionEngine.analyzeUserUtterance(prompt)
+        NovaStateHolder.setDetectedMood(emo.mood)
         val listeningCue = HumanPresence.observeUserMessage(prompt, settings.language, emo.mood)
-        val roastCue = RoastManager.observeUserMessage(prompt)
+        val roastCue = RoastManager.observeUserMessage(prompt, settings.banterLevel)
         val nightCue = NightModeManager.parseCommand(prompt)?.let { NightModeManager.applyCommand(it, settings.nightModeAuto) }.orEmpty()
         val turnHint = listOf(listeningCue, roastCue, nightCue).filter { it.isNotBlank() }.joinToString("\n")
         val sysText = systemPrompt(settings, turnHint)
@@ -343,8 +345,9 @@ Do not force a card on casual human chat.
     ): Result<AiReplyResult> = withContext(Dispatchers.IO) {
         val start = System.currentTimeMillis()
         val emo = EmotionEngine.analyzeUserUtterance(prompt)
+        NovaStateHolder.setDetectedMood(emo.mood)
         val listeningCue = HumanPresence.observeUserMessage(prompt, settings.language, emo.mood)
-        val roastCue = RoastManager.observeUserMessage(prompt)
+        val roastCue = RoastManager.observeUserMessage(prompt, settings.banterLevel)
         val nightCue = NightModeManager.parseCommand(prompt)?.let { NightModeManager.applyCommand(it, settings.nightModeAuto) }.orEmpty()
         val turnHint = listOf(listeningCue, roastCue, nightCue).filter { it.isNotBlank() }.joinToString("\n")
         val sysText = systemPrompt(settings, turnHint)

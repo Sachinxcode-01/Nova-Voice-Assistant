@@ -487,6 +487,49 @@ private fun CleanVoiceHomeTab(
                 )
             }
 
+            // Live mood feedback chip only when an emotion is active during a voice session
+            val moodVisual = when (ui.detectedMood) {
+                "excited" -> "Excited" to Color(0xFFFFB020)
+                "proud" -> "Proud" to Color(0xFF3DFFA8)
+                "happy" -> "Happy" to Color(0xFF4ADE80)
+                "playful" -> "Playful" to Color(0xFFF472B6)
+                "warm" -> "Warm" to Color(0xFFFB7185)
+                "sad", "heartbreak", "lonely" -> "Gentle Care" to Color(0xFF93C5FD)
+                "anxious", "stressed" -> "Grounding" to Color(0xFF67E8F9)
+                "angry" -> "Steady" to Color(0xFFFCA5A5)
+                "confused" -> "Explaining" to Color(0xFFC4B5FD)
+                else -> null
+            }
+            AnimatedVisibility(visible = ui.isConnected && moodVisual != null) {
+                moodVisual?.let { (label, tint) ->
+                    Surface(
+                        color = tint.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(tint),
+                            )
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tint,
+                            )
+                        }
+                    }
+                }
+            }
+
             // Live transcripts only while speaking
             AnimatedVisibility(visible = ui.lastUserTranscript.isNotBlank() || ui.lastTranscript.isNotBlank()) {
                 Column(
@@ -1053,6 +1096,26 @@ private fun SettingsTab(
                             checked = settings.nightModeAuto,
                             onCheckedChange = { v -> configStore.update { it.copy(nightModeAuto = v) } },
                         )
+                        ShadcnToggleRow(
+                            title = "Quiet Check-ins",
+                            description = "If you go quiet in live voice, Nova checks in warmly based on mood.",
+                            checked = settings.idleCheckInEnabled,
+                            onCheckedChange = { v -> configStore.update { it.copy(idleCheckInEnabled = v) } },
+                        )
+                        Text("Humor & Teasing", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf("off" to "Off", "subtle" to "Subtle", "balanced" to "Balanced", "playful" to "Playful").forEach { (id, label) ->
+                                ShadcnButton(
+                                    text = label,
+                                    variant = if (settings.banterLevel == id) ShadcnButtonVariant.Primary else ShadcnButtonVariant.Outline,
+                                    heightDp = 34,
+                                    onClick = { configStore.update { it.copy(banterLevel = id) } },
+                                )
+                            }
+                        }
                         ShadcnButton(
                             text = "Save Profile",
                             onClick = {

@@ -212,6 +212,22 @@ object NovaFeatureCatalog {
             examples = listOf("Remind me to drink water in 30 min", "Save note buy charger", "What do you remember about me?"),
             keywords = listOf("history", "notes", "reminder", "reminders", "memory", "snooze", "alarm manager"),
         ),
+        NovaFeatureGuide(
+            id = "emotional_presence",
+            title = "Emotions, Playful Banter & Quiet Check-ins",
+            category = "Voice",
+            tagline = "Human-like tone shifts, teasing, empathy & gentle silence follow-ups",
+            howItWorks = "EmotionEngine analyzes English, Hindi, Hinglish, Kannada, emojis, and local mic loudness/duration on-device with zero extra API calls. Live mood, acoustic, and banter updates stream silently into Gemini Live mid-session so Leda shifts smoothly between excitement, warmth, comforting care, calm grounding, and playful roasting. When you go quiet after speaking, Nova gently checks in based on the mood (and pauses immediately if you say stop or quiet).",
+            steps = listOf(
+                "Talk naturally in English, Hindi, Hinglish, or Kannada — Nova adapts tone, pacing, and empathy automatically.",
+                "Customize Humor & Teasing (Off, Subtle, Balanced, Playful) or toggle Quiet Check-ins in Settings → General.",
+                "Or switch by voice anytime (e.g., \"set banter mode playful\" or \"turn off quiet check-ins\").",
+                "Roasting automatically pauses during serious moments, Night Mode, heavy moods, or if you say \"bas kar\" / \"stop roasting\".",
+            ),
+            permissions = listOf("Microphone (RECORD_AUDIO)", "Internet (Gemini Live voice)"),
+            examples = listOf("Roast me bro", "Set banter mode subtle", "Turn off quiet check-ins", "Be honest with me"),
+            keywords = listOf("emotion", "emotions", "mood", "feeling", "empathy", "excited", "roast", "roasting", "teasing", "banter", "quiet", "check-in", "silence", "human"),
+        ),
     )
 
     fun search(query: String, category: String = "All"): List<NovaFeatureGuide> {
