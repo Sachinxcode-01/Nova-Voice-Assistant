@@ -788,7 +788,7 @@ export function App() {
               </div>
             </section>
 
-            {/* 8b. Nova for Mobile (Coming Soon — Scope & Timeline TBD) */}
+            {/* 8b. Nova for Mobile (Android v2.2.2 — Kotlin + Jetpack Compose) */}
             <MobileRoadmapSection
               onRequestNotify={() =>
                 setContactTopicRequest((prev) => ({

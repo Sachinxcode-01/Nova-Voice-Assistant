@@ -95,7 +95,7 @@ export function Footer({
               </li>
               <li>
                 <a href="#mobile" onClick={() => onSectionLink('#mobile')}>
-                  Nova for Mobile (Coming Soon)
+                  Nova for Android (v2.2.2)
                 </a>
               </li>
             </ul>

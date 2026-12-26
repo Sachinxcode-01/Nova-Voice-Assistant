@@ -95,10 +95,10 @@ const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     id: 'mobile',
-    keywords: ['mobile', 'android', 'ios', 'phone', 'tablet'],
+    keywords: ['mobile', 'android', 'ios', 'phone', 'tablet', 'apk', 'kotlin'],
     answer:
-      'Nova for Mobile is coming soon. Android vs iOS order and release dates are still undecided. You can share feature requests through the contact form.',
-    actions: [{ label: 'Mobile roadmap', hash: '#mobile' }],
+      'Nova for Android (v2.2.2, Kotlin + Jetpack Compose, Android 11+ API 30-35) is built in nova_kotlin/ with Gemini Live (Leda), optional offline Vosk "Hey Nova" wake word, floating orb overlay, on-device Face/Voice/PIN Owner ID, WhatsApp search & auto-send, call assistant, Help Nova SOS, cricket alerts, and 100+ Android tools. Build the APK from source in nova_kotlin/ or request access via the contact form; iOS is still planned.',
+    actions: [{ label: 'Mobile overview', hash: '#mobile' }],
   },
   {
     id: 'license',
