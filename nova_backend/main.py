@@ -388,26 +388,31 @@ async def _require_access(
     pin_header: Optional[str] = None,
     pin_body: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """Enforce Google sign-in when configured; otherwise fall back to optional PIN."""
+    """Allow a verified Google session token, or a matching NOVA_ACCESS_PIN when configured."""
+    expected_pin = _env("NOVA_ACCESS_PIN")
+    supplied_pin = (pin_header or pin_body or "").strip()
+    token = _bearer_token(request)
+
+    if token:
+        claims = _decode_jwt(token, _session_secret())
+        if claims and claims.get("iss") == "nova-backend":
+            return claims
+        if not (expected_pin and supplied_pin and hmac.compare_digest(supplied_pin, expected_pin)):
+            raise HTTPException(status_code=401, detail="Session expired or invalid. Sign in again.")
+        return None
+
+    if expected_pin and supplied_pin and hmac.compare_digest(supplied_pin, expected_pin):
+        return None
+
     if _google_auth_required():
-        if not _allowed_audiences():
+        if not _allowed_audiences() and not expected_pin:
             raise HTTPException(
                 status_code=503,
                 detail="Google sign-in is required but the server is not configured.",
             )
-        token = _bearer_token(request)
-        if not token:
-            raise HTTPException(status_code=401, detail="Google sign-in required.")
-        claims = _decode_jwt(token, _session_secret())
-        if not claims or claims.get("iss") != "nova-backend":
-            raise HTTPException(status_code=401, detail="Session expired or invalid. Sign in again.")
-        return claims
+        raise HTTPException(status_code=401, detail="Google sign-in or valid access PIN required.")
 
-    expected_pin = _env("NOVA_ACCESS_PIN")
-    if not expected_pin:
-        return None
-    supplied = (pin_header or pin_body or "").strip()
-    if not supplied or not hmac.compare_digest(supplied, expected_pin):
+    if expected_pin:
         raise HTTPException(status_code=401, detail="Invalid or missing access PIN.")
     return None
 
@@ -422,12 +427,18 @@ class TokenRequest(BaseModel):
     pin: str = Field(default="", max_length=64)
 
 
+class ChatMessage(BaseModel):
+    role: str = Field(default="user", max_length=20)
+    text: str = Field(default="", max_length=12000)
+
+
 class ChatRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=12000)
     system: str = Field(default="You are Nova, a concise, helpful Android AI assistant.")
     preferred_provider: str = Field(default="gemini")
     image_base64: Optional[str] = None
     image_mime: str = "image/jpeg"
+    history: List[ChatMessage] = Field(default_factory=list, max_length=30)
     pin: str = ""
 
 
@@ -456,6 +467,7 @@ async def health() -> Dict[str, Any]:
         "ok": True,
         "service": "nova-mobile-backend",
         "version": app.version,
+        "db_ready": _DB_READY,
         "livekit_configured": bool(
             _env("LIVEKIT_URL") and _env("LIVEKIT_API_KEY") and _env("LIVEKIT_API_SECRET")
         ),
@@ -478,6 +490,7 @@ async def auth_config() -> Dict[str, Any]:
     return {
         "ok": True,
         "google_login_required": _google_auth_required(),
+        "pin_fallback_enabled": bool(_env("NOVA_ACCESS_PIN")),
         "google_web_client_id": _google_client_id(),
         "google_configured": bool(_allowed_audiences()),
     }
@@ -494,7 +507,12 @@ async def google_sign_in(req: GoogleAuthRequest, request: Request) -> Dict[str, 
     claims = await _verify_google_id_token(id_token)
     client_ip = request.client.host if request.client else ""
     user_agent = request.headers.get("user-agent", "")
-    user = _upsert_user(claims, ip=client_ip, user_agent=user_agent)
+    # Never fail a verified Google sign-in just because ephemeral SQLite storage is unwritable.
+    try:
+        user = _upsert_user(claims, ip=client_ip, user_agent=user_agent)
+    except Exception as exc:
+        log.warning("Could not persist user %s to SQLite: %s", claims.get("sub"), exc)
+        user = dict(claims)
     session_token, ttl = _mint_session_token(user)
     log.info("Google sign-in verified for %s", user["email"])
     return {
@@ -602,25 +620,43 @@ async def _call_gemini(
     system: str,
     image_base64: Optional[str],
     image_mime: str,
+    history: Optional[List[ChatMessage]] = None,
 ) -> tuple[str, str]:
+    contents: List[Dict[str, Any]] = []
+    for item in (history or [])[-14:]:
+        text = item.text.strip()
+        if not text:
+            continue
+        role = "model" if item.role.lower() in ("assistant", "model") else "user"
+        contents.append({"role": role, "parts": [{"text": text}]})
     parts: List[Dict[str, Any]] = [{"text": prompt}]
     if image_base64:
         parts.append({"inlineData": {"mimeType": image_mime, "data": image_base64}})
+    contents.append({"role": "user", "parts": parts})
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": "user", "parts": parts}],
+        "contents": contents,
     }
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     last_err = "No Gemini model succeeded"
     for model_id in GEMINI_FALLBACK_MODELS:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
-        resp = await client.post(url, json=body, timeout=30.0)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+        try:
+            resp = await client.post(url, headers=headers, json=body, timeout=30.0)
+        except httpx.HTTPError as exc:
+            last_err = f"{model_id} network error: {exc}"
+            continue
         if resp.status_code == 200:
             data = resp.json()
             cands = data.get("candidates") or []
             if not cands:
                 return "No response returned.", model_id
             out_parts = (cands[0].get("content") or {}).get("parts") or []
-            text = "".join(str(p.get("text") or "") for p in out_parts).strip()
+            text = "".join(
+                str(p.get("text") or "")
+                for p in out_parts
+                if not p.get("thought")
+            ).strip()
             return text or "No response returned.", model_id
         last_err = f"{model_id} HTTP {resp.status_code}: {resp.text[:160]}"
         if resp.status_code not in (404, 429, 500, 503):
@@ -637,7 +673,15 @@ async def _call_openai_compat(
     system: str,
     image_base64: Optional[str],
     image_mime: str,
+    history: Optional[List[ChatMessage]] = None,
 ) -> tuple[str, str]:
+    messages: List[Dict[str, Any]] = [{"role": "system", "content": system}]
+    for item in (history or [])[-14:]:
+        text = item.text.strip()
+        if not text:
+            continue
+        role = "assistant" if item.role.lower() in ("assistant", "model") else "user"
+        messages.append({"role": role, "content": text})
     user_content: Any = (
         [
             {"type": "text", "text": prompt},
@@ -646,13 +690,11 @@ async def _call_openai_compat(
         if image_base64
         else prompt
     )
+    messages.append({"role": "user", "content": user_content})
     resp = await client.post(
         endpoint,
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json={
-            "model": model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_content}],
-        },
+        json={"model": model, "messages": messages},
         timeout=30.0,
     )
     if resp.status_code != 200:
@@ -690,7 +732,7 @@ async def chat_proxy(
         for provider in order:
             try:
                 if provider == "gemini":
-                    text, model = await _call_gemini(client, gemini_key, req.prompt, req.system, req.image_base64, req.image_mime)
+                    text, model = await _call_gemini(client, gemini_key, req.prompt, req.system, req.image_base64, req.image_mime, req.history)
                 elif provider == "openrouter":
                     text, model = await _call_openai_compat(
                         client,
@@ -701,6 +743,7 @@ async def chat_proxy(
                         req.system,
                         req.image_base64,
                         req.image_mime,
+                        req.history,
                     )
                 else:
                     text, model = await _call_openai_compat(
@@ -712,6 +755,7 @@ async def chat_proxy(
                         req.system,
                         None,
                         req.image_mime,
+                        req.history,
                     )
                 return {
                     "ok": True,

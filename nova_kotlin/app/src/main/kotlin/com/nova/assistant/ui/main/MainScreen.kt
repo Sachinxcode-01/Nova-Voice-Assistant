@@ -1308,7 +1308,7 @@ private fun SettingsTab(
                 }
             }
             else -> {
-                val ok = (settings.backendUrl.isNotBlank() && settings.isGoogleSignedIn) ||
+                val ok = (settings.backendUrl.isNotBlank() && (settings.isGoogleSignedIn || settings.backendPin.isNotBlank())) ||
                     LiveKitTokenGenerator.hasBuiltInCredentials()
                 val storeSnap by NovaHistoryStore.snapshot.collectAsState()
                 var backendUrl by remember(settings.backendUrl) { mutableStateOf(settings.backendUrl) }
@@ -1392,6 +1392,7 @@ private fun SettingsTab(
                                                 room = roomName,
                                                 identity = identity,
                                                 name = ownerName,
+                                                pin = settings.backendPin,
                                             )
                                             res.onSuccess { lk ->
                                                 liveKitManager.connect(lk.url, lk.token, enableMic = true)

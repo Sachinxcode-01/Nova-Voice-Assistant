@@ -102,11 +102,17 @@ Do not force a card on casual human chat.
         val backendBase = settings.backendUrl.trim().trimEnd('/')
         if (backendBase.isNotEmpty()) {
             try {
+                val historyJson = JSONArray()
+                for ((role, text) in history.takeLast(14)) {
+                    if (text.isBlank()) continue
+                    historyJson.put(JSONObject().put("role", role).put("text", text))
+                }
                 val payload = JSONObject()
                     .put("prompt", prompt)
                     .put("system", sysText)
                     .put("preferred_provider", settings.preferredProvider)
                     .put("pin", settings.backendPin.trim())
+                    .put("history", historyJson)
                     .apply {
                         if (!imageBase64.isNullOrBlank()) {
                             put("image_base64", imageBase64)
@@ -123,7 +129,7 @@ Do not force a card on casual human chat.
                     "$backendBase/api/chat",
                     payload.toString(),
                     authHeaders,
-                    readTimeoutMs = 35_000,
+                    readTimeoutMs = 45_000,
                 )
                 val obj = JSONObject(raw)
                 return@withContext Result.success(
@@ -544,8 +550,10 @@ Do not force a card on casual human chat.
             val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
                 val detail = try {
-                    val errObj = JSONObject(responseText).optJSONObject("error")
-                    errObj?.optString("message").orEmpty().ifBlank { responseText.take(180) }
+                    val json = JSONObject(responseText)
+                    val fastApiDetail = json.optString("detail").trim()
+                    val errMsg = json.optJSONObject("error")?.optString("message").orEmpty().trim()
+                    fastApiDetail.ifBlank { errMsg }.ifBlank { responseText.take(180) }
                 } catch (_: Exception) {
                     responseText.take(180)
                 }

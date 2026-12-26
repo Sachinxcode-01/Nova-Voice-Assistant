@@ -343,25 +343,28 @@ object GoogleAuthManager {
         room: String,
         identity: String,
         name: String,
+        pin: String = "",
     ): Result<BackendLiveKitSession> = withContext(Dispatchers.IO) {
         val base = backendUrl.trim().trimEnd('/')
         if (base.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Backend URL is not configured."))
         }
-        if (sessionToken.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Sign in with Google again to use Nova voice."))
+        val cleanPin = pin.trim()
+        if (sessionToken.isBlank() && cleanPin.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("Sign in with Google or set your Backend Access PIN in Settings → System."))
         }
         try {
             val body = JSONObject()
                 .put("room", room)
                 .put("identity", identity)
                 .put("name", name)
+                .put("pin", cleanPin)
                 .toString()
-            val (code, text) = postJson(
-                "$base/api/livekit/token",
-                body,
-                mapOf("Authorization" to "Bearer ${sessionToken.trim()}"),
-            )
+            val headers = buildMap {
+                if (sessionToken.isNotBlank()) put("Authorization", "Bearer ${sessionToken.trim()}")
+                if (cleanPin.isNotEmpty()) put("X-Nova-Pin", cleanPin)
+            }
+            val (code, text) = postJson("$base/api/livekit/token", body, headers)
             val json = runCatching { JSONObject(text) }.getOrNull()
             if (code == 404) {
                 return@withContext Result.failure(
