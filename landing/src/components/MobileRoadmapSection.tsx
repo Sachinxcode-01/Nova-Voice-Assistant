@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Cpu,
+  Download,
   Eye,
   KeyRound,
   Layers,
@@ -17,7 +18,14 @@ import {
   Sparkles,
   Wrench,
 } from 'lucide-react';
-import { REPO_URL } from '../data/novaData';
+import {
+  ANDROID_APK_FILENAME,
+  ANDROID_APK_SIZE_LABEL,
+  ANDROID_APK_URL,
+  ANDROID_RELEASE_URL,
+  ANDROID_VERSION_LABEL,
+  REPO_URL,
+} from '../data/novaData';
 import { trackEvent } from '../utils/analytics';
 import { AnimatedHeading } from './AnimatedHeading';
 
@@ -212,8 +220,8 @@ const MOBILE_SECURITY_SPECS = [
 const MOBILE_SPECS = [
   { label: 'Platform', value: 'Android 11+ (API 30-35)' },
   { label: 'Stack', value: 'Kotlin + Jetpack Compose' },
-  { label: 'App version', value: 'v2.2.2 (build 6)' },
-  { label: 'iOS status', value: 'Planned · Not started' },
+  { label: 'App version', value: ANDROID_VERSION_LABEL },
+  { label: 'APK size', value: ANDROID_APK_SIZE_LABEL },
 ] as const;
 
 export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionProps) {
@@ -249,7 +257,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
             <div className="mobile-status-pill">
               <span className="mobile-status-pill__dot mobile-status-pill__dot--live" aria-hidden="true" />
               <Smartphone size={14} strokeWidth={1.85} aria-hidden="true" />
-              <span>Android App · Kotlin + Compose · v2.2.2</span>
+              <span>Android App · Kotlin + Compose · v2.2.3</span>
             </div>
 
             <h2 id="mobile-heading" className="mobile-roadmap-title">
@@ -289,10 +297,29 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
 
             <div className="mobile-roadmap-actions">
               <a
+                href={ANDROID_APK_URL}
+                download={ANDROID_APK_FILENAME}
+                className="btn btn--primary"
+                onClick={() => trackEvent('mobile_apk_download', { version: 'v2.2.3' })}
+              >
+                <Download size={15} strokeWidth={2} aria-hidden="true" />
+                <span>Download APK ({ANDROID_APK_SIZE_LABEL})</span>
+              </a>
+              <a
+                href={ANDROID_RELEASE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn"
+                onClick={() => trackEvent('mobile_release_click')}
+              >
+                <span>Release notes</span>
+                <ArrowUpRight size={15} strokeWidth={2} aria-hidden="true" />
+              </a>
+              <a
                 href={`${REPO_URL}/tree/main/nova_kotlin`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn btn--primary"
+                className="btn"
                 onClick={() => trackEvent('mobile_source_click')}
               >
                 <span>Explore Android source</span>
@@ -306,7 +333,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
                   onRequestNotify?.();
                 }}
               >
-                <span>Request APK / features</span>
+                <span>Feedback</span>
                 <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
               </a>
             </div>
@@ -316,7 +343,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
           <div className="mobile-concept-card" aria-label="Nova Android app preview">
             <div className="mobile-concept-card__head">
               <span className="mobile-concept-card__label">nova_kotlin · Android 11+</span>
-              <span className="mobile-concept-card__badge">v2.2.2 · Active</span>
+              <span className="mobile-concept-card__badge">v2.2.3 · Latest</span>
             </div>
 
             <div className="mobile-phone-frame">
@@ -520,7 +547,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
                   <code>{MOBILE_BUILD_COMMANDS}</code>
                 </pre>
                 <p className="mobile-code-card__note">
-                  Requires JDK 17+, Android SDK 35, and your own Google API key (or optional deployed <code>nova_backend/</code> HTTPS endpoint for Google Sign-In). Public APK downloads are not hosted on this page yet.
+                  Requires JDK 17+, Android SDK 35, and your own Google API key (or optional deployed <code>nova_backend/</code> HTTPS endpoint for Google Sign-In). Prefer ready-to-install? Use the direct <code>{ANDROID_APK_FILENAME}</code> download button above.
                 </p>
               </div>
             </div>
