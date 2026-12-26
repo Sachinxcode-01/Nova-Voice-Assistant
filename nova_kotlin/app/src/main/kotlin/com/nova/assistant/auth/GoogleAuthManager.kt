@@ -14,6 +14,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -162,6 +163,7 @@ object GoogleAuthManager {
     suspend fun signIn(
         activityContext: Context,
         rawWebClientId: String,
+        useAlternateSheet: Boolean = false,
     ): Result<GoogleUserSession> {
         val clientId = validateClientId(rawWebClientId)
             ?: return Result.failure(
@@ -170,16 +172,58 @@ object GoogleAuthManager {
                 ),
             )
 
-        val nonce = generateNonce()
-        val googleOption = GetSignInWithGoogleOption.Builder(clientId)
-            .setNonce(nonce)
-            .build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleOption)
-            .build()
-
         val hostContext: Context = findActivity(activityContext) ?: activityContext
         val credentialManager = CredentialManager.create(hostContext)
+        val primary = executeCredentialSignIn(
+            credentialManager = credentialManager,
+            hostContext = hostContext,
+            clientId = clientId,
+            useGoogleIdOption = useAlternateSheet,
+        )
+        if (primary.session != null || useAlternateSheet || !primary.canFallback) {
+            return primary.toResult()
+        }
+        return executeCredentialSignIn(
+            credentialManager = credentialManager,
+            hostContext = hostContext,
+            clientId = clientId,
+            useGoogleIdOption = true,
+        ).toResult()
+    }
+
+    private data class CredentialAttempt(
+        val session: GoogleUserSession? = null,
+        val error: Throwable? = null,
+        val canFallback: Boolean = false,
+    ) {
+        fun toResult(): Result<GoogleUserSession> =
+            if (session != null) Result.success(session)
+            else Result.failure(error ?: IllegalStateException("Google sign-in failed."))
+    }
+
+    private suspend fun executeCredentialSignIn(
+        credentialManager: CredentialManager,
+        hostContext: Context,
+        clientId: String,
+        useGoogleIdOption: Boolean,
+    ): CredentialAttempt {
+        val nonce = generateNonce()
+        val option = if (useGoogleIdOption) {
+            GetGoogleIdOption.Builder()
+                .setServerClientId(clientId)
+                .setFilterByAuthorizedAccounts(false)
+                .setAutoSelectEnabled(false)
+                .setNonce(nonce)
+                .build()
+        } else {
+            GetSignInWithGoogleOption.Builder(clientId)
+                .setNonce(nonce)
+                .build()
+        }
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(option)
+            .build()
+
         return try {
             val response = credentialManager.getCredential(
                 context = hostContext,
@@ -189,18 +233,22 @@ object GoogleAuthManager {
             if (credential !is CustomCredential ||
                 credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
             ) {
-                return Result.failure(IllegalStateException("Unsupported credential returned by Google."))
+                return CredentialAttempt(
+                    error = IllegalStateException("Unsupported credential returned by Google."),
+                )
             }
 
             val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
             val claims = parseIdTokenClaims(
                 idToken = googleCred.idToken,
                 expectedNonce = nonce,
-            ).getOrElse { return Result.failure(it) }
+            ).getOrElse { return CredentialAttempt(error = it) }
 
             val email = claims.email.ifBlank { googleCred.id.trim() }
             if (email.isBlank()) {
-                return Result.failure(IllegalStateException("Google account did not return an email address."))
+                return CredentialAttempt(
+                    error = IllegalStateException("Google account did not return an email address."),
+                )
             }
             val displayName = googleCred.displayName?.trim().orEmpty()
                 .ifBlank { claims.displayName }
@@ -209,8 +257,8 @@ object GoogleAuthManager {
                 .takeIf { isSafeAvatarUrl(it) }
                 ?: claims.photoUrl
 
-            Result.success(
-                GoogleUserSession(
+            CredentialAttempt(
+                session = GoogleUserSession(
                     subject = claims.subject,
                     email = email,
                     displayName = displayName,
@@ -220,25 +268,39 @@ object GoogleAuthManager {
                 ),
             )
         } catch (e: GetCredentialCancellationException) {
-            Result.failure(IllegalStateException(formatCancellationMessage(e.message)))
+            CredentialAttempt(
+                error = IllegalStateException(formatCancellationMessage(e.message)),
+                canFallback = false,
+            )
         } catch (_: NoCredentialException) {
-            Result.failure(
-                IllegalStateException(
+            CredentialAttempt(
+                error = IllegalStateException(
                     "No Google account available. Add a Google account on this device or check OAuth SHA-1 setup.",
                 ),
+                canFallback = true,
             )
         } catch (_: GetCredentialUnsupportedException) {
-            Result.failure(
-                IllegalStateException("Google Sign-In requires Google Play Services on this device."),
+            CredentialAttempt(
+                error = IllegalStateException("Google Sign-In requires Google Play Services on this device."),
+                canFallback = false,
             )
         } catch (_: GoogleIdTokenParsingException) {
-            Result.failure(IllegalStateException("Received an invalid Google ID token."))
+            CredentialAttempt(
+                error = IllegalStateException("Received an invalid Google ID token."),
+                canFallback = false,
+            )
         } catch (e: GetCredentialException) {
             val hint = e.message?.take(180)?.takeIf { it.isNotBlank() }
                 ?: "Check your Web Client ID and Android OAuth SHA-1 in Google Cloud Console."
-            Result.failure(IllegalStateException("Google sign-in failed (${e.type.substringAfterLast('.')}): $hint"))
+            CredentialAttempt(
+                error = IllegalStateException("Google sign-in failed (${e.type.substringAfterLast('.')}): $hint"),
+                canFallback = true,
+            )
         } catch (e: Exception) {
-            Result.failure(IllegalStateException(e.message ?: "Google sign-in failed."))
+            CredentialAttempt(
+                error = IllegalStateException(e.message ?: "Google sign-in failed."),
+                canFallback = false,
+            )
         }
     }
 

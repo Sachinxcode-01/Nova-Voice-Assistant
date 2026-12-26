@@ -1,6 +1,6 @@
 {
   "name": "nova-landing",
-  "version": "2.1",
+  "version": "2.3",
   "private": true,
   "type": "module",
   "scripts": {

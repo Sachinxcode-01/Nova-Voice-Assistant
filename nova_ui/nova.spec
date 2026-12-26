@@ -137,6 +137,8 @@ for pkg in [
     "icalendar", "recurring_ical_events", "onnxruntime", "playwright",
     # --- local RAG (LanceDB + FastEmbed + PyMuPDF + watchdog) & optional Telegram ---
     "lancedb", "fastembed", "fitz", "pymupdf", "watchdog", "pyarrow", "telegram",
+    # --- live cricket fallback ---
+    "espncricinfo",
 ]:
     pull(pkg)
 

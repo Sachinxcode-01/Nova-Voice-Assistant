@@ -195,7 +195,7 @@ fun GoogleAccountCard(
         }
     }
 
-    fun startSignIn() {
+    fun startSignIn(useAlternateSheet: Boolean = false) {
         val cid = GoogleAuthManager.validateClientId(clientIdInput.ifBlank { effectiveClientId })
         if (cid == null) {
             showSetup = true
@@ -208,7 +208,7 @@ fun GoogleAccountCard(
             if (clientIdInput.trim() != settings.googleWebClientId.trim() && GoogleAuthManager.validateClientId(clientIdInput) != null) {
                 configStore.update { it.copy(googleWebClientId = cid) }
             }
-            val signInResult = GoogleAuthManager.signIn(context, cid)
+            val signInResult = GoogleAuthManager.signIn(context, cid, useAlternateSheet = useAlternateSheet)
             val session = signInResult.getOrNull()
             if (session == null) {
                 errorMessage = signInResult.exceptionOrNull()?.message ?: "Google sign-in failed."
@@ -419,6 +419,16 @@ fun GoogleAccountCard(
                     fontSize = 11.5.sp,
                     color = ShadcnTokens.Destructive,
                 )
+                if (!settings.isGoogleSignedIn) {
+                    ShadcnButton(
+                        text = "Try alternate Google sign-in",
+                        variant = ShadcnButtonVariant.Outline,
+                        enabled = !loading,
+                        heightDp = 36,
+                        onClick = { startSignIn(useAlternateSheet = true) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }

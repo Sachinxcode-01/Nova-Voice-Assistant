@@ -42,7 +42,7 @@ class TestTimeRequestGuard(unittest.TestCase):
     def test_get_time_info_blocks_unrequested_calls(self) -> None:
         tvb.record_user_utterance_for_time_guard("para curar")
         blocked = asyncio.run(tvb.get_time_info(None))
-        self.assertIn("BLOCKED", blocked)
+        self.assertIn("No time/date requested", blocked)
 
         tvb.record_user_utterance_for_time_guard("what time is it?")
         allowed = asyncio.run(tvb.get_time_info(None))

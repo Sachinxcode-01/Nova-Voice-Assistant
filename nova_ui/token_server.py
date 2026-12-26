@@ -35,7 +35,7 @@ from typing import Any
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
-APP_VERSION = "2.1"
+APP_VERSION = "2.3"
 GITHUB_RELEASES_API = (
     "https://api.github.com/repos/Sachinxcode-01/Nova-Voice-Assistant/releases/latest"
 )
