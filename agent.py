@@ -697,6 +697,12 @@ from Tools.widget_forge import (
     list_widgets,
     update_widget,
 )
+from Tools.face_id import (
+    enroll_owner_face,
+    face_id_status,
+    forget_owner_face,
+    verify_owner_face,
+)
 from Tools.photo_to_sketch import photo_to_sketch
 from Tools.screen_peeler import peel_screen_region
 from Tools.smart_dropzone import organize_folder, undo_last_folder_sort
@@ -845,6 +851,10 @@ class UltimateAdvancedNova(Agent):
             execute_multi_task,
             generate_ai_image,
             photo_to_sketch,
+            enroll_owner_face,
+            verify_owner_face,
+            face_id_status,
+            forget_owner_face,
             generate_and_type_code,
             run_file_in_vscode,
             screen_short,
