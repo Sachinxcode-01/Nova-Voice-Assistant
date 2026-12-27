@@ -238,6 +238,15 @@ class TestHumanPresenceState(unittest.TestCase):
         self.assertEqual(c_hi["lang"], "hi")
         self.assertIn("हम्म", c_hi["phrase"])
 
+        # Neutral Hindi/English tool lookups & quick commands must NOT trigger 'hmm...'
+        for cmd in (
+            "रिमाइंडर क्या-क्या सेट किया था बता दो मुझको",
+            "current score batao mujhko abhi ka",
+            "5000 INR ka kitna hota hai dollar mein",
+            "कहां मिलेगी मेरे को सिक्स डिजिट पिन",
+        ):
+            self.assertIsNone(hp.build_backchannel_cue(cmd, mood="neutral", now=1150.0), cmd)
+
         c_kn = hp.build_backchannel_cue("ಇವತ್ತು ತುಂಬಾ ಬೇಜಾರು ಆಗ್ತಿದೆ", mood="sad", language="kn", now=1200.0)
         self.assertIsNotNone(c_kn)
         assert c_kn is not None

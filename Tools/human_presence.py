@@ -29,7 +29,7 @@ _KV_KEY = "human_presence_v1"
 _RECONNECT_GAP_S = 120.0
 _AWAY_LONG_S = 24 * 3600.0
 _RESUME_TTL_S = 300.0  # 5 min window to smoothly pick back up an interrupted thought
-_BACKCHANNEL_DEFAULT_COOLDOWN_S = 22.0
+_BACKCHANNEL_DEFAULT_COOLDOWN_S = 28.0
 _BACKCHANNEL_TTL_S = 18.0
 _MAX_VIBE_NOTES = 12
 _MAX_DAILY_DAYS = 14
@@ -117,7 +117,17 @@ _COMMAND_SKIP_RE = re.compile(
     r"scroll|click|double\s+click|right\s+click|type|write|press|zoom|switch|"
     r"mute|unmute|volume|brightness|screenshot|lock|shutdown|restart|"
     r"what(?:'s|\s+is)\s+(?:the\s+)?(?:time|date|weather)|set\s+reminder|"
-    r"yes|yeah|yep|no|nope|okay|ok|thanks|thank\s+you)[\s.!?]*\b",
+    r"yes|yeah|yep|yup|no|nope|okay|ok|thanks|thank\s+you)[\s.!?]*\b",
+    re.I,
+)
+
+# Skip listening backchannels on neutral multilingual lookups, tool commands, and quick Qs.
+_MULTILINGUAL_QUERY_SKIP_RE = re.compile(
+    r"(?:\b(?:batao|bata\s+do|dikhao|likho|kholo|check\s+kar|score|summary|reminder|"
+    r"generate|convert|calculate|translate|pin|inr|usd|weather|mausam|kitna\s+hota|"
+    r"kitne\s+baje|kahan\s+hai|kahan\s+mileg[ai])\b|"
+    r"(?:बताओ|बता\s*दो|दिखाओ|लिखो|खोलो|जनरेट|रिमाइंडर|समरी|स्कोर|कितना\s*होता|कहां\s*मिलेग|कहां\s*ढूंढ|"
+    r"ತೋರಿಸಿ|ಬರೆಯಿರಿ|ಎಷ್ಟು\s*ಆಗುತ್ತೆ|ಎಲ್ಲಿದೆ))",
     re.I,
 )
 
@@ -630,7 +640,9 @@ class HumanPresence:
         words = len(clean.split())
         m = (mood or "neutral").strip().lower()
         is_heavy = m in _HEAVY_MOODS
-        if words < 6 and speech_duration_s < 3.5 and not is_heavy:
+        if not is_heavy and _MULTILINGUAL_QUERY_SKIP_RE.search(clean):
+            return None
+        if words < 8 and speech_duration_s < 4.0 and not is_heavy:
             return None
 
         ts = time.time() if now is None else float(now)

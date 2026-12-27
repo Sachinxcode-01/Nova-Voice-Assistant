@@ -157,10 +157,10 @@ async def set_user_preference(
         
         # Create response based on preference type
         responses = {
-            "address_term": f"✅ Ab se main aapko '{value}' kehkar bulaaunga!",
-            "formality_level": f"✅ Ab se main {value} style mein baat karunga (aap/tu accordingly)",
-            "language": f"✅ Ab se main {value} mein baat karunga!",
-            "response_style": f"✅ Ab se main {value} responses dunga!"
+            "address_term": f"✅ Ab se main aapko '{value}' kehkar bulaaungi!",
+            "formality_level": f"✅ Ab se main {value} style mein baat karungi (aap/tu accordingly)",
+            "language": f"✅ Ab se main {value} mein baat karungi!",
+            "response_style": f"✅ Ab se main {value} responses dungi!"
         }
         
         return responses.get(pref_key, f"✅ Preference set: {pref_key} = {value}")

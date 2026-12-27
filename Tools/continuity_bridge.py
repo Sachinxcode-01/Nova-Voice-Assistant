@@ -27,6 +27,7 @@ import secrets
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -604,6 +605,10 @@ def _capture_screenshot_for_phone(source_device: str = "phone") -> Dict[str, Any
     return {"ok": True, "item": item}
 
 
+_HW_STATUS_CACHE: Dict[str, Any] = {"at": 0.0, "vol": None, "bright": None}
+_HW_STATUS_TTL_S = 10.0
+
+
 def _collect_status_snapshot() -> Dict[str, Any]:
     from safety_gate import get_mode
 
@@ -629,38 +634,47 @@ def _collect_status_snapshot() -> Dict[str, Any]:
     except Exception:
         pass
 
-    vol_pct: Optional[int] = None
-    try:
-        from Tools.time_volume_bright import VOLUME_AVAILABLE
-        if VOLUME_AVAILABLE:
-            from ctypes import POINTER, cast
-            import pycaw.pycaw as pycaw
-            from comtypes import CLSCTX_ALL, CoInitialize, CoUninitialize
+    now_hw = time.monotonic()
+    if (now_hw - float(_HW_STATUS_CACHE["at"])) < _HW_STATUS_TTL_S:
+        vol_pct: Optional[int] = _HW_STATUS_CACHE["vol"]
+        bright_pct: Optional[int] = _HW_STATUS_CACHE["bright"]
+    else:
+        vol_pct = None
+        try:
+            from Tools.time_volume_bright import VOLUME_AVAILABLE
+            if VOLUME_AVAILABLE:
+                from ctypes import POINTER, cast
+                import pycaw.pycaw as pycaw
+                from comtypes import CLSCTX_ALL, CoInitialize, CoUninitialize
 
-            CoInitialize()
-            vol = iface = speaker = audio = None
-            try:
-                audio = pycaw.AudioUtilities()
-                speaker = audio.GetSpeakers()
-                iface = speaker.Activate(pycaw.IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-                vol = cast(iface, POINTER(pycaw.IAudioEndpointVolume))
-                vol_pct = int(round(float(vol.GetMasterVolumeLevelScalar()) * 100))
-            finally:
-                # Release COM pointers before CoUninitialize to prevent GC access violations.
-                del vol, iface, speaker, audio
-                CoUninitialize()
-    except Exception:
-        pass
+                CoInitialize()
+                vol = iface = speaker = audio = None
+                try:
+                    audio = pycaw.AudioUtilities()
+                    speaker = audio.GetSpeakers()
+                    iface = speaker.Activate(pycaw.IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+                    vol = cast(iface, POINTER(pycaw.IAudioEndpointVolume))
+                    vol_pct = int(round(float(vol.GetMasterVolumeLevelScalar()) * 100))
+                finally:
+                    # Release COM pointers before CoUninitialize to prevent GC access violations.
+                    del vol, iface, speaker, audio
+                    CoUninitialize()
+        except Exception:
+            pass
 
-    bright_pct: Optional[int] = None
-    try:
-        import screen_brightness_control as sbc
+        bright_pct = None
+        try:
+            import screen_brightness_control as sbc
 
-        vals = sbc.get_brightness()
-        if vals:
-            bright_pct = int(vals[0])
-    except Exception:
-        pass
+            vals = sbc.get_brightness()
+            if vals:
+                bright_pct = int(vals[0])
+        except Exception:
+            pass
+
+        _HW_STATUS_CACHE["at"] = now_hw
+        _HW_STATUS_CACHE["vol"] = vol_pct
+        _HW_STATUS_CACHE["bright"] = bright_pct
 
     notifications: List[Dict[str, Any]] = []
     try:
@@ -938,31 +952,42 @@ class ContinuityBridge:
             _write_runtime_state(url=url, port=port, use_tls=use_tls, pin=pin, pin_expires=expires)
         return pin
 
-    def verify_pin(self, candidate: str) -> bool:
+    def verify_pin_status(self, candidate: str) -> str:
+        """Return 'ok', 'expired', 'locked', or 'invalid' for a pairing PIN check."""
         consumed = False
         with self._lock:
-            if not self._pin or time.time() > self._pin_expires:
-                return False
+            if not self._pin:
+                return "locked" if self._pin_attempts >= _PIN_MAX_ATTEMPTS else "expired"
+            if time.time() > self._pin_expires:
+                self._pin = ""
+                return "expired"
             if self._pin_attempts >= _PIN_MAX_ATTEMPTS:
                 self._pin = ""
-                return False
+                return "locked"
             ok = hmac.compare_digest(self._pin, (candidate or "").strip())
             if ok:
                 self._pin = ""
                 self._pin_attempts = 0
                 consumed = True
+                status = "ok"
             else:
                 self._pin_attempts += 1
                 if self._pin_attempts >= _PIN_MAX_ATTEMPTS:
                     self._pin = ""
                     consumed = True
+                    status = "locked"
+                else:
+                    status = "invalid"
             running = self.is_running()
             url = self.lan_url() if running else ""
             port = self.port
             use_tls = self.use_tls
         if consumed and running:
             _write_runtime_state(url=url, port=port, use_tls=use_tls, pin="", pin_expires=0.0)
-        return ok
+        return status
+
+    def verify_pin(self, candidate: str) -> bool:
+        return self.verify_pin_status(candidate) == "ok"
 
     def start(self, host: Optional[str] = None, port: Optional[int] = None, use_tls: Optional[bool] = None) -> Dict[str, Any]:
         with self._lock:
@@ -1195,12 +1220,21 @@ class ContinuityBridge:
                         pin = str(payload.get("pin") or "").strip()
                         tok = str(payload.get("token") or "").strip()
                         ok = False
-                        if pin and bridge.verify_pin(pin):
-                            ok = True
+                        pin_status = "invalid"
+                        if pin:
+                            pin_status = bridge.verify_pin_status(pin)
+                            ok = pin_status == "ok"
                         elif tok and _authenticate_token(tok) is not None:
                             ok = True
                         if not ok:
-                            self._send_json(403, {"ok": False, "error": "Invalid or expired pairing PIN/token."})
+                            err_map = {
+                                "expired": "Pairing PIN expired — refresh the PC bridge to generate a new PIN.",
+                                "locked": "Too many incorrect pairing attempts — generate a new pairing PIN on your PC.",
+                            }
+                            self._send_json(
+                                403,
+                                {"ok": False, "error": err_map.get(pin_status, "Invalid pairing PIN or token.")},
+                            )
                             return
                         dev_token, dev = _issue_device_token(str(payload.get("device_name") or "Phone"))
                         log_action("continuity", "pair_device", {"device": dev["name"]}, "paired")
@@ -1325,7 +1359,14 @@ class ContinuityBridge:
 
                     self._send_json(404, {"ok": False, "error": "Not found."})
 
-            srv = ThreadingHTTPServer((bind_host, bind_port), Handler)
+            class _QuietThreadingHTTPServer(ThreadingHTTPServer):
+                def handle_error(self, request: Any, client_address: Any) -> None:
+                    exc = sys.exc_info()[1]
+                    if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+                        return
+                    super().handle_error(request, client_address)
+
+            srv = _QuietThreadingHTTPServer((bind_host, bind_port), Handler)
             self.use_tls = False
             if enable_tls:
                 lan_ip = "127.0.0.1" if bind_host == "127.0.0.1" else _detect_lan_ip()
@@ -1408,7 +1449,10 @@ async def continuity_bridge_status() -> str:
     devices = info.get("devices") or []
     inbox = _list_handoff_items(direction="phone_to_pc", limit=100)
     if not info.get("running"):
-        return f"Continuity bridge is stopped. Paired devices: {len(devices)}. Phone inbox items: {len(inbox)}."
+        return (
+            f"Continuity bridge is stopped. Paired devices: {len(devices)}. "
+            f"Phone inbox items: {len(inbox)}. Call start_continuity_bridge to connect your phone."
+        )
     ext = f" (PID {info['owner_pid']})" if info.get("external") else ""
     return (
         f"Continuity bridge is running at {info['url']}{ext}. "
@@ -1440,6 +1484,11 @@ async def send_to_phone(kind: str, content: str, file_path: str = "") -> str:
             return "Blocked: clipboard text looks like a secret, OTP, or card number."
         save_clipboard_entry(content)
         return "Saved to synced redacted clipboard for your phone."
+    bridge_note = (
+        ""
+        if continuity_bridge.is_running()
+        else " Note: Continuity bridge is stopped — call start_continuity_bridge so your phone can receive it."
+    )
     if k == "file":
         src = Path((file_path or content or "").strip())
         if not await asyncio.to_thread(src.is_file):
@@ -1448,7 +1497,7 @@ async def send_to_phone(kind: str, content: str, file_path: str = "") -> str:
             data = await asyncio.to_thread(src.read_bytes)
             safe_name, dest, mime, size = await asyncio.to_thread(_store_file_bytes, src.name, data)
             item = _save_handoff_item("pc_to_phone", "file", safe_name, file_path=dest, mime=mime, size=size, source_device="pc")
-            return f"Shared '{safe_name}' ({max(1, size // 1024)} KB) to phone handoff (item #{item['id']})."
+            return f"Shared '{safe_name}' ({max(1, size // 1024)} KB) to phone handoff (item #{item['id']}).{bridge_note}"
         except Exception as exc:
             return f"Could not share file: {exc}"
     if k == "url":
@@ -1457,11 +1506,11 @@ async def send_to_phone(kind: str, content: str, file_path: str = "") -> str:
         if looks_secret(content):
             return "Blocked: URL appears to contain a secret token."
         item = _save_handoff_item("pc_to_phone", "url", content.strip(), source_device="pc")
-        return f"Sent URL to phone handoff (item #{item['id']})."
+        return f"Sent URL to phone handoff (item #{item['id']}).{bridge_note}"
     if looks_secret(content):
         return "Blocked: text looks like a secret, OTP, or card number."
     item = _save_handoff_item("pc_to_phone", "text", content.strip(), source_device="pc")
-    return f"Sent note to phone handoff (item #{item['id']})."
+    return f"Sent note to phone handoff (item #{item['id']}).{bridge_note}"
 
 
 @function_tool()
