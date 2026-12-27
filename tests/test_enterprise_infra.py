@@ -154,6 +154,49 @@ class TestProductivityAndCi(unittest.TestCase):
         self.assertEqual(len(items), len(set(items)))
         self.assertEqual(len(items), 463)
 
+    def test_temp_memory_enforcement_and_task_recovery_and_strict_backend_auth(self) -> None:
+        from Tools import episodic_memory, memory_bank, multi_task, shared_memory
+
+        # Temporary memory mode blocks episodic_memory & shared_memory persistence too.
+        memory_bank._TEMPORARY_MODE = True
+        try:
+            ep = episodic_memory.EpisodicMemory()
+            self.assertEqual(ep.log_episode("secret topic", "should not persist"), 0)
+            self.assertFalse(ep.resolve_episode("secret"))
+
+            sm = shared_memory.SharedMemoryManager(persist=True)
+            with mock.patch.object(shared_memory, "kv_set") as m_set:
+                sm.record_episode("working on secret feature")
+                m_set.assert_not_called()
+        finally:
+            memory_bank._TEMPORARY_MODE = False
+
+        # recover_interrupted_plans marks stale 'running' plans/tasks as failed-recoverable.
+        multi_task._persist_plan(
+            "plan_crash",
+            "interrupted demo",
+            [{"id": "t1", "tool_name": "noop", "params": {}, "depends_on": [], "max_retries": 0, "rollback_tool": "", "rollback_params": {}}],
+            rollback_on_failure=False,
+        )
+        multi_task._update_plan_status("plan_crash", "running")
+        multi_task._update_task_row("plan_crash", "t1", status="running")
+        recovered = multi_task.recover_interrupted_plans()
+        self.assertEqual(recovered, 1)
+        st = asyncio.run(multi_task.task_status("plan_crash"))
+        self.assertIn("[failed]", st)
+        self.assertIn("Interrupted by restart", st)
+
+        # nova_backend fails closed with 503 when NOVA_REQUIRE_AUTH=1 and PIN is unset.
+        from fastapi import HTTPException
+        from nova_backend import main as backend_main
+
+        dummy_req = mock.Mock()
+        dummy_req.headers = {}
+        with mock.patch.dict(os.environ, {"NOVA_REQUIRE_AUTH": "1", "NOVA_ACCESS_PIN": ""}, clear=False):
+            with self.assertRaises(HTTPException) as ctx:
+                backend_main._require_access(dummy_req)
+            self.assertEqual(ctx.exception.status_code, 503)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

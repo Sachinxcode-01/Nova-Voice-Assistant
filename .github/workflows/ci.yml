@@ -8,6 +8,7 @@ on:
       - "prompts.py"
       - "safety_gate.py"
       - "Tools/**"
+      - "nova_backend/**"
       - "tests/**"
       - ".github/workflows/ci.yml"
   pull_request:
@@ -16,6 +17,7 @@ on:
       - "prompts.py"
       - "safety_gate.py"
       - "Tools/**"
+      - "nova_backend/**"
       - "tests/**"
 
 jobs:
@@ -27,17 +29,21 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install lint and test tools
-        run: python -m pip install --upgrade pip ruff pytest
+        run: python -m pip install --upgrade pip "ruff==0.15.19" pytest httpx fastapi pydantic
       - name: Lint core upgraded modules
         run: |
-          ruff check Tools/nova_store.py Tools/cloud_router.py Tools/multi_task.py \
+          ruff check --select E402,E701,E702,E741,F401,F821,F841,I001,UP006,UP035,UP045,FURB167,RUF010,RUF046,PLW1510,SIM102 \
+            Tools/nova_store.py Tools/cloud_router.py Tools/multi_task.py \
             Tools/memory_bank.py Tools/follow_me.py Tools/photo_to_sketch.py \
             Tools/face_id.py Tools/dev_copilot.py Tools/pc_maintenance.py \
             Tools/student_progeess.py Tools/notification_monitor.py \
-            Tools/calendar_brief.py prompts.py
-      - name: Compile-check desktop Python entrypoints
+            Tools/calendar_brief.py prompts.py nova_backend/main.py
+      - name: Compile-check desktop & backend Python entrypoints
         run: |
           python -m py_compile agent.py prompts.py safety_gate.py Tools/nova_store.py \
             Tools/cloud_router.py Tools/multi_task.py Tools/memory_bank.py \
             Tools/follow_me.py Tools/dev_copilot.py Tools/pc_maintenance.py \
-            Tools/student_progeess.py Tools/notification_monitor.py Tools/calendar_brief.py
+            Tools/student_progeess.py Tools/notification_monitor.py \
+            Tools/calendar_brief.py nova_backend/main.py
+      - name: Run backend unit tests
+        run: pytest nova_backend/test_main.py -q --tb=short

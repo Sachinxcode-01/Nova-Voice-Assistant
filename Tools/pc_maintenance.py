@@ -137,9 +137,8 @@ def _foreground_app_name() -> str | None:
         _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
 
     info = _LASTINPUTINFO(cbSize=ctypes.sizeof(_LASTINPUTINFO))
-    if user32.GetLastInputInfo(ctypes.byref(info)):
-        if (kernel32.GetTickCount() - info.dwTime) / 1000.0 > _IDLE_LIMIT_S:
-            return None
+    if user32.GetLastInputInfo(ctypes.byref(info)) and (kernel32.GetTickCount() - info.dwTime) / 1000.0 > _IDLE_LIMIT_S:
+        return None
 
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
@@ -554,6 +553,7 @@ async def check_software_updates() -> str:
             text=True,
             timeout=25,
             shell=False,
+            check=False,
         )
 
     try:

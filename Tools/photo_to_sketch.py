@@ -44,7 +44,7 @@ def _load_rgb_array(src: Path) -> np.ndarray:
         if long_side > _MAX_LONG_SIDE:
             scale = _MAX_LONG_SIDE / float(long_side)
             rgb = rgb.resize(
-                (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+                (max(1, round(w * scale)), max(1, round(h * scale))),
                 Image.Resampling.LANCZOS,
             )
         return np.asarray(rgb, dtype=np.uint8)

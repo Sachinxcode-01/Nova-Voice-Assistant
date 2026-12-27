@@ -36,10 +36,10 @@ _STOPWORDS = frozenset(
 _TEMPORARY_MODE = False
 
 _SUBJECT_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^\s*my\s+([a-z][a-z0-9 _-]{1,30}?)\s+is\s+(.+)$", re.I),
-    re.compile(r"^\s*i\s+(live\s+in|work\s+at|prefer|use|like)\s+(.+)$", re.I),
-    re.compile(r"^\s*project\s+([a-z0-9_-]{1,30})\s+(uses|is)\s+(.+)$", re.I),
-    re.compile(r"^\s*mer[aei]\s+([a-z]{2,24})\s+(.+?)\s+hai$", re.I),
+    re.compile(r"^\s*my\s+([a-z][a-z0-9 _-]{1,30}?)\s+is\s+(.+)$", re.IGNORECASE),
+    re.compile(r"^\s*i\s+(live\s+in|work\s+at|prefer|use|like)\s+(.+)$", re.IGNORECASE),
+    re.compile(r"^\s*project\s+([a-z0-9_-]{1,30})\s+(uses|is)\s+(.+)$", re.IGNORECASE),
+    re.compile(r"^\s*mer[aei]\s+([a-z]{2,24})\s+(.+?)\s+hai$", re.IGNORECASE),
 )
 
 

@@ -15,12 +15,11 @@ import asyncio
 import logging
 import urllib.parse
 from datetime import datetime
-from typing import List
 
 from livekit.agents import function_tool
 
-from Tools.nova_store import log_action, looks_secret, redact
 from safety_gate import safety_gate
+from Tools.nova_store import log_action, looks_secret, redact
 
 logger = logging.getLogger("nova.follow_me")
 
@@ -107,14 +106,13 @@ async def follow_me_handoff(
         _save_handoff_item,
     )
 
-    done: List[str] = []
+    done: list[str] = []
     win_title = await asyncio.to_thread(_active_window_title)
     clip_url = await asyncio.to_thread(_safe_clipboard_url)
     clean_note = redact((note or "").strip())
 
-    if pause_media:
-        if await asyncio.to_thread(_pause_pc_media_sync):
-            done.append("paused PC media")
+    if pause_media and await asyncio.to_thread(_pause_pc_media_sync):
+        done.append("paused PC media")
 
     stamp = datetime.now().strftime("%I:%M %p").lstrip("0")
     card_lines = [f"Follow Me handoff ({stamp})"]
@@ -281,8 +279,8 @@ async def restore_workspace_snapshot(name: str) -> str:
     import json
     import webbrowser
 
-    from Tools.nova_store import _LOCK, connect
     from safety_gate import is_aborted
+    from Tools.nova_store import _LOCK, connect
 
     key = " ".join((name or "").split()).strip().lower()[:60]
     if not key:
