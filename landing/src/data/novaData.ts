@@ -76,12 +76,12 @@ export const ANDROID_REPO_URL =
 export const ANDROID_RELEASE_URL =
   'https://github.com/Sachinxcode-01/nova-android/releases/latest';
 export const ANDROID_APK_URL =
-  'https://github.com/Sachinxcode-01/nova-android/releases/download/v2.2.3/Nova-AI-v2.2.3-release.apk';
-export const ANDROID_APK_FILENAME = 'Nova-AI-v2.2.3-release.apk';
-export const ANDROID_APK_SIZE_LABEL = '97.7 MB';
-export const ANDROID_VERSION_LABEL = 'v2.2.3 (build 7)';
+  'https://github.com/Sachinxcode-01/nova-android/releases/download/v2.2.4/Nova-AI-v2.2.4-release.apk';
+export const ANDROID_APK_FILENAME = 'Nova-AI-v2.2.4-release.apk';
+export const ANDROID_APK_SIZE_LABEL = '96.1 MB';
+export const ANDROID_VERSION_LABEL = 'v2.2.4 (build 8)';
 export const ANDROID_APK_SHA256 =
-  'A3CB3C7924AF1D7F720B3CC0DEFC6C8E1DC2BBB0661E9036B40A8898257D472E';
+  '1C49D6B839723A6EDB781306C5463D94C6D2D116668168B69FFA034EB8476AAC';
 export const INSTALLER_SHA256 =
   'F771881ED6257E9B576412FA909810C38E2C6040023AFD8359DF11174A5BC765';
 export const APP_EXE_SHA256 =

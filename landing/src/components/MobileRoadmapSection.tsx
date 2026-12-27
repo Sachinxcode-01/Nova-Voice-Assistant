@@ -257,7 +257,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
             <div className="mobile-status-pill">
               <span className="mobile-status-pill__dot mobile-status-pill__dot--live" aria-hidden="true" />
               <Smartphone size={14} strokeWidth={1.85} aria-hidden="true" />
-              <span>Android App · Kotlin + Compose · v2.2.3</span>
+              <span>Android App · Kotlin + Compose · v2.2.4</span>
             </div>
 
             <h2 id="mobile-heading" className="mobile-roadmap-title">
@@ -300,7 +300,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
                 href={ANDROID_APK_URL}
                 download={ANDROID_APK_FILENAME}
                 className="btn btn--primary"
-                onClick={() => trackEvent('mobile_apk_download', { version: 'v2.2.3' })}
+                onClick={() => trackEvent('mobile_apk_download', { version: 'v2.2.4' })}
               >
                 <Download size={15} strokeWidth={2} aria-hidden="true" />
                 <span>Download APK ({ANDROID_APK_SIZE_LABEL})</span>
@@ -343,7 +343,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
           <div className="mobile-concept-card" aria-label="Nova Android app preview">
             <div className="mobile-concept-card__head">
               <span className="mobile-concept-card__label">nova_kotlin · Android 11+</span>
-              <span className="mobile-concept-card__badge">v2.2.3 · Latest</span>
+              <span className="mobile-concept-card__badge">v2.2.4 · Latest</span>
             </div>
 
             <div className="mobile-phone-frame">
