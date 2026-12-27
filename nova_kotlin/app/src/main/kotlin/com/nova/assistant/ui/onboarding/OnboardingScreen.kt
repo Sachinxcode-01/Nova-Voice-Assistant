@@ -93,7 +93,6 @@ import com.nova.assistant.data.OrbEdition
 import com.nova.assistant.guide.NovaFeatureCatalog
 import com.nova.assistant.permissions.NovaPermissionsSnapshot
 import com.nova.assistant.permissions.PermissionChecker
-import com.nova.assistant.ui.auth.GoogleAccountCard
 import com.nova.assistant.ui.components.NovaOrb
 import com.nova.assistant.ui.legal.InfoDocumentScreen
 import com.nova.assistant.ui.legal.InfoPageType
@@ -270,18 +269,14 @@ fun OnboardingScreen(
                     val isLast = pagerState.currentPage == 4
                     val nextEnabled = when (pagerState.currentPage) {
                         3 -> permissions.allCoreGranted
-                        4 -> settings.acceptedTerms && settings.isGoogleSignedIn
+                        4 -> settings.acceptedTerms
                         else -> true
                     }
                     ShadcnButton(
                         text = when (pagerState.currentPage) {
                             0 -> "Get Started"
                             3 -> if (permissions.allCoreGranted) "Continue" else "Grant Mic & Overlay"
-                            4 -> when {
-                                !settings.isGoogleSignedIn -> "Sign in with Google to Launch"
-                                !settings.acceptedTerms -> "Accept Terms to Launch"
-                                else -> "Launch ${settings.assistantName}"
-                            }
+                            4 -> if (settings.acceptedTerms) "Launch ${settings.assistantName}" else "Accept Terms to Launch"
                             else -> "Next"
                         },
                         icon = if (nextEnabled) Icons.AutoMirrored.Outlined.ArrowForward else null,
@@ -851,13 +846,6 @@ private fun FinishPage(
             ShadcnStatTile(label = "Model", value = "3.8", subtext = "Gemini Live", modifier = Modifier.weight(1f))
             ShadcnStatTile(label = "Features", value = "${NovaFeatureCatalog.features.size}", subtext = "Built-in", modifier = Modifier.weight(1f))
         }
-
-        GoogleAccountCard(
-            configStore = configStore,
-            settings = settings,
-            onShowToast = {},
-            compact = false,
-        )
 
         ShadcnCard {
             ShadcnInput(

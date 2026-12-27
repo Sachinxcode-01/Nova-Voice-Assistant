@@ -148,8 +148,8 @@ const MOBILE_FEATURE_GROUPS = [
     title: 'Optional Cloud Backend',
     badge: 'FastAPI',
     items: [
-      'Google Sign-In via Android Credential Manager (nova_backend/)',
-      'Authenticated LiveKit JWT minting & AI proxy (Gemini / OpenRouter / Groq)',
+      'Optional PIN-protected proxy backend (nova_backend/)',
+      'LiveKit JWT minting & AI proxy (Gemini / OpenRouter / Groq)',
       'Deployable via Render blueprint, Railway, Fly.io, or Docker',
       'Direct API-key mode also works standalone without a backend',
     ],
@@ -547,7 +547,7 @@ export function MobileRoadmapSection({ onRequestNotify }: MobileRoadmapSectionPr
                   <code>{MOBILE_BUILD_COMMANDS}</code>
                 </pre>
                 <p className="mobile-code-card__note">
-                  Requires JDK 17+, Android SDK 35, and your own Google API key (or optional deployed <code>nova_backend/</code> HTTPS endpoint for Google Sign-In). Prefer ready-to-install? Use the direct <code>{ANDROID_APK_FILENAME}</code> download button above.
+                  Requires JDK 17+, Android SDK 35, and your own Google API key (or optional deployed <code>nova_backend/</code> HTTPS endpoint with optional PIN). Prefer ready-to-install? Use the direct <code>{ANDROID_APK_FILENAME}</code> download button above.
                 </p>
               </div>
             </div>

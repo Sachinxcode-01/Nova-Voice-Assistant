@@ -121,9 +121,6 @@ Do not force a card on casual human chat.
                     }
                 val authHeaders = buildMap {
                     if (settings.backendPin.isNotBlank()) put("X-Nova-Pin", settings.backendPin.trim())
-                    if (settings.backendSessionToken.isNotBlank()) {
-                        put("Authorization", "Bearer ${settings.backendSessionToken.trim()}")
-                    }
                 }
                 val raw = postJson(
                     "$backendBase/api/chat",

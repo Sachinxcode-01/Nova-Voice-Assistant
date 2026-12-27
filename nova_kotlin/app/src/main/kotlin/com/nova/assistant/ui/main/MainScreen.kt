@@ -95,7 +95,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.assistant.BuildConfig
 import com.nova.assistant.ai.NovaAiClient
-import com.nova.assistant.auth.GoogleAuthManager
 import com.nova.assistant.core.NovaStateHolder
 import com.nova.assistant.core.NovaSystemPrompt
 import com.nova.assistant.data.NovaAppSettings
@@ -109,7 +108,6 @@ import com.nova.assistant.livekit.NovaLiveKitManager
 import com.nova.assistant.offline.OfflineCommandExecutor
 import com.nova.assistant.permissions.PermissionChecker
 import com.nova.assistant.service.NovaForegroundService
-import com.nova.assistant.ui.auth.GoogleAccountCard
 import com.nova.assistant.ui.components.MarkdownMessageView
 import com.nova.assistant.ui.components.NovaOrb
 import com.nova.assistant.ui.cricket.CricketHubScreen
@@ -212,21 +210,19 @@ fun MainScreen(
     // Auto-connect to the LiveKit voice room once per session when enabled in Settings.
     var autoConnectAttempted by remember { mutableStateOf(false) }
     val liveUi by NovaStateHolder.state.collectAsState()
-    LaunchedEffect(settings.autoConnectLiveKit, settings.isBackendSessionValid) {
+    LaunchedEffect(settings.autoConnectLiveKit, settings.backendUrl, settings.backendPin) {
         if (!settings.autoConnectLiveKit) {
             autoConnectAttempted = false
             return@LaunchedEffect
         }
         if (autoConnectAttempted || liveUi.isConnected) return@LaunchedEffect
-        val canConnect = (settings.backendUrl.isNotBlank() && (settings.isBackendSessionValid || settings.backendPin.isNotBlank())) ||
-            LiveKitTokenGenerator.hasBuiltInCredentials()
+        val canConnect = settings.backendUrl.isNotBlank() || LiveKitTokenGenerator.hasBuiltInCredentials()
         if (!canConnect) return@LaunchedEffect
         autoConnectAttempted = true
         val identity = "nova-${settings.ownerName.lowercase().replace(" ", "-")}"
         if (settings.backendUrl.isNotBlank()) {
-            GoogleAuthManager.fetchLiveKitToken(
+            LiveKitTokenGenerator.fetchBackendLiveKitToken(
                 backendUrl = settings.backendUrl,
-                sessionToken = settings.backendSessionToken,
                 room = settings.customRoomName,
                 identity = identity,
                 name = settings.ownerName,
@@ -1063,11 +1059,6 @@ private fun SettingsTab(
 
         when (section) {
             0 -> {
-                GoogleAccountCard(
-                    configStore = configStore,
-                    settings = settings,
-                    onShowToast = onShowToast,
-                )
                 UserVerificationCard(
                     configStore = configStore,
                     settings = settings,
@@ -1354,8 +1345,7 @@ private fun SettingsTab(
                 }
             }
             else -> {
-                val ok = (settings.backendUrl.isNotBlank() && (settings.isBackendSessionValid || settings.backendPin.isNotBlank())) ||
-                    LiveKitTokenGenerator.hasBuiltInCredentials()
+                val ok = settings.backendUrl.isNotBlank() || LiveKitTokenGenerator.hasBuiltInCredentials()
                 val storeSnap by NovaHistoryStore.snapshot.collectAsState()
                 var backendUrl by remember(settings.backendUrl) { mutableStateOf(settings.backendUrl) }
                 var backendPin by remember(settings.backendPin) { mutableStateOf(settings.backendPin) }
@@ -1439,9 +1429,8 @@ private fun SettingsTab(
                                         configStore.update { it.copy(customRoomName = roomName) }
                                         val identity = "nova-${ownerName.lowercase().replace(" ", "-")}"
                                         if (settings.backendUrl.isNotBlank()) {
-                                            val res = GoogleAuthManager.fetchLiveKitToken(
+                                            val res = LiveKitTokenGenerator.fetchBackendLiveKitToken(
                                                 backendUrl = settings.backendUrl,
-                                                sessionToken = settings.backendSessionToken,
                                                 room = roomName,
                                                 identity = identity,
                                                 name = ownerName,

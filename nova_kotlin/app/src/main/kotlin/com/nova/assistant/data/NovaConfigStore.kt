@@ -95,39 +95,7 @@ data class NovaAppSettings(
     val googleApiKey: String = "",
     val openRouterApiKey: String = "",
     val groqApiKey: String = "",
-    val googleWebClientId: String = BuildConfig.GOOGLE_WEB_CLIENT_ID,
-    val googleAccountEmail: String = "",
-    val googleAccountName: String = "",
-    val googleAccountPhotoUrl: String = "",
-    val googleAccountSub: String = "",
-    val googleIdToken: String = "",
-    val googleSignedInAtMs: Long = 0L,
-    val backendSessionToken: String = "",
-    val backendSessionExpiresAtMs: Long = 0L,
-) {
-    /** True when no standalone backend is configured, or a non-expired session token is present. */
-    val isBackendSessionValid: Boolean
-        get() = backendUrl.isBlank() || (
-            backendSessionToken.isNotBlank() && backendSessionExpiresAtMs > System.currentTimeMillis()
-        )
-
-    /** True when a backend is configured and the stored session token has expired. */
-    val isBackendSessionExpired: Boolean
-        get() = backendUrl.isNotBlank() && backendSessionToken.isNotBlank() &&
-            backendSessionExpiresAtMs <= System.currentTimeMillis()
-
-    /** True when a backend session should be refreshed soon (within 3 days of expiry). */
-    val isBackendSessionStale: Boolean
-        get() = backendUrl.isNotBlank() && backendSessionToken.isNotBlank() &&
-            backendSessionExpiresAtMs - System.currentTimeMillis() < 3L * 24 * 60 * 60 * 1000
-
-    /**
-     * True once a Google account is signed in locally. Backend verification is tracked
-     * separately via [isBackendSessionValid] so sign-in never depends on server uptime.
-     */
-    val isGoogleSignedIn: Boolean
-        get() = googleAccountEmail.isNotBlank() && googleAccountSub.isNotBlank()
-}
+)
 
 /**
  * Stores user API keys encrypted via Android KeyStore (AES-256-GCM) and
@@ -229,16 +197,6 @@ class NovaConfigStore(context: Context) {
         googleApiKey = decrypt(prefs.getString("enc_google_key", "")),
         openRouterApiKey = decrypt(prefs.getString("enc_openrouter_key", "")),
         groqApiKey = decrypt(prefs.getString("enc_groq_key", "")),
-        googleWebClientId = prefs.getString("googleWebClientId", BuildConfig.GOOGLE_WEB_CLIENT_ID)
-            ?.ifBlank { BuildConfig.GOOGLE_WEB_CLIENT_ID } ?: BuildConfig.GOOGLE_WEB_CLIENT_ID,
-        googleAccountEmail = decrypt(prefs.getString("enc_google_account_email", "")),
-        googleAccountName = prefs.getString("googleAccountName", "") ?: "",
-        googleAccountPhotoUrl = prefs.getString("googleAccountPhotoUrl", "") ?: "",
-        googleAccountSub = decrypt(prefs.getString("enc_google_account_sub", "")),
-        googleIdToken = decrypt(prefs.getString("enc_google_id_token", "")),
-        googleSignedInAtMs = prefs.getLong("googleSignedInAtMs", 0L),
-        backendSessionToken = decrypt(prefs.getString("enc_backend_session_token", "")),
-        backendSessionExpiresAtMs = prefs.getLong("backendSessionExpiresAtMs", 0L),
     )
 
     private fun save(s: NovaAppSettings) {
@@ -290,15 +248,6 @@ class NovaConfigStore(context: Context) {
             .putString("enc_google_key", encrypt(s.googleApiKey.trim()))
             .putString("enc_openrouter_key", encrypt(s.openRouterApiKey.trim()))
             .putString("enc_groq_key", encrypt(s.groqApiKey.trim()))
-            .putString("googleWebClientId", s.googleWebClientId.trim())
-            .putString("enc_google_account_email", encrypt(s.googleAccountEmail.trim()))
-            .putString("googleAccountName", s.googleAccountName.trim())
-            .putString("googleAccountPhotoUrl", s.googleAccountPhotoUrl.trim())
-            .putString("enc_google_account_sub", encrypt(s.googleAccountSub.trim()))
-            .putString("enc_google_id_token", encrypt(s.googleIdToken.trim()))
-            .putLong("googleSignedInAtMs", s.googleSignedInAtMs)
-            .putString("enc_backend_session_token", encrypt(s.backendSessionToken.trim()))
-            .putLong("backendSessionExpiresAtMs", s.backendSessionExpiresAtMs)
             .apply()
     }
 
