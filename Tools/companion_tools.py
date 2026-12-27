@@ -662,3 +662,238 @@ async def record_coach_score(
     except Exception as exc:
         kv_set(f"coach_{learner_name.lower()}_{int(time.time())}", f"{topic}: {entry}")
         return f"Saved score locally ({entry}); progress sync skipped: {exc}"
+
+
+# =============================================================================
+# 4. NOVA SKILL STUDIO (VALIDATION, DOCS, SHAREABLE BUNDLES & TRIGGERS)
+# =============================================================================
+
+_TRIGGERS_KV_KEY = "nova_triggers_v1"
+_SKILL_SCHEMA = "nova.skill.v1"
+_SKILL_ALLOWED_ACTIONS = {
+    "open_app": "app_launch",
+    "open_url": "network_browser",
+    "press_key": "keyboard_input",
+    "volume": "system_audio",
+    "soundscape": "media_audio",
+    "play_song": "media_audio",
+}
+
+
+def validate_skill_steps(steps: Any) -> tuple[list[dict[str, str]], list[str]]:
+    """Validate skill steps, reject secrets/non-HTTP URLs, and return (clean_steps, permissions)."""
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("Skill steps must be a non-empty list.")
+    clean: list[dict[str, str]] = []
+    perms: set[str] = set()
+    for idx, step in enumerate(steps[:12], 1):
+        if not isinstance(step, dict):
+            raise ValueError(f"Step {idx} must be an object.")
+        act = str(step.get("action") or "").strip().lower()
+        val = str(step.get("value") or "").strip()
+        if act not in _SKILL_ALLOWED_ACTIONS:
+            raise ValueError(f"Step {idx}: unsupported action '{act}'.")
+        if not val:
+            raise ValueError(f"Step {idx}: empty value for '{act}'.")
+        if looks_secret(val):
+            raise ValueError(f"Step {idx}: secrets/passwords/OTPs are not allowed inside skills.")
+        if act == "open_url" and not val.lower().startswith(("http://", "https://")):
+            raise ValueError(f"Step {idx}: open_url must start with http:// or https://.")
+        if act == "volume":
+            lvl = int(val)
+            if not 0 <= lvl <= 100:
+                raise ValueError(f"Step {idx}: volume must be between 0 and 100.")
+            val = str(lvl)
+        clean.append({"action": act, "value": val[:240]})
+        perms.add(_SKILL_ALLOWED_ACTIONS[act])
+    return clean, sorted(perms)
+
+
+@function_tool()
+async def test_and_describe_skill(name: str) -> str:
+    """Validate a saved skill/routine, list required permissions, and generate dry-run docs."""
+    key = (name or "").strip().lower()
+    steps = _load_routines().get(key)
+    if not steps:
+        return f"Skill '{key}' not found."
+    try:
+        clean, perms = validate_skill_steps(steps)
+    except ValueError as exc:
+        return f"Skill '{key}' FAILED validation: {exc}"
+    lines = [
+        f"Skill '{key}' — VALID ({len(clean)} step(s))",
+        f"Permissions: {', '.join(perms)}",
+        "Dry-run plan:",
+    ]
+    for idx, step in enumerate(clean, 1):
+        lines.append(f"  {idx}. {step['action']} → {step['value']}")
+    return "\n".join(lines)
+
+
+@function_tool()
+async def export_skill_bundle(name: str, version: str = "1.0.0") -> str:
+    """Export a validated skill/routine as a shareable versioned JSON bundle (no secrets)."""
+    key = (name or "").strip().lower()
+    steps = _load_routines().get(key)
+    if not steps:
+        return f"Skill '{key}' not found."
+    try:
+        clean, perms = validate_skill_steps(steps)
+    except ValueError as exc:
+        return f"Cannot export invalid skill '{key}': {exc}"
+    bundle = {
+        "schema": _SKILL_SCHEMA,
+        "name": key,
+        "version": (version or "1.0.0").strip()[:24],
+        "permissions": perms,
+        "steps": clean,
+    }
+    return json.dumps(bundle, ensure_ascii=False)
+
+
+@function_tool()
+async def import_skill_bundle(bundle_json: str) -> str:
+    """Validate and import a shareable `nova.skill.v1` JSON skill bundle after explicit approval."""
+    from safety_gate import guard_action
+
+    try:
+        data = json.loads(bundle_json)
+    except ValueError as exc:
+        return f"Invalid skill bundle JSON: {exc}"
+    if not isinstance(data, dict) or data.get("schema") != _SKILL_SCHEMA:
+        return f"Unsupported skill schema (expected '{_SKILL_SCHEMA}')."
+    key = str(data.get("name") or "").strip().lower()[:48]
+    if not key:
+        return "Skill bundle is missing 'name'."
+    try:
+        clean, perms = validate_skill_steps(data.get("steps"))
+    except ValueError as exc:
+        return f"Skill validation failed: {exc}"
+
+    blocked = await guard_action(
+        "import_skill_bundle",
+        f"Import skill '{key}' ({len(clean)} step(s), permissions: {', '.join(perms)})?",
+    )
+    if blocked:
+        return blocked
+    routines = _load_routines()
+    routines[key] = clean
+    _save_routines(routines)
+    log_action("skills", "import_skill_bundle", {"name": key, "perms": perms}, "imported")
+    return f"Imported skill '{key}' v{data.get('version', '1.0.0')} ({len(clean)} step(s))."
+
+
+def _load_triggers() -> dict[str, dict[str, Any]]:
+    raw = kv_get(_TRIGGERS_KV_KEY, "{}")
+    try:
+        data = json.loads(raw or "{}")
+        return data if isinstance(data, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _save_triggers(triggers: dict[str, dict[str, Any]]) -> None:
+    kv_set(_TRIGGERS_KV_KEY, json.dumps(triggers, ensure_ascii=False))
+
+
+@function_tool()
+async def register_automation_trigger(
+    trigger_id: str,
+    condition_type: str,
+    condition_value: str,
+    routine_name: str,
+) -> str:
+    """Register an event-driven trigger (`hour_equals`, `window_class`, `app_opened`) → saved skill."""
+    from safety_gate import guard_action
+
+    tid = re.sub(r"[^a-z0-9_-]+", "_", (trigger_id or "").strip().lower()).strip("_")[:40]
+    ctype = (condition_type or "").strip().lower()
+    cval = (condition_value or "").strip().lower()[:60]
+    rname = (routine_name or "").strip().lower()
+    if not (tid and cval and rname):
+        return "Provide trigger_id, condition_value, and routine_name."
+    if ctype not in ("hour_equals", "window_class", "app_opened"):
+        return "condition_type must be one of: hour_equals, window_class, app_opened."
+    if ctype == "hour_equals":
+        try:
+            hr = int(cval)
+            if not 0 <= hr <= 23:
+                raise ValueError("hour out of range")
+            cval = str(hr)
+        except ValueError:
+            return "hour_equals value must be an integer 0..23."
+    if rname not in _load_routines():
+        return f"Routine '{rname}' not found — save or import it first."
+
+    blocked = await guard_action(
+        "register_automation_trigger",
+        f"Allow trigger '{tid}' ({ctype}={cval}) to run skill '{rname}'?",
+    )
+    if blocked:
+        return blocked
+    triggers = _load_triggers()
+    triggers[tid] = {
+        "condition_type": ctype,
+        "condition_value": cval,
+        "routine_name": rname,
+        "last_fired": 0.0,
+    }
+    _save_triggers(triggers)
+    log_action("skills", "register_trigger", {"id": tid, "ctype": ctype, "routine": rname}, "saved")
+    return f"Registered trigger '{tid}': when {ctype}={cval} → run '{rname}'."
+
+
+@function_tool()
+async def list_automation_triggers() -> str:
+    """List configured event-driven automation triggers."""
+    triggers = _load_triggers()
+    if not triggers:
+        return "No automation triggers registered yet."
+    lines = [
+        f"- {tid}: when {t['condition_type']}={t['condition_value']} → {t['routine_name']}"
+        for tid, t in sorted(triggers.items())
+    ]
+    return "Automation triggers:\n" + "\n".join(lines)
+
+
+@function_tool()
+async def delete_automation_trigger(trigger_id: str) -> str:
+    """Delete a registered event-driven automation trigger."""
+    tid = (trigger_id or "").strip().lower()
+    triggers = _load_triggers()
+    if tid not in triggers:
+        return f"Trigger '{tid}' not found."
+    triggers.pop(tid, None)
+    _save_triggers(triggers)
+    return f"Deleted trigger '{tid}'."
+
+
+def evaluate_triggers(
+    *,
+    hour: int | None = None,
+    window_class: str = "",
+    app_opened: str = "",
+    cooldown_s: float = 3600.0,
+) -> list[str]:
+    """Return routine names whose triggers match the current event (respects per-trigger cooldown)."""
+    triggers = _load_triggers()
+    now = time.time()
+    matched: list[str] = []
+    dirty = False
+    for cfg in triggers.values():
+        if now - float(cfg.get("last_fired") or 0.0) < cooldown_s:
+            continue
+        ct = cfg.get("condition_type")
+        cv = str(cfg.get("condition_value") or "").lower()
+        hit = (
+            (ct == "hour_equals" and hour is not None and str(int(hour)) == cv)
+            or (ct == "window_class" and window_class and window_class.lower() == cv)
+            or (ct == "app_opened" and app_opened and cv in app_opened.lower())
+        )
+        if hit:
+            cfg["last_fired"] = now
+            dirty = True
+            matched.append(str(cfg["routine_name"]))
+    if dirty:
+        _save_triggers(triggers)
+    return matched

@@ -152,7 +152,7 @@ class TestProductivityAndCi(unittest.TestCase):
         ]
         self.assertIn("get_productivity_summary", items)
         self.assertEqual(len(items), len(set(items)))
-        self.assertEqual(len(items), 465)
+        self.assertEqual(len(items), 473)
 
     def test_temp_memory_enforcement_and_task_recovery_and_strict_backend_auth(self) -> None:
         from Tools import episodic_memory, memory_bank, multi_task, shared_memory

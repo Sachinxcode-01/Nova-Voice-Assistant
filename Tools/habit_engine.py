@@ -12,7 +12,7 @@ import contextlib
 import re
 import threading
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from livekit.agents import function_tool
 
@@ -54,7 +54,7 @@ class HabitEngine:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._suggested_keys: set[str] = set()
-        self._last_suggested_target: Optional[str] = None
+        self._last_suggested_target: str | None = None
 
     def reset_session_suggestions(self) -> None:
         with self._lock:
@@ -66,7 +66,7 @@ class HabitEngine:
         category: str,
         target: str,
         *,
-        dt: Optional[datetime] = None,
+        dt: datetime | None = None,
     ) -> int:
         """Upsert a habit observation for the current `(hour_bucket, is_weekend)`."""
         cat = _normalize_label(category)
@@ -100,7 +100,7 @@ class HabitEngine:
             return int(row[0]) if row else 1
 
     def get_anticipated_habit_hint(
-        self, *, dt: Optional[datetime] = None, mark_suggested: bool = True
+        self, *, dt: datetime | None = None, mark_suggested: bool = True
     ) -> str:
         """Return a compact habit anticipation prompt hint for `current_hour ± 1`, or ''."""
         now_dt = datetime.now() if dt is None else dt
@@ -163,7 +163,7 @@ class HabitEngine:
             )
             return int(cur.rowcount or 0)
 
-    def list_habits(self, limit: int = 20) -> List[Dict[str, Any]]:
+    def list_habits(self, limit: int = 20) -> list[dict[str, Any]]:
         _ensure_table()
         capped = max(1, min(int(limit or 20), 50))
         with _LOCK, contextlib.closing(connect()) as con:
@@ -225,3 +225,102 @@ async def forget_habit(target: str) -> str:
     if removed > 0:
         return f"Forgot {removed} habit record(s) matching '{target}'."
     return f"No learned habit matched '{target}'."
+
+
+def predict_next_actions(limit: int = 3, *, dt: datetime | None = None) -> list[dict[str, Any]]:
+    """Rank likely upcoming tasks/routines using recency-decayed feedback confidence."""
+    import math
+
+    now_dt = datetime.now() if dt is None else dt
+    now_ts = now_dt.timestamp()
+    cur_hour = int(now_dt.hour)
+    is_weekend = 1 if now_dt.weekday() >= 5 else 0
+    _ensure_table()
+    with _LOCK, contextlib.closing(connect()) as con:
+        rows = con.execute(
+            "SELECT hour_bucket, action_category, action_target, hit_count, dismissed_count, last_seen "
+            "FROM user_habits WHERE is_weekend = ? AND dismissed_count < ?",
+            (is_weekend, _MAX_DISMISSALS),
+        ).fetchall()
+
+    scored: list[dict[str, Any]] = []
+    for hb, cat, tgt, hits, dismissed, last_seen in rows:
+        hour_dist = min(abs(int(hb) - cur_hour), 24 - abs(int(hb) - cur_hour))
+        if hour_dist > 2:
+            continue
+        age_days = max(0.0, (now_ts - float(last_seen or 0.0)) / 86400.0)
+        recency = math.exp(-age_days / 14.0)
+        time_fit = max(0.2, 1.0 - (hour_dist * 0.25))
+        acceptance = float(hits) / float(max(1, int(hits) + int(dismissed) * 2))
+        confidence = round(min(1.0, acceptance * recency * time_fit), 3)
+        if confidence < 0.2:
+            continue
+        scored.append(
+            {
+                "target": str(tgt),
+                "category": str(cat),
+                "hour_bucket": int(hb),
+                "hits": int(hits),
+                "dismissed": int(dismissed),
+                "confidence": confidence,
+            }
+        )
+    scored.sort(key=lambda item: (-item["confidence"], -item["hits"]))
+    return scored[: max(1, min(int(limit or 3), 10))]
+
+
+@function_tool()
+async def get_predictive_suggestions(limit: int = 3) -> str:
+    """Predict likely next actions, upcoming reminders, and unfinished task follow-ups."""
+    preds = predict_next_actions(limit=limit)
+    now_ts = datetime.now().timestamp()
+    soon_cutoff = now_ts + 24 * 3600.0
+
+    due_rows: list[tuple[float, str]] = []
+    open_plans: list[tuple[str, str, str]] = []
+    with _LOCK, contextlib.closing(connect()) as con:
+        try:
+            due_rows = con.execute(
+                "SELECT due, text FROM reminders WHERE done = 0 AND due <= ? ORDER BY due ASC LIMIT 5",
+                (soon_cutoff,),
+            ).fetchall()
+        except Exception:
+            due_rows = []
+        try:
+            open_plans = con.execute(
+                "SELECT plan_id, goal, status FROM task_plans "
+                "WHERE status IN ('pending', 'failed', 'running') ORDER BY updated_ts DESC LIMIT 3"
+            ).fetchall()
+        except Exception:
+            open_plans = []
+
+    lines: list[str] = []
+    if preds:
+        lines.append("Predicted routines:")
+        for p in preds:
+            lines.append(
+                f"- {p['target']} ({p['category']}, conf={p['confidence']:.2f}, seen {p['hits']}x around {p['hour_bucket']:02d}:00)"
+            )
+    if due_rows:
+        lines.append("Upcoming/due reminders (next 24h):")
+        for due, txt in due_rows:
+            when = datetime.fromtimestamp(float(due)).strftime("%H:%M")
+            lines.append(f"- [{when}] {str(txt)[:100]}")
+    if open_plans:
+        lines.append("Unfinished task plans:")
+        for pid, goal, st in open_plans:
+            lines.append(f"- {pid} [{st}]: {str(goal)[:80]}")
+    return "\n".join(lines) if lines else "No predictive suggestions, due reminders, or unfinished plans right now."
+
+
+@function_tool()
+async def habit_feedback(target: str, accepted: bool = True, category: str = "routine") -> str:
+    """Record explicit user feedback (accepted or dismissed) to tune predictive confidence."""
+    clean = (target or "").strip()
+    if not clean:
+        return "Provide the habit/suggestion target name."
+    if accepted:
+        hits = habit_engine.record_habit_event(category, clean)
+        return f"Noted — reinforced '{clean}' ({category}, hits={hits})."
+    updated = habit_engine.record_suggestion_dismissed(clean)
+    return f"Got it — I'll suggest '{clean}' less often (updated {updated} record(s))."

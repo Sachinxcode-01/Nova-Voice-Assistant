@@ -654,14 +654,20 @@ from Tools.audio_studio import (
 from Tools.companion_tools import (
     capture_care_note,
     check_in_status,
+    delete_automation_trigger,
     delete_routine,
+    export_skill_bundle,
     get_proactive_care_prompt,
+    import_skill_bundle,
     learn_workflow_from_actions,
+    list_automation_triggers,
     list_routines,
     record_coach_score,
+    register_automation_trigger,
     run_routine,
     save_routine,
     start_coach_session,
+    test_and_describe_skill,
 )
 from Tools.power_tools import (
     clipboard_monitor,
@@ -690,7 +696,13 @@ from Tools.continuity_bridge import (
 from Tools.voice_id import forget_my_voice, register_guest_name, voice_id_status
 from Tools.banter_calibrator import banter_calibrator, set_banter_mode
 from Tools.rituals import get_ritual_summary, log_daily_win, set_daily_intention
-from Tools.habit_engine import forget_habit, habit_engine, list_learned_habits
+from Tools.habit_engine import (
+    forget_habit,
+    get_predictive_suggestions,
+    habit_engine,
+    habit_feedback,
+    list_learned_habits,
+)
 from Tools.human_core import human_core
 from Tools.ecommerce_tool import (
     add_to_cart,
@@ -1023,6 +1035,14 @@ class UltimateAdvancedNova(Agent):
             list_routines,
             delete_routine,
             run_routine,
+            test_and_describe_skill,
+            export_skill_bundle,
+            import_skill_bundle,
+            register_automation_trigger,
+            list_automation_triggers,
+            delete_automation_trigger,
+            get_predictive_suggestions,
+            habit_feedback,
             start_coach_session,
             record_coach_score,
             # Smart Power Tools
