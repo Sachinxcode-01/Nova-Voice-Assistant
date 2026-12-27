@@ -179,3 +179,140 @@ async def follow_me_handoff(
 
     log_action("voice", "follow_me_handoff", {"dest": dest[:40], "lock": lock_after}, ", ".join(done))
     return "✅ Follow Me ready on your phone: " + ", ".join(done) + "."
+
+
+_KNOWN_WORKSPACE_APPS: tuple[tuple[str, str], ...] = (
+    ("visual studio code", "vscode"),
+    ("vs code", "vscode"),
+    ("chrome", "chrome"),
+    ("edge", "edge"),
+    ("firefox", "firefox"),
+    ("notepad", "notepad"),
+    ("powershell", "powershell"),
+    ("windows terminal", "terminal"),
+    ("spotify", "spotify"),
+    ("discord", "discord"),
+    ("telegram", "telegram"),
+    ("antigravity", "antigravity"),
+)
+
+
+def _ensure_workspace_table() -> None:
+    import contextlib
+
+    from Tools.nova_store import _LOCK, connect
+
+    with _LOCK, contextlib.closing(connect()) as con, con:
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS workspace_snapshots (
+                name TEXT PRIMARY KEY,
+                apps_json TEXT NOT NULL,
+                titles_json TEXT NOT NULL,
+                url TEXT DEFAULT '',
+                note TEXT DEFAULT '',
+                updated_ts REAL NOT NULL
+            )
+            """
+        )
+
+
+def _collect_open_apps() -> tuple[list[str], list[str]]:
+    """Return (matched_app_names, redacted_window_titles) for visible desktop windows."""
+    titles: list[str] = []
+    apps: list[str] = []
+    seen_apps: set[str] = set()
+    try:
+        import pygetwindow as gw
+
+        for win in gw.getAllWindows():
+            title = redact(str(getattr(win, "title", "") or "")).strip()
+            if not title or len(title) < 2:
+                continue
+            titles.append(title[:140])
+            low = title.lower()
+            for marker, app_name in _KNOWN_WORKSPACE_APPS:
+                if marker in low and app_name not in seen_apps:
+                    seen_apps.add(app_name)
+                    apps.append(app_name)
+    except Exception as exc:
+        logger.debug("Workspace window scan skipped: %s", exc)
+    return apps[:12], titles[:20]
+
+
+@function_tool()
+async def save_workspace_snapshot(name: str, note: str = "") -> str:
+    """Save the current open apps, window titles, and safe clipboard URL as a workspace snapshot."""
+    import contextlib
+    import json
+    import time
+
+    from Tools.nova_store import _LOCK, connect
+
+    key = " ".join((name or "").split()).strip().lower()[:60]
+    if not key:
+        return "Please give a name for this workspace snapshot."
+    _ensure_workspace_table()
+    apps, titles = await asyncio.to_thread(_collect_open_apps)
+    clip_url = _safe_clipboard_url()
+    clean_note = redact(note or "").strip()[:240]
+    with _LOCK, contextlib.closing(connect()) as con, con:
+        con.execute(
+            "INSERT OR REPLACE INTO workspace_snapshots (name, apps_json, titles_json, url, note, updated_ts) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                key,
+                json.dumps(apps, ensure_ascii=False),
+                json.dumps(titles, ensure_ascii=False),
+                clip_url,
+                clean_note,
+                time.time(),
+            ),
+        )
+    log_action("workspace", "save_workspace_snapshot", {"name": key, "apps": len(apps)}, "saved")
+    app_txt = ", ".join(apps) if apps else "no matched apps"
+    return f"Saved workspace snapshot '{key}' ({app_txt}, {len(titles)} window title(s))."
+
+
+@function_tool()
+async def restore_workspace_snapshot(name: str) -> str:
+    """Restore a previously saved visual workspace snapshot (reopens recognized apps and safe URL)."""
+    import contextlib
+    import json
+    import webbrowser
+
+    from Tools.nova_store import _LOCK, connect
+    from safety_gate import is_aborted
+
+    key = " ".join((name or "").split()).strip().lower()[:60]
+    if not key:
+        return "Tell me which workspace snapshot name to restore."
+    _ensure_workspace_table()
+    with _LOCK, contextlib.closing(connect()) as con:
+        row = con.execute(
+            "SELECT apps_json, url, note FROM workspace_snapshots WHERE name = ?", (key,)
+        ).fetchone()
+    if not row:
+        return f"Workspace snapshot '{key}' not found."
+    apps = json.loads(row[0] or "[]")
+    url = str(row[1] or "").strip()
+    note = str(row[2] or "").strip()
+    restored: list[str] = []
+    if apps:
+        from Tools.open_app import open_app
+
+        for app in apps:
+            if is_aborted():
+                restored.append("stopped (abort active)")
+                break
+            try:
+                await open_app(str(app))
+                restored.append(str(app))
+            except Exception as exc:
+                logger.debug("Could not reopen %s: %s", app, exc)
+    if url.lower().startswith(("http://", "https://")) and not is_aborted():
+        webbrowser.open_new_tab(url)
+        restored.append(url)
+    log_action("workspace", "restore_workspace_snapshot", {"name": key}, f"restored={len(restored)}")
+    note_txt = f" Note: {note}" if note else ""
+    return f"Restored workspace '{key}': {', '.join(restored) or 'nothing to reopen'}.{note_txt}"

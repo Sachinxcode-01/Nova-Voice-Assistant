@@ -90,7 +90,7 @@ class TestPhotoToSketch(unittest.TestCase):
         ]
         self.assertIn("photo_to_sketch", items)
         self.assertEqual(len(items), len(set(items)))
-        self.assertEqual(len(items), 444)
+        self.assertEqual(len(items), 449)
 
 
 class TestContinuityAutoSketch(unittest.TestCase):

@@ -54,6 +54,82 @@ from livekit.agents import function_tool
 
 logger = logging.getLogger(__name__)
 
+_VISION_CACHE_LOCK = threading.Lock()
+_VISION_CACHE: List[Dict[str, Any]] = []
+_VISION_CACHE_MAX = 12
+_FRAME_CHANGE_THRESHOLD = 2.5
+
+
+def clear_vision_cache() -> None:
+    """Clear incremental screen-change vision cache."""
+    with _VISION_CACHE_LOCK:
+        _VISION_CACHE.clear()
+
+
+def _vision_cache_ttl_s() -> float:
+    raw = os.getenv("NOVA_VISION_CACHE_TTL_S", "20").strip()
+    try:
+        return max(0.0, min(300.0, float(raw)))
+    except ValueError:
+        return 20.0
+
+
+def _frame_signature(image_bytes: bytes) -> Optional[List[float]]:
+    """Compute a tiny 16x9 grayscale signature for fast incremental change detection."""
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("L").resize((16, 9), Image.Resampling.BILINEAR)
+        return [float(px) for px in img.tobytes()]
+    except Exception:
+        return None
+
+
+def _signature_diff(a: List[float], b: List[float]) -> float:
+    if len(a) != len(b) or not a:
+        return 255.0
+    return sum(abs(x - y) for x, y in zip(a, b)) / float(len(a))
+
+
+def _lookup_vision_cache(
+    query: str, active_window: str, sig: Optional[List[float]], *, now: Optional[float] = None
+) -> Optional[Dict[str, Any]]:
+    ttl = _vision_cache_ttl_s()
+    if ttl <= 0 or sig is None:
+        return None
+    ts = time.monotonic() if now is None else float(now)
+    q_key = re.sub(r"\s+", " ", (query or "").strip().lower())
+    win_key = (active_window or "").strip().lower()
+    with _VISION_CACHE_LOCK:
+        _VISION_CACHE[:] = [e for e in _VISION_CACHE if ts - e["ts"] < ttl]
+        for entry in reversed(_VISION_CACHE):
+            if (
+                entry["query"] == q_key
+                and entry["window"] == win_key
+                and _signature_diff(entry["sig"], sig) < _FRAME_CHANGE_THRESHOLD
+            ):
+                return dict(entry["result"])
+    return None
+
+
+def _store_vision_cache(
+    query: str,
+    active_window: str,
+    sig: Optional[List[float]],
+    result: Dict[str, Any],
+    *,
+    now: Optional[float] = None,
+) -> None:
+    if _vision_cache_ttl_s() <= 0 or sig is None or not result.get("ok"):
+        return
+    ts = time.monotonic() if now is None else float(now)
+    q_key = re.sub(r"\s+", " ", (query or "").strip().lower())
+    win_key = (active_window or "").strip().lower()
+    with _VISION_CACHE_LOCK:
+        _VISION_CACHE.append(
+            {"ts": ts, "query": q_key, "window": win_key, "sig": sig, "result": dict(result)}
+        )
+        if len(_VISION_CACHE) > _VISION_CACHE_MAX:
+            del _VISION_CACHE[:-_VISION_CACHE_MAX]
+
 
 # ─────────────────────────────────────────────
 # CONFIG
@@ -987,6 +1063,13 @@ class HybridScreenAnalyzer:
             .lower()
         )
         privacy_reason = is_sensitive_screen(meta.get("active_window", ""))
+        frame_sig = _frame_signature(image_bytes)
+        if privacy_reason is None and provider_override is None:
+            cached = _lookup_vision_cache(query, meta.get("active_window", ""), frame_sig)
+            if cached is not None:
+                cached["cache_hit"] = True
+                cached["elapsed_ms"] = int((time.perf_counter() - t0) * 1000)
+                return cached
         has_openrouter = bool(self._openrouter_key()) and privacy_reason is None
         has_gemini = (
             bool(_GENAI_OK and os.getenv("GOOGLE_API_KEY", "").strip())
@@ -1128,6 +1211,13 @@ class HybridScreenAnalyzer:
                     "active_window": meta.get("active_window", ""),
                 }
 
+            try:
+                from Tools.nova_store import redact as _redact
+
+                result_text = _redact(result_text)
+            except Exception:
+                pass
+
             if ui:
                 ui.set_step(2, "done", f"{elapsed_ms} ms")
                 ui.finish(result_preview=result_text)
@@ -1143,7 +1233,7 @@ class HybridScreenAnalyzer:
             except Exception:
                 pass
 
-            return {
+            payload = {
                 "ok": True,
                 "analysis": result_text,
                 "provider": used_provider,
@@ -1155,6 +1245,9 @@ class HybridScreenAnalyzer:
                 "kb": meta.get("kb", 0),
                 "thumbnail_b64": thumb_b64,
             }
+            if privacy_reason is None:
+                _store_vision_cache(query, meta.get("active_window", ""), frame_sig, payload)
+            return payload
 
         except Exception as e:
             if ui:

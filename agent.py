@@ -587,9 +587,12 @@ from Tools.google_maps_tool import (
 )
 from Tools.memory_bank import (
     forget_fact,
+    query_knowledge_graph,
     recall_facts,
     recall_past_conversation,
     remember_fact,
+    save_knowledge_relation,
+    set_temporary_memory_mode,
 )
 from Tools.nova_store import (
     archive_memory_turns,
@@ -732,7 +735,11 @@ from Tools.antigravity_controller import (
     antigravity_type_or_edit,
 )
 from Tools.tool_packs import select_active_tools
-from Tools.follow_me import follow_me_handoff
+from Tools.follow_me import (
+    follow_me_handoff,
+    restore_workspace_snapshot,
+    save_workspace_snapshot,
+)
 from Tools.instagram_control import (
     instagram_message,
     instagram_navigate,
@@ -1018,6 +1025,8 @@ class UltimateAdvancedNova(Agent):
             get_phone_inbox,
             send_screenshot_to_phone,
             follow_me_handoff,
+            save_workspace_snapshot,
+            restore_workspace_snapshot,
             # Local RAG Document & Codebase Search
             index_folder,
             search_my_files,
@@ -1197,6 +1206,9 @@ class UltimateAdvancedNova(Agent):
             rename_item,
             # Memory, calendar, morning brief, inbox & drafts
             remember_fact,
+            save_knowledge_relation,
+            query_knowledge_graph,
+            set_temporary_memory_mode,
             forget_fact,
             recall_facts,
             recall_past_conversation,
