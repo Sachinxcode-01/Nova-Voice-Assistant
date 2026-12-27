@@ -378,7 +378,7 @@ def _call_ai_text(
                 "Content-Type": "application/json",
             },
             json={
-                "model": os.getenv("NOVA_PDF_GROQ_MODEL", "llama-3.3-70b-versatile"),
+                "model": os.getenv("NOVA_PDF_GROQ_MODEL", "qwen/qwen3.8-27b"),
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},

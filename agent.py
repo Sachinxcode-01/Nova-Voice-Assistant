@@ -244,7 +244,12 @@ from Tools.group_speaker import (
     push_live_mic_pcm,
     update_active_speaker,
 )
-from Tools.multi_task import execute_multi_task
+from Tools.multi_task import (
+    cancel_task_plan,
+    execute_multi_task,
+    plan_and_run_goal,
+    task_status,
+)
 from Tools.generate_ai_image import generate_ai_image
 from Tools.code_generator import generate_and_type_code, run_file_in_vscode
 from Tools.news_provider import get_top_news
@@ -641,6 +646,7 @@ from Tools.companion_tools import (
     check_in_status,
     delete_routine,
     get_proactive_care_prompt,
+    learn_workflow_from_actions,
     list_routines,
     record_coach_score,
     run_routine,
@@ -849,6 +855,9 @@ class UltimateAdvancedNova(Agent):
             get_live_match_summary,
             watch_cricket_match,
             execute_multi_task,
+            plan_and_run_goal,
+            task_status,
+            cancel_task_plan,
             generate_ai_image,
             photo_to_sketch,
             enroll_owner_face,
@@ -984,6 +993,7 @@ class UltimateAdvancedNova(Agent):
             # Companion & Routines
             check_in_status,
             save_routine,
+            learn_workflow_from_actions,
             list_routines,
             delete_routine,
             run_routine,

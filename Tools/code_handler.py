@@ -21,7 +21,7 @@ MAX_RETRIES    = 3
 
 # Groq models ordered by capability
 GROQ_MODELS = {
-    "llama-3.3-70b-versatile":  "Llama 3.3 70B (Best)",
+    "qwen/qwen3.8-27b":         "Qwen 3.8 27B (Default)",
     "llama-3.1-70b-versatile":  "Llama 3.1 70B (Strong)",
     "llama-3.1-8b-instant":     "Llama 3.1 8B (Fast)",
     "mixtral-8x7b-32768":       "Mixtral 8x7B (Large ctx)",

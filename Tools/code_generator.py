@@ -48,14 +48,14 @@ logger.setLevel(logging.INFO)
 class GroqConfig:
     api_url: str = "https://api.groq.com/openai/v1/chat/completions"
     api_key: str = field(default_factory=lambda: os.getenv("GROQ_API_KEY", ""))
-    model:   str = "llama-3.3-70b-versatile"
+    model:   str = "qwen/qwen3.8-27b"
     temperature: float = 0.3
     max_tokens:  int   = 8192
     timeout:     int   = 120
 
     # Fallback models in order
     fallback_models: List[str] = field(default_factory=lambda: [
-        "llama-3.3-70b-versatile",
+        "qwen/qwen3.8-27b",
         "llama-3.1-8b-instant",
         "qwen/qwen3-32b",
     ])

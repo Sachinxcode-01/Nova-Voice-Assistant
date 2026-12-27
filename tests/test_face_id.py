@@ -138,7 +138,7 @@ class TestFaceIdPipeline(unittest.TestCase):
         ):
             self.assertIn(tool_name, items)
         self.assertEqual(len(items), len(set(items)))
-        self.assertEqual(len(items), 440)
+        self.assertEqual(len(items), 444)
 
 
 if __name__ == "__main__":

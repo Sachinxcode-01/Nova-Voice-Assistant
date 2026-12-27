@@ -8,9 +8,11 @@ try karta hai, aur sab fail hone par local Ollama fallback use karta hai.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -127,6 +129,59 @@ LOCKED_OUT_VOICE_KEYS = (
 
 _COOLDOWN_UNTIL: dict[str, float] = {}
 _COOLDOWN_S = 90.0
+_CLIENT_LOCK = threading.Lock()
+_SHARED_CLIENT: httpx.Client | None = None
+_CACHE_LOCK = threading.Lock()
+_RESPONSE_CACHE: dict[str, tuple[float, tuple[str, str]]] = {}
+_CACHE_MAX_ENTRIES = 128
+
+
+def _get_http_client() -> httpx.Client:
+    """Return a shared keep-alive httpx.Client for TLS/connection reuse across calls."""
+    global _SHARED_CLIENT
+    with _CLIENT_LOCK:
+        if _SHARED_CLIENT is None or _SHARED_CLIENT.is_closed:
+            _SHARED_CLIENT = httpx.Client(
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+                follow_redirects=False,
+            )
+        return _SHARED_CLIENT
+
+
+def close_shared_client() -> None:
+    """Close the pooled HTTP client (useful for clean shutdown/tests)."""
+    global _SHARED_CLIENT
+    with _CLIENT_LOCK:
+        if _SHARED_CLIENT is not None and not _SHARED_CLIENT.is_closed:
+            _SHARED_CLIENT.close()
+        _SHARED_CLIENT = None
+
+
+def clear_response_cache() -> None:
+    """Clear cached cloud responses."""
+    with _CACHE_LOCK:
+        _RESPONSE_CACHE.clear()
+
+
+def _cache_key(
+    messages: list[dict[str, Any]],
+    preferred: str,
+    model_override: str,
+    max_tokens: int,
+    temperature: float,
+) -> str:
+    payload = json.dumps(
+        {
+            "m": messages,
+            "p": preferred,
+            "mo": model_override,
+            "mt": max_tokens,
+            "t": temperature,
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _read_key(spec: ProviderSpec) -> str:
@@ -178,7 +233,7 @@ def _call_openai_compat(
     temperature: float,
     timeout: float,
 ) -> str:
-    resp = httpx.post(
+    resp = _get_http_client().post(
         f"{spec.base_url}/chat/completions",
         headers={
             "Authorization": f"Bearer {api_key}",
@@ -223,7 +278,7 @@ def _call_anthropic(
     }
     if system_parts:
         payload["system"] = "\n".join(system_parts)
-    resp = httpx.post(
+    resp = _get_http_client().post(
         f"{spec.base_url}/messages",
         headers={
             "x-api-key": api_key,
@@ -246,7 +301,7 @@ def _call_ollama(
 ) -> str:
     host = os.getenv("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
     model = os.getenv("OLLAMA_MODEL", os.getenv("OLLAMA_VISION_MODEL", "qwen3.5:2b")).strip()
-    resp = httpx.post(
+    resp = _get_http_client().post(
         f"{host}/api/chat",
         json={
             "model": model,
@@ -270,10 +325,30 @@ def chat_with_failover(
     temperature: float = 0.2,
     timeout: float = 20.0,
     allow_ollama: bool = True,
+    cache_ttl_s: float = 0.0,
 ) -> tuple[str, str]:
-    """Return (reply_text, provider_used). Tries configured cloud keys, then Ollama."""
+    """Return (reply_text, provider_used). Reuses HTTP connections and supports optional TTL caching."""
     now = time.monotonic()
+    key = ""
+    if cache_ttl_s > 0:
+        key = _cache_key(messages, preferred, model_override, max_tokens, temperature)
+        with _CACHE_LOCK:
+            hit = _RESPONSE_CACHE.get(key)
+            if hit is not None and now < hit[0]:
+                return hit[1]
+            if hit is not None:
+                _RESPONSE_CACHE.pop(key, None)
+
     last_err: Exception | None = None
+
+    def _store_cache(result: tuple[str, str]) -> tuple[str, str]:
+        if cache_ttl_s > 0 and key:
+            with _CACHE_LOCK:
+                if len(_RESPONSE_CACHE) >= _CACHE_MAX_ENTRIES:
+                    oldest = min(_RESPONSE_CACHE, key=lambda k: _RESPONSE_CACHE[k][0])
+                    _RESPONSE_CACHE.pop(oldest, None)
+                _RESPONSE_CACHE[key] = (time.monotonic() + cache_ttl_s, result)
+        return result
 
     for spec, api_key in _ordered_providers(preferred):
         if now < _COOLDOWN_UNTIL.get(spec.name, 0.0):
@@ -289,7 +364,7 @@ def chat_with_failover(
                     spec, api_key, messages, model=model, max_tokens=max_tokens, temperature=temperature, timeout=timeout
                 )
             if out:
-                return out, f"{spec.name}:{model}"
+                return _store_cache((out, f"{spec.name}:{model}"))
         except Exception as exc:
             _COOLDOWN_UNTIL[spec.name] = time.monotonic() + _COOLDOWN_S
             last_err = exc
@@ -307,7 +382,7 @@ def chat_with_failover(
         try:
             out = _call_ollama(messages, max_tokens=max_tokens)
             if out:
-                return out, "ollama"
+                return _store_cache((out, "ollama"))
         except Exception as exc:
             last_err = exc
             logger.warning("Ollama fallback failed: %s", type(exc).__name__)
@@ -332,7 +407,7 @@ def stream_chat_lines(
         buf = ""
         yielded_any = False
         try:
-            with httpx.stream(
+            with _get_http_client().stream(
                 "POST",
                 f"{spec.base_url}/chat/completions",
                 headers={"Authorization": f"Bearer {api_key}"},

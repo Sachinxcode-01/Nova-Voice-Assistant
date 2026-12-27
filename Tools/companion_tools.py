@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from livekit.agents import function_tool
 
-from Tools.nova_store import kv_get, kv_set, log_action, looks_secret, redact
+from Tools.nova_store import kv_get, kv_set, log_action, looks_secret, recent_actions, redact
 
 _ROUTINES_KV_KEY = "nova_routines_v1"
 _CARE_NOTES_KV_KEY = "nova_care_notes_v1"
@@ -453,6 +453,90 @@ async def list_routines() -> str:
         f"- {name}: {len(steps)} step(s)" for name, steps in sorted(routines.items())
     ]
     return "Saved routines:\n" + "\n".join(lines)
+
+
+_LEARN_ACTION_MAP = {
+    "open_app": ("open_app", ("app_name", "name", "app")),
+    "open_url": ("open_url", ("url",)),
+    "press_key": ("press_key", ("key", "keys")),
+    "control_system_volume": ("volume", ("volume_level", "level")),
+    "toggle_soundscape": ("soundscape", ("kind",)),
+    "play_generated_song": ("play_song", ("query",)),
+}
+
+
+@function_tool()
+async def learn_workflow_from_actions(
+    name: str,
+    max_recent: int = 20,
+    dry_run: bool = False,
+) -> str:
+    """Convert recent successful user-approved actions into a reusable saved routine skill.
+
+    Args:
+        name: Name for the reusable workflow routine.
+        max_recent: How many recent logged actions to inspect (default 20).
+        dry_run: Preview extracted steps without saving or asking approval.
+    """
+    key = (name or "").strip().lower()
+    if not key:
+        return "Please provide a name for the workflow skill."
+
+    rows = recent_actions(limit=max(1, min(int(max_recent or 20), 100)))
+    learned: List[Dict[str, Any]] = []
+    # rows come newest-first; reverse so workflow replays chronologically.
+    for row in reversed(rows):
+        tool = str(row.get("tool") or "").strip()
+        result = str(row.get("result") or "")
+        if tool not in _LEARN_ACTION_MAP:
+            continue
+        if result.lower().startswith(("error", "failed", "cancelled", "blocked", "skipped")):
+            continue
+        try:
+            args = json.loads(str(row.get("args") or "{}"))
+        except ValueError:
+            continue
+        if not isinstance(args, dict):
+            continue
+        routine_act, arg_keys = _LEARN_ACTION_MAP[tool]
+        val = ""
+        for ak in arg_keys:
+            raw_v = args.get(ak)
+            if raw_v is not None and str(raw_v).strip():
+                val = str(raw_v).strip()
+                break
+        if not val or looks_secret(val):
+            continue
+        if routine_act == "open_url" and not val.lower().startswith(("http://", "https://")):
+            continue
+        step = {"action": routine_act, "value": val}
+        if learned and learned[-1] == step:
+            continue
+        learned.append(step)
+        if len(learned) >= 12:
+            break
+
+    if not learned:
+        return "No repeatable safe workflow actions were found in recent history yet."
+
+    preview = ", ".join(f"{s['action']}({s['value']})" for s in learned)
+    if dry_run:
+        return f"Preview workflow '{key}' ({len(learned)} step(s)): {preview}"
+
+    from safety_gate import guard_action
+
+    blocked = await guard_action(
+        "learn_workflow_from_actions",
+        f"Save learned workflow '{key}' with {len(learned)} step(s): {preview}?",
+    )
+    if blocked:
+        return blocked
+
+    routines = _load_routines()
+    routines[key] = learned
+    _save_routines(routines)
+    log_action("voice", "learn_workflow_from_actions", {"name": key, "steps": len(learned)}, "saved")
+    return f"Learned workflow skill '{key}' with {len(learned)} step(s): {preview}"
 
 
 @function_tool()

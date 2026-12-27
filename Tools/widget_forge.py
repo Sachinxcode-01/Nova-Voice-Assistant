@@ -47,8 +47,8 @@ _GEMINI_MODEL = (
     or "gemini-2.5-flash"
 )
 _GROQ_MODEL = (
-    os.getenv("NOVA_WIDGET_GROQ_MODEL", "llama-3.3-70b-versatile").strip()
-    or "llama-3.3-70b-versatile"
+    os.getenv("NOVA_WIDGET_GROQ_MODEL", "qwen/qwen3.8-27b").strip()
+    or "qwen/qwen3.8-27b"
 )
 
 # In-memory window registry and stagger counter protected by _WIN_LOCK so
