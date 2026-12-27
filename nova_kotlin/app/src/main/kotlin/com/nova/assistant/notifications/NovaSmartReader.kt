@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import com.nova.assistant.core.NovaSystemPrompt
 import com.nova.assistant.data.NovaConfigStore
 import com.nova.assistant.service.NovaNotificationItem
@@ -120,7 +121,8 @@ object NovaSmartReader {
                     tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "nova_notif_${System.currentTimeMillis()}")
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("NovaSmartReader", "TextToSpeech init failed.", e)
         }
     }
 
@@ -128,7 +130,8 @@ object NovaSmartReader {
         try {
             tts?.stop()
             tts?.shutdown()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("NovaSmartReader", "TextToSpeech shutdown failed.", e)
         }
         tts = null
         ttsReady = false

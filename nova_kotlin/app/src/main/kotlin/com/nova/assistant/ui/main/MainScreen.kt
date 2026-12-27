@@ -3,6 +3,7 @@ package com.nova.assistant.ui.main
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -47,10 +48,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lock
@@ -133,6 +135,7 @@ import com.nova.assistant.ui.shadcn.ShadcnSegmentedTabs
 import com.nova.assistant.ui.shadcn.ShadcnStatTile
 import com.nova.assistant.ui.shadcn.ShadcnToggleRow
 import com.nova.assistant.ui.theme.ShadcnTokens
+import com.nova.assistant.ui.vision.VisionScreen
 import com.nova.assistant.voice.GeminiLiveEngine
 import com.nova.assistant.voice.NovaVoiceRuntime
 import com.nova.assistant.voice.OfflineModelState
@@ -157,6 +160,7 @@ private data class NavTab(
 private val kNavTabs = listOf(
     NavTab("Voice", Icons.Outlined.GraphicEq),
     NavTab("Nova AI", Icons.Outlined.AutoAwesome),
+    NavTab("Vision", Icons.Outlined.CameraAlt),
     NavTab("Settings", Icons.Outlined.Settings),
 )
 
@@ -202,6 +206,42 @@ fun MainScreen(
         if (toastMessage != null) {
             delay(2400L)
             toastMessage = null
+        }
+    }
+
+    // Auto-connect to the LiveKit voice room once per session when enabled in Settings.
+    var autoConnectAttempted by remember { mutableStateOf(false) }
+    val liveUi by NovaStateHolder.state.collectAsState()
+    LaunchedEffect(settings.autoConnectLiveKit, settings.isBackendSessionValid) {
+        if (!settings.autoConnectLiveKit) {
+            autoConnectAttempted = false
+            return@LaunchedEffect
+        }
+        if (autoConnectAttempted || liveUi.isConnected) return@LaunchedEffect
+        val canConnect = (settings.backendUrl.isNotBlank() && (settings.isBackendSessionValid || settings.backendPin.isNotBlank())) ||
+            LiveKitTokenGenerator.hasBuiltInCredentials()
+        if (!canConnect) return@LaunchedEffect
+        autoConnectAttempted = true
+        val identity = "nova-${settings.ownerName.lowercase().replace(" ", "-")}"
+        if (settings.backendUrl.isNotBlank()) {
+            GoogleAuthManager.fetchLiveKitToken(
+                backendUrl = settings.backendUrl,
+                sessionToken = settings.backendSessionToken,
+                room = settings.customRoomName,
+                identity = identity,
+                name = settings.ownerName,
+                pin = settings.backendPin,
+            ).onSuccess { lk ->
+                liveKitManager.connect(lk.url, lk.token, enableMic = true)
+            }.onFailure { err ->
+                toastMessage = err.message ?: "Auto-connect failed"
+            }
+        } else {
+            val token = LiveKitTokenGenerator.generateAccessToken(
+                roomName = settings.customRoomName,
+                identity = identity,
+            )
+            liveKitManager.connect(BuildConfig.LIVEKIT_URL, token, enableMic = true)
         }
     }
 
@@ -292,7 +332,7 @@ fun MainScreen(
                         settings = settings,
                         accent = accent,
                         geminiLiveEngine = geminiLiveEngine,
-                        onOpenSettings = { selectedTab = 2 },
+                        onOpenSettings = { selectedTab = 3 },
                         onOpenPermissions = onOpenPermissions,
                         onOpenHistory = { showHistory = true },
                         onOpenRoutines = { showRoutines = true },
@@ -306,6 +346,11 @@ fun MainScreen(
                         activeThreadId = activeChatThreadId,
                         onThreadIdChanged = { activeChatThreadId = it },
                         onOpenHistory = { showHistory = true },
+                    )
+                    2 -> VisionScreen(
+                        settings = settings,
+                        accent = accent,
+                        aiClient = aiClient,
                     )
                     else -> SettingsTab(
                         configStore = configStore,
@@ -481,7 +526,7 @@ private fun CleanVoiceHomeTab(
                         Icon(Icons.Outlined.PlayArrow, contentDescription = "Routines", tint = ShadcnTokens.MutedForeground)
                     }
                     IconButton(onClick = onOpenGuide) {
-                        Icon(Icons.Outlined.HelpOutline, contentDescription = "How Nova Works", tint = ShadcnTokens.MutedForeground)
+                        Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = "How Nova Works", tint = ShadcnTokens.MutedForeground)
                     }
                     IconButton(onClick = onOpenHistory) {
                         Icon(Icons.Outlined.History, contentDescription = "History", tint = ShadcnTokens.MutedForeground)
@@ -926,7 +971,8 @@ private fun NovaAiChatTab(
                     }
                     try {
                         dictationLauncher.launch(intent)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.w("MainScreen", "Speech dictation launcher unavailable.", e)
                     }
                 },
                 shape = CircleShape,
@@ -1319,7 +1365,7 @@ private fun SettingsTab(
                 }
                 ShadcnButton(
                     text = "How Nova Works (Feature Guide)",
-                    icon = Icons.Outlined.HelpOutline,
+                    icon = Icons.AutoMirrored.Outlined.HelpOutline,
                     variant = ShadcnButtonVariant.Primary,
                     onClick = onOpenGuide,
                     modifier = Modifier.fillMaxWidth(),
@@ -1376,6 +1422,12 @@ private fun SettingsTab(
                             showDivider = true,
                         )
                         ShadcnInput(roomName, { roomName = it }, label = "Room Name", placeholder = "nova-mobile-room")
+                        ShadcnToggleRow(
+                            title = "Auto-Connect LiveKit",
+                            description = "Join this voice room automatically whenever the app starts.",
+                            checked = settings.autoConnectLiveKit,
+                            onCheckedChange = { v -> configStore.update { it.copy(autoConnectLiveKit = v) } },
+                        )
                         ShadcnButton(
                             text = if (ui.isConnected) "Disconnect LiveKit" else "Connect LiveKit",
                             variant = ShadcnButtonVariant.Outline,
@@ -1384,6 +1436,7 @@ private fun SettingsTab(
                                 scope.launch {
                                     if (ui.isConnected) liveKitManager.disconnect()
                                     else {
+                                        configStore.update { it.copy(customRoomName = roomName) }
                                         val identity = "nova-${ownerName.lowercase().replace(" ", "-")}"
                                         if (settings.backendUrl.isNotBlank()) {
                                             val res = GoogleAuthManager.fetchLiveKitToken(

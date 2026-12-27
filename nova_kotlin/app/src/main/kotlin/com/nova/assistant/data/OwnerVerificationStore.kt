@@ -2,6 +2,7 @@ package com.nova.assistant.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
 import com.nova.assistant.verification.FaceEnrollmentResult
 import com.nova.assistant.verification.FaceSignature
 import com.nova.assistant.verification.OwnerFaceDetector
@@ -702,7 +703,8 @@ object OwnerVerificationStore {
             val tmp = File(baseDir, "$FILE_NAME.tmp")
             tmp.writeText(root.toString(), Charsets.UTF_8)
             tmp.renameTo(file)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("OwnerVerificationStore", "Failed to persist owner verification snapshot.", e)
         }
     }
 

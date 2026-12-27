@@ -387,7 +387,8 @@ object HelpMaxManager {
                     joinJob.cancel()
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Live location collection failed; falling back to last known fix.", e)
         }
         val fresh = pickBestLocation(synchronized(collected) { collected.toList() })
 

@@ -752,7 +752,6 @@ private fun PermissionsPage(
                 val perms = arrayOf(
                     Manifest.permission.READ_PHONE_STATE,
                     Manifest.permission.ANSWER_PHONE_CALLS,
-                    Manifest.permission.READ_CALL_LOG,
                     Manifest.permission.SEND_SMS,
                     Manifest.permission.RECEIVE_SMS,
                     Manifest.permission.ACCESS_FINE_LOCATION,

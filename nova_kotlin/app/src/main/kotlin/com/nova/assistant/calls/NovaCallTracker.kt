@@ -16,6 +16,7 @@ import android.os.Build
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
@@ -468,16 +469,16 @@ object NovaCallTracker {
                     val speaker = am.availableCommunicationDevices.firstOrNull {
                         it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
                     }
-                    if (speaker != null) ok = am.setCommunicationDevice(speaker)
+                    if (speaker != null) am.setCommunicationDevice(speaker)
                 } else {
                     am.clearCommunicationDevice()
-                    ok = true
                 }
             }
             @Suppress("DEPRECATION")
             am.isSpeakerphoneOn = target
             ok = true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("NovaCallTracker", "Speaker toggle failed; falling back to dialer button.", e)
         }
         // Fallback: tap dialer Speaker button if available.
         if (!ok) {
@@ -520,6 +521,7 @@ object NovaCallTracker {
         return false to "Could not toggle mute"
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun toggleCallRecord(context: Context): Pair<Boolean, String> {
         val acc = NovaAccessibilityService.instance
             ?: return false to "Enable Accessibility Service so Nova can tap your dialer's Record button (Android blocks direct third-party call recording)."
@@ -549,6 +551,7 @@ object NovaCallTracker {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun pressDialpadDigit(context: Context, rawDigit: String): Pair<Boolean, String> {
         val digit = rawDigit.trim().take(1)
         if (digit.isEmpty() || digit !in "0123456789*#") {
@@ -707,7 +710,7 @@ object NovaCallTracker {
         val endPi = actionPi(context, NovaCallReceiver.ACTION_REJECT_CALL, 2122)
 
         val notif = NotificationCompat.Builder(context, CHANNEL_ACTIVE)
-            .setSmallIcon(android.R.drawable.stat_sys_phone_call)
+            .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentTitle("In call: $label")
             .setContentText(status)
             .setOngoing(true)

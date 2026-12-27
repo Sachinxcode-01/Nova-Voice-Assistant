@@ -146,7 +146,7 @@ private fun PrivacyContent() {
         "5. Permissions Disclosure",
         "• Microphone: live two-way voice, chat dictation, optional \"Hey Nova\" wake word, and optional voice verification.\n" +
             "• Camera: flashlight control, photos/videos you request, and optional face verification (with liveness check).\n" +
-            "• Contacts & Phone (READ_CONTACTS, CALL_PHONE, READ_PHONE_STATE, READ_CALL_LOG, ANSWER_PHONE_CALLS): resolving contacts for phone and WhatsApp voice/video calls, announcing incoming callers, Pick/Reject controls, and missed-call reminders.\n" +
+            "• Contacts & Phone (READ_CONTACTS, CALL_PHONE, READ_PHONE_STATE, ANSWER_PHONE_CALLS): resolving contacts for phone and WhatsApp voice/video calls, announcing incoming callers, Pick/Reject controls, and missed-call reminders.\n" +
             "• SMS (SEND_SMS, RECEIVE_SMS): Reject+SMS quick replies and optional Help Nova lost-phone SOS triggers from trusted contacts.\n" +
             "• Location (Fine/Coarse, optional Background Location): weather updates and replying with coordinates/address during an authorized Help Nova SOS event.\n" +
             "• Notification Listener: reading active alerts (with headphones-only Smart Reader option), tracking incoming call notifications, and inline RemoteInput replies only when asked.\n" +
