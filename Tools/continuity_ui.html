@@ -495,12 +495,12 @@ $("uploadBtn").onclick = async () => {
   reader.onload = async () => {
     try {
       const b64 = String(reader.result || "").split(",")[1] || "";
-      await api("/api/handoff/file", {
+      const res = await api("/api/handoff/file", {
         method: "POST",
         body: JSON.stringify({ filename: file.name, mime: file.type || "", data_b64: b64 })
       });
       $("fileInput").value = "";
-      showToast("Uploaded to PC!");
+      showToast(res && res.sketch_item ? "Uploaded & converted to sketch!" : "Uploaded to PC!");
       refreshHandoff();
     } catch (e) { showToast(e.message); }
   };

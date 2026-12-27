@@ -697,6 +697,7 @@ from Tools.widget_forge import (
     list_widgets,
     update_widget,
 )
+from Tools.photo_to_sketch import photo_to_sketch
 from Tools.screen_peeler import peel_screen_region
 from Tools.smart_dropzone import organize_folder, undo_last_folder_sort
 from Tools.wormhole_tunnel import close_wormhole, list_wormholes, open_wormhole
@@ -843,6 +844,7 @@ class UltimateAdvancedNova(Agent):
             watch_cricket_match,
             execute_multi_task,
             generate_ai_image,
+            photo_to_sketch,
             generate_and_type_code,
             run_file_in_vscode,
             screen_short,

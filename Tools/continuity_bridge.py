@@ -537,6 +537,44 @@ def _store_file_bytes(filename: str, data: bytes, mime: str = "") -> Tuple[str, 
     return safe_name, str(dest), guessed, len(data)
 
 
+def _maybe_auto_sketch_upload(
+    safe_name: str,
+    dest: str,
+    resolved_mime: str,
+    source_device: str,
+    style: str = "pencil",
+) -> Optional[Dict[str, Any]]:
+    """Convert uploaded images into a downloadable human-style sketch handoff item."""
+    try:
+        from Tools.photo_to_sketch import SUPPORTED_IMAGE_EXTS, convert_photo_to_sketch
+
+        src = Path(dest)
+        is_image = (resolved_mime or "").lower().startswith("image/") or (
+            src.suffix.lower() in SUPPORTED_IMAGE_EXTS
+        )
+        if not is_image or src.suffix.lower() not in SUPPORTED_IMAGE_EXTS:
+            return None
+        chosen = (style or "pencil").strip().lower()
+        sketch_label = f"{Path(safe_name).stem}_{chosen}_sketch.png"
+        sketch_dest = _files_dir() / f"{uuid.uuid4().hex[:12]}_{_sanitize_filename(sketch_label)}"
+        out = convert_photo_to_sketch(src, output_path=sketch_dest, style=chosen)
+        size = out.stat().st_size
+        sketch_item = _save_handoff_item(
+            "pc_to_phone",
+            "file",
+            sketch_label,
+            file_path=str(out),
+            mime="image/png",
+            size=size,
+            source_device=source_device or "pc",
+        )
+        log_action("continuity", "auto_sketch", {"style": chosen, "size": size}, sketch_label)
+        return sketch_item
+    except Exception as exc:
+        logger.warning("Auto-sketch skipped for %s: %s", safe_name, exc)
+        return None
+
+
 # =============================================================================
 # PC TELEMETRY, CAPTURE & CONTROL HELPERS
 # =============================================================================
@@ -1320,6 +1358,7 @@ class ContinuityBridge:
                         except ValueError as exc:
                             self._send_json(413, {"ok": False, "error": str(exc)})
                             return
+                        source_device = str(payload.get("device_name") or "phone")
                         item = _save_handoff_item(
                             "phone_to_pc",
                             "file",
@@ -1327,10 +1366,24 @@ class ContinuityBridge:
                             file_path=dest,
                             mime=resolved_mime,
                             size=size,
-                            source_device=str(payload.get("device_name") or "phone"),
+                            source_device=source_device,
                         )
                         log_action("continuity", "file_in", {"name": safe_name, "size": size}, "saved")
-                        self._send_json(200, {"ok": True, "item": item})
+                        sketch_item = (
+                            _maybe_auto_sketch_upload(
+                                safe_name,
+                                dest,
+                                resolved_mime,
+                                source_device=source_device,
+                                style=str(payload.get("sketch_style") or "pencil"),
+                            )
+                            if payload.get("auto_sketch", True)
+                            else None
+                        )
+                        resp_body: Dict[str, Any] = {"ok": True, "item": item}
+                        if sketch_item is not None:
+                            resp_body["sketch_item"] = sketch_item
+                        self._send_json(200, resp_body)
                         return
 
                     if path == "/api/screenshot":
