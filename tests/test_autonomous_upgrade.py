@@ -250,7 +250,7 @@ class TestLearnWorkflowAndWiring(unittest.TestCase):
         ):
             self.assertIn(expected, items)
         self.assertEqual(len(items), len(set(items)))
-        self.assertEqual(len(items), 463)
+        self.assertEqual(len(items), 465)
 
 
 if __name__ == "__main__":

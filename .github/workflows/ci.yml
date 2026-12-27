@@ -37,13 +37,13 @@ jobs:
             Tools/memory_bank.py Tools/follow_me.py Tools/photo_to_sketch.py \
             Tools/face_id.py Tools/dev_copilot.py Tools/pc_maintenance.py \
             Tools/student_progeess.py Tools/notification_monitor.py \
-            Tools/calendar_brief.py prompts.py nova_backend/main.py
+            Tools/calendar_brief.py Tools/orchestrator.py prompts.py nova_backend/main.py
       - name: Compile-check desktop & backend Python entrypoints
         run: |
           python -m py_compile agent.py prompts.py safety_gate.py Tools/nova_store.py \
             Tools/cloud_router.py Tools/multi_task.py Tools/memory_bank.py \
             Tools/follow_me.py Tools/dev_copilot.py Tools/pc_maintenance.py \
             Tools/student_progeess.py Tools/notification_monitor.py \
-            Tools/calendar_brief.py nova_backend/main.py
+            Tools/calendar_brief.py Tools/orchestrator.py nova_backend/main.py
       - name: Run backend unit tests
         run: pytest nova_backend/test_main.py -q --tb=short

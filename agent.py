@@ -250,6 +250,7 @@ from Tools.multi_task import (
     plan_and_run_goal,
     task_status,
 )
+from Tools.orchestrator import list_specialist_agents, orchestrate_goal
 from Tools.generate_ai_image import generate_ai_image
 from Tools.code_generator import generate_and_type_code, run_file_in_vscode
 from Tools.news_provider import get_top_news
@@ -881,6 +882,8 @@ class UltimateAdvancedNova(Agent):
             plan_and_run_goal,
             task_status,
             cancel_task_plan,
+            orchestrate_goal,
+            list_specialist_agents,
             generate_ai_image,
             photo_to_sketch,
             enroll_owner_face,
