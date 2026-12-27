@@ -121,3 +121,50 @@ def get_active_notifications() -> list:
         logger.debug(f"winrt failed: {e}")
 
     return notifications
+
+
+def _classify_notification_priority(app: str, title: str, body: str) -> str:
+    text = f"{app} {title} {body}".lower()
+    if any(
+        k in text
+        for k in ("call", "missed", "urgent", "emergency", "error", "failed", "crash", "deadline", "security", "alert", "exam")
+    ):
+        return "high"
+    if any(
+        k in text
+        for k in ("promo", "offer", "discount", "sale", "deal", "newsletter", "subscribe", "tip:", "survey")
+    ):
+        return "low"
+    return "medium"
+
+
+def get_prioritized_notifications(limit: int = 10, *, include_low: bool = False) -> list:
+    """Return deduplicated, priority-sorted, secret-redacted active Windows notifications."""
+    from Tools.nova_store import redact
+
+    raw = get_active_notifications()
+    buckets: dict[tuple[str, str, str], dict] = {}
+    for item in raw:
+        app = str(item.get("app") or "System").strip()
+        title = redact(str(item.get("title") or "").strip())
+        body = redact(str(item.get("body") or "").strip())
+        key = (app.lower(), title.lower(), body.lower())
+        if key in buckets:
+            buckets[key]["count"] += 1
+            continue
+        priority = _classify_notification_priority(app, title, body)
+        buckets[key] = {
+            **item,
+            "app": app,
+            "title": title,
+            "body": body,
+            "priority": priority,
+            "count": 1,
+        }
+
+    items = list(buckets.values())
+    if not include_low:
+        items = [it for it in items if it["priority"] != "low"]
+    rank = {"high": 0, "medium": 1, "low": 2}
+    items.sort(key=lambda it: (rank.get(it["priority"], 1), -int(it["count"])))
+    return items[: max(1, min(int(limit or 10), 50))]

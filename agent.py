@@ -474,11 +474,13 @@ from Tools.user_choice import (
 )
 from Tools.student_progeess import (
     add_flashcard,
+    generate_mock_quiz,
     generate_progress_report,
     add_topic_note,
     get_all_students,
     get_due_flashcards,
     get_student_progress_summary,
+    get_weak_topics_and_study_plan,
     review_flashcard,
     track_topic,
     mark_topic_complete,
@@ -675,6 +677,7 @@ from Tools.continuity_bridge import (
     continuity_bridge,
     continuity_bridge_status,
     get_phone_inbox,
+    home_assistant_call,
     pair_continuity_device,
     revoke_continuity_device,
     send_screenshot_to_phone,
@@ -1037,6 +1040,7 @@ class UltimateAdvancedNova(Agent):
             get_phone_inbox,
             send_screenshot_to_phone,
             follow_me_handoff,
+            home_assistant_call,
             save_workspace_snapshot,
             restore_workspace_snapshot,
             # Local RAG Document & Codebase Search
@@ -1123,6 +1127,8 @@ class UltimateAdvancedNova(Agent):
             get_due_flashcards,
             review_flashcard,
             get_student_progress_summary,
+            get_weak_topics_and_study_plan,
+            generate_mock_quiz,
             get_all_students,
             generate_progress_report,
             # VS Code

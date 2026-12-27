@@ -665,3 +665,152 @@ async def get_student_progress_summary(student_name: str) -> str:
 
     except Exception as e:
         return f"❌ Progress check karne mein error: {str(e)}"
+
+
+def _compute_weak_topics(student_data: Dict) -> List[Dict]:
+    """Score topics by overdue cards, low SM-2 ease/quality, and incomplete status."""
+    now = datetime.now()
+    stats: Dict[str, Dict] = {}
+
+    def _bucket(name: str, subject: str = "General") -> Dict:
+        key = name.strip().lower() or "general"
+        if key not in stats:
+            stats[key] = {
+                "topic": name.strip() or "General",
+                "subject": subject.strip() or "General",
+                "score": 0.0,
+                "due_cards": 0,
+                "low_ease_cards": 0,
+                "total_cards": 0,
+                "in_progress": False,
+            }
+        return stats[key]
+
+    for topic in student_data.get("topics", []):
+        b = _bucket(str(topic.get("topic") or "General"), str(topic.get("subject") or "General"))
+        if topic.get("status") != "completed":
+            b["in_progress"] = True
+            b["score"] += 1.5
+
+    for card in student_data.get("flashcards", []):
+        b = _bucket(str(card.get("topic") or "General"))
+        b["total_cards"] += 1
+        ease = float(card.get("ease", 2.5) or 2.5)
+        last_q = card.get("last_quality")
+        try:
+            due = datetime.fromisoformat(str(card.get("next_review"))) <= now
+        except Exception:
+            due = False
+        if due:
+            b["due_cards"] += 1
+            b["score"] += 2.0
+        if ease < 2.2 or (last_q is not None and int(last_q) <= 2):
+            b["low_ease_cards"] += 1
+            b["score"] += 2.5
+
+    ranked = [v for v in stats.values() if v["score"] > 0]
+    for item in ranked:
+        if item["score"] >= 5.0:
+            item["difficulty"] = "foundational"
+        elif item["score"] >= 2.5:
+            item["difficulty"] = "standard"
+        else:
+            item["difficulty"] = "challenge"
+    ranked.sort(key=lambda item: item["score"], reverse=True)
+    return ranked
+
+
+@function_tool()
+async def get_weak_topics_and_study_plan(
+    student_name: str,
+    exam_date: str = "",
+    daily_hours: float = 2.0,
+) -> str:
+    """Identify weak topics, recommend adaptive difficulty, and build a study plan to an exam date."""
+    student_data, _ = get_student_progress(student_name)
+    weak = _compute_weak_topics(student_data)
+    if not weak:
+        return (
+            f"No weak or overdue topics found for {student_data['name']} yet. "
+            "Keep reviewing flashcards or track a new topic!"
+        )
+
+    hrs = max(0.5, min(float(daily_hours or 2.0), 12.0))
+    lines = [f"Weak Topics & Adaptive Difficulty ({student_data['name']}):"]
+    for item in weak[:8]:
+        lines.append(
+            f"- {item['topic']} ({item['subject']}): score={item['score']:.1f}, "
+            f"difficulty={item['difficulty']}, due={item['due_cards']}, low_ease={item['low_ease_cards']}"
+        )
+
+    days_left = 7
+    if (exam_date or "").strip():
+        try:
+            target = datetime.strptime(exam_date.strip(), "%Y-%m-%d").date()
+            days_left = max(1, (target - datetime.now().date()).days)
+            lines.append(f"\nStudy Plan ({days_left} day(s) until {exam_date.strip()}, {hrs:.1f}h/day):")
+        except ValueError:
+            lines.append(f"\nInvalid exam_date '{exam_date}' (use YYYY-MM-DD). Showing a 7-day plan ({hrs:.1f}h/day):")
+    else:
+        lines.append(f"\n7-Day Study Plan ({hrs:.1f}h/day):")
+
+    total_score = sum(w["score"] for w in weak[:6]) or 1.0
+    total_hours = hrs * min(days_left, 14)
+    for item in weak[:6]:
+        alloc = max(0.25, round((item["score"] / total_score) * total_hours, 2))
+        mode = (
+            "rebuild basics + easy active recall"
+            if item["difficulty"] == "foundational"
+            else ("mixed practice + spaced review" if item["difficulty"] == "standard" else "timed mock questions")
+        )
+        lines.append(f"- {item['topic']}: ~{alloc:.1f}h ({mode})")
+    return "\n".join(lines)
+
+
+@function_tool()
+async def generate_mock_quiz(
+    student_name: str,
+    topic_filter: str = "",
+    num_questions: int = 5,
+) -> str:
+    """Build an interactive mock exam or viva quiz from a student's own saved flashcards and notes."""
+    student_data, _ = get_student_progress(student_name)
+    needle = (topic_filter or "").strip().lower()
+    capped = max(1, min(int(num_questions or 5), 15))
+    cards = list(student_data.get("flashcards", []))
+    if needle:
+        cards = [c for c in cards if needle in str(c.get("topic") or "").lower()]
+
+    # Prioritize weakest / lowest-ease cards first.
+    cards.sort(key=lambda c: (float(c.get("ease", 2.5) or 2.5), str(c.get("next_review") or "")))
+    selected = cards[:capped]
+
+    prompts_out: List[str] = []
+    for idx, card in enumerate(selected, 1):
+        prompts_out.append(
+            f"Q{idx} [{card.get('topic', 'General')}]: {card.get('question', '')}\n"
+            f"   (Ideal answer: {card.get('answer', '')})"
+        )
+
+    if len(prompts_out) < capped:
+        for topic in reversed(student_data.get("topics", [])):
+            tname = str(topic.get("topic") or "General")
+            if needle and needle not in tname.lower():
+                continue
+            for note in topic.get("notes", []):
+                if len(prompts_out) >= capped:
+                    break
+                note_txt = str(note.get("note") or "").strip()
+                if note_txt:
+                    prompts_out.append(
+                        f"Q{len(prompts_out) + 1} [{tname} — Viva]: Explain in your own words: {note_txt[:160]}"
+                    )
+            if len(prompts_out) >= capped:
+                break
+
+    if not prompts_out:
+        return (
+            f"No saved flashcards or notes matched '{topic_filter or student_data['name']}'. "
+            "Add flashcards with add_flashcard or topic notes first!"
+        )
+    return f"Mock Quiz / Viva ({student_data['name']}, {len(prompts_out)} question(s)):\n" + "\n".join(prompts_out)

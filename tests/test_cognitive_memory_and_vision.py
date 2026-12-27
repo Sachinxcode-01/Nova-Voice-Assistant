@@ -166,7 +166,7 @@ class TestVisionCacheAndWorkspaceMemory(unittest.TestCase):
         ):
             self.assertIn(expected, items)
         self.assertEqual(len(items), len(set(items)))
-        self.assertEqual(len(items), 459)
+        self.assertEqual(len(items), 462)
 
 
 if __name__ == "__main__":

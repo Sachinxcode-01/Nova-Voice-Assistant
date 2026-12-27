@@ -31,6 +31,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import uuid
 import webbrowser
 from datetime import datetime, timedelta, timezone
@@ -1410,6 +1411,30 @@ class ContinuityBridge:
                         self._send_json(code, res)
                         return
 
+                    if path == "/api/sync/memory/export":
+                        from Tools.memory_bank import export_memory_bundle
+
+                        passphrase = str(payload.get("passphrase") or "")
+                        try:
+                            bundle = export_memory_bundle(passphrase)
+                            self._send_json(200, {"ok": True, "bundle_b64": bundle})
+                        except ValueError as exc:
+                            self._send_json(400, {"ok": False, "error": str(exc)})
+                        return
+
+                    if path == "/api/sync/memory/import":
+                        from Tools.memory_bank import import_memory_bundle
+
+                        bundle_b64 = str(payload.get("bundle_b64") or "")
+                        passphrase = str(payload.get("passphrase") or "")
+                        try:
+                            counts = import_memory_bundle(bundle_b64, passphrase)
+                            _EVENTS.bump("memory_sync")
+                            self._send_json(200, {"ok": True, "imported": counts})
+                        except ValueError as exc:
+                            self._send_json(400, {"ok": False, "error": str(exc)})
+                        return
+
                     self._send_json(404, {"ok": False, "error": "Not found."})
 
             class _QuietThreadingHTTPServer(ThreadingHTTPServer):
@@ -1612,6 +1637,61 @@ async def revoke_continuity_device(device_id_or_name: str = "", revoke_all: bool
     if res.get("revoked_all"):
         return "Revoked all paired devices and rotated master token."
     return f"Revoked {res.get('removed', 1)} device(s). Remaining paired: {res.get('remaining', 0)}."
+
+
+_HA_ALLOWED_DOMAINS = frozenset({"light", "switch", "fan", "climate", "media_player", "scene"})
+_HA_ALLOWED_SERVICES = frozenset({"turn_on", "turn_off", "toggle", "set_temperature", "media_play_pause"})
+
+
+@function_tool()
+async def home_assistant_call(entity_id: str, action: str = "toggle") -> str:
+    """Call an allowlisted Home Assistant service (requires HOME_ASSISTANT_URL & HOME_ASSISTANT_TOKEN)."""
+    from safety_gate import guard_action
+
+    ha_url = os.getenv("HOME_ASSISTANT_URL", "").strip().rstrip("/")
+    ha_tok = os.getenv("HOME_ASSISTANT_TOKEN", "").strip()
+    if not (ha_url and ha_tok):
+        return (
+            "Home Assistant is not configured yet — set HOME_ASSISTANT_URL and "
+            "HOME_ASSISTANT_TOKEN in .env to enable smart-home control."
+        )
+    if not ha_url.lower().startswith(("http://", "https://")):
+        return "Invalid HOME_ASSISTANT_URL (must start with http:// or https://)."
+
+    eid = (entity_id or "").strip().lower()
+    svc = (action or "toggle").strip().lower()
+    if "." not in eid:
+        return "Provide a valid entity_id like 'light.desk' or 'switch.fan'."
+    domain = eid.split(".", 1)[0]
+    if domain not in _HA_ALLOWED_DOMAINS:
+        blocked = await guard_action(
+            "home_assistant_call",
+            f"Run sensitive Home Assistant action '{domain}.{svc}' on '{eid}'?",
+        )
+        if blocked:
+            return blocked
+    elif svc not in _HA_ALLOWED_SERVICES:
+        return f"Unsupported action '{svc}'. Allowed: {', '.join(sorted(_HA_ALLOWED_SERVICES))}."
+
+    def _post() -> int:
+        req = urllib.request.Request(
+            f"{ha_url}/api/services/{domain}/{svc}",
+            data=json.dumps({"entity_id": eid}).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {ha_tok}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
+            return int(resp.status)
+
+    try:
+        status = await asyncio.to_thread(_post)
+        log_action("ecosystem", "home_assistant_call", {"entity": eid, "service": svc}, f"http={status}")
+        return f"Home Assistant: executed {domain}.{svc} on {eid} (HTTP {status})."
+    except Exception as exc:
+        return f"Home Assistant request failed: {exc}"
 
 
 # Public aliases shared with TelegramPhoneBridge for away-from-home control.
