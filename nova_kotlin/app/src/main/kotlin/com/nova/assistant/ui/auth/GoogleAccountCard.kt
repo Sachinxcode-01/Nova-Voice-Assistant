@@ -195,6 +195,19 @@ fun GoogleAccountCard(
         }
     }
 
+    // Silently slide the backend session forward before it expires so signed-in users
+    // never get locked out by a stale token.
+    LaunchedEffect(settings.isGoogleSignedIn, settings.isBackendSessionStale, settings.backendUrl) {
+        val base = settings.backendUrl.trim().trimEnd('/')
+        if (base.isNotEmpty() && settings.isGoogleSignedIn && settings.isBackendSessionStale) {
+            GoogleAuthManager.revalidateBackendSession(
+                backendUrl = base,
+                sessionToken = settings.backendSessionToken,
+                googleIdToken = settings.googleIdToken,
+            ).onSuccess { GoogleAuthManager.persistBackendSession(configStore, it) }
+        }
+    }
+
     fun startSignIn(useAlternateSheet: Boolean = false) {
         val cid = GoogleAuthManager.validateClientId(clientIdInput.ifBlank { effectiveClientId })
         if (cid == null) {
@@ -215,22 +228,68 @@ fun GoogleAccountCard(
                 loading = false
                 return@launch
             }
+            // Always persist the local Google identity so sign-in never blocks on backend uptime.
             val backendBase = settings.backendUrl.trim().trimEnd('/')
-            if (backendBase.isNotEmpty()) {
-                val verified = GoogleAuthManager.verifyWithBackend(backendBase, session.idToken)
-                val backendSession = verified.getOrNull()
+            if (backendBase.isEmpty()) {
+                GoogleAuthManager.persistSession(configStore, session)
+                showSetup = false
+                onShowToast("Signed in as ${session.displayName}")
+                loading = false
+                return@launch
+            }
+            val verified = GoogleAuthManager.verifyWithBackend(backendBase, session.idToken)
+            val backendSession = verified.getOrNull()
+            GoogleAuthManager.persistSession(configStore, session, backendSession)
+            if (backendSession == null) {
+                val reason = verified.exceptionOrNull()?.message ?: "backend unavailable"
+                errorMessage = "Signed in, but server verification failed: $reason"
+                onShowToast("Signed in — server verification pending")
+            } else {
+                showSetup = false
+                onShowToast("Signed in as ${session.displayName}")
+            }
+            loading = false
+        }
+    }
+
+    fun retryServerVerification() {
+        val backendBase = settings.backendUrl.trim().trimEnd('/')
+        if (backendBase.isEmpty()) {
+            errorMessage = "No backend URL configured. Add one in Settings → System."
+            return
+        }
+        val cid = GoogleAuthManager.validateClientId(effectiveClientId)
+        loading = true
+        errorMessage = null
+        scope.launch {
+            try {
+                // 1) Try a sliding refresh or re-use the stored Google ID token.
+                var result = GoogleAuthManager.revalidateBackendSession(
+                    backendUrl = backendBase,
+                    sessionToken = settings.backendSessionToken,
+                    googleIdToken = settings.googleIdToken,
+                )
+                // 2) If that failed (e.g. the stored ID token expired), fetch a fresh one.
+                if (result.isFailure && cid != null) {
+                    val fresh = GoogleAuthManager.signIn(context, cid)
+                    val session = fresh.getOrNull()
+                    if (session == null) {
+                        errorMessage = fresh.exceptionOrNull()?.message ?: "Google sign-in failed."
+                        return@launch
+                    }
+                    GoogleAuthManager.persistSession(configStore, session)
+                    result = GoogleAuthManager.verifyWithBackend(backendBase, session.idToken)
+                }
+                val backendSession = result.getOrNull()
                 if (backendSession == null) {
-                    errorMessage = "Server verification failed: ${verified.exceptionOrNull()?.message ?: "try again"}"
-                    loading = false
+                    errorMessage = "Server verification failed: ${result.exceptionOrNull()?.message ?: "try again"}"
                     return@launch
                 }
-                GoogleAuthManager.persistSession(configStore, session, backendSession)
-            } else {
-                GoogleAuthManager.persistSession(configStore, session)
+                GoogleAuthManager.persistBackendSession(configStore, backendSession)
+                onShowToast("Server verification complete")
+            } finally {
+                loading = false
             }
-            showSetup = false
-            onShowToast("Signed in as ${session.displayName}")
-            loading = false
         }
     }
 
@@ -419,6 +478,16 @@ fun GoogleAccountCard(
                     fontSize = 11.5.sp,
                     color = ShadcnTokens.Destructive,
                 )
+                if (settings.isGoogleSignedIn && !settings.isBackendSessionValid) {
+                    ShadcnButton(
+                        text = if (loading) "Verifying..." else "Retry server verification",
+                        variant = ShadcnButtonVariant.Outline,
+                        enabled = !loading,
+                        heightDp = 36,
+                        onClick = { retryServerVerification() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (!settings.isGoogleSignedIn) {
                     ShadcnButton(
                         text = "Try alternate Google sign-in",

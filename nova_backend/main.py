@@ -6,6 +6,7 @@ Features:
 - GET  /api/auth/config     — public Google client id + whether sign-in is required
 - POST /api/auth/google     — verifies a Google ID token (or OAuth code) server-side,
                               stores the user, and returns a signed Nova session token
+- POST /api/auth/refresh    — slides a still-valid session token forward (fresh TTL)
 - GET  /api/auth/me         — returns the signed-in Google user for a session token
 - POST /api/auth/logout     — client-side session discard acknowledgement
 - POST /api/livekit/token   — mints short-lived LiveKit HS256 JWTs (requires Google session)
@@ -231,7 +232,7 @@ def _encode_jwt(payload: Dict[str, Any], secret: bytes) -> str:
     return f"{seg_h}.{seg_p}.{_b64url(sig)}"
 
 
-def _decode_jwt(token: str, secret: bytes) -> Optional[Dict[str, Any]]:
+def _decode_jwt(token: str, secret: bytes, grace_seconds: int = 0) -> Optional[Dict[str, Any]]:
     try:
         parts = token.strip().split(".")
         if len(parts) != 3:
@@ -247,7 +248,7 @@ def _decode_jwt(token: str, secret: bytes) -> Optional[Dict[str, Any]]:
         if not isinstance(payload, dict):
             return None
         now = int(time.time())
-        if int(payload.get("exp", 0)) <= now:
+        if int(payload.get("exp", 0)) <= now - grace_seconds:
             return None
         if int(payload.get("nbf", 0)) > now + 30:
             return None
@@ -526,6 +527,64 @@ async def google_sign_in(req: GoogleAuthRequest, request: Request) -> Dict[str, 
             "name": user["name"],
             "picture": user["picture"],
         },
+    }
+
+
+_REFRESH_GRACE_SECONDS = 7 * 24 * 3600  # allow sliding a just-expired session forward
+
+
+def _lookup_user(sub: str) -> Optional[Dict[str, str]]:
+    """Returns stored profile fields for a user, or None if the DB is unavailable."""
+    try:
+        _init_db()
+        with _connect_db() as conn:
+            row = conn.execute(
+                "SELECT email, name, picture FROM users WHERE sub = ?", (sub,)
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "email": str(row["email"] or ""),
+            "name": str(row["name"] or ""),
+            "picture": str(row["picture"] or ""),
+        }
+    except Exception as exc:
+        log.warning("Could not load user %s from SQLite: %s", sub, exc)
+        return None
+
+
+@app.post("/api/auth/refresh")
+async def auth_refresh(request: Request) -> Dict[str, Any]:
+    """Slides a still-valid (or recently expired) Nova session token forward with a fresh TTL."""
+    token = _bearer_token(request)
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing session token.")
+    claims = _decode_jwt(token, _session_secret(), grace_seconds=_REFRESH_GRACE_SECONDS)
+    if not claims or claims.get("iss") != "nova-backend":
+        raise HTTPException(status_code=401, detail="Session expired or invalid. Sign in again.")
+
+    user = {
+        "sub": str(claims.get("sub", "")).strip(),
+        "email": str(claims.get("email", "")).strip(),
+        "name": str(claims.get("name", "")).strip(),
+        "picture": str(claims.get("picture", "")).strip(),
+    }
+    if not user["sub"] or not user["email"]:
+        raise HTTPException(status_code=401, detail="Session is missing account details. Sign in again.")
+
+    stored = _lookup_user(user["sub"])
+    if stored:
+        user["email"] = stored["email"] or user["email"]
+        user["name"] = stored["name"] or user["name"]
+        user["picture"] = stored["picture"] or user["picture"]
+
+    session_token, ttl = _mint_session_token(user)
+    return {
+        "ok": True,
+        "token_type": "Bearer",
+        "session_token": session_token,
+        "expires_in": ttl,
+        "user": user,
     }
 
 

@@ -337,6 +337,82 @@ object GoogleAuthManager {
         }
     }
 
+    /**
+     * Exchanges a still-valid Nova session token for a fresh one (sliding session),
+     * so long-lived installs keep backend access without re-running Google sign-in.
+     */
+    suspend fun refreshBackendSession(
+        backendUrl: String,
+        sessionToken: String,
+    ): Result<BackendAuthSession> = withContext(Dispatchers.IO) {
+        val base = backendUrl.trim().trimEnd('/')
+        if (base.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Backend URL is not configured."))
+        }
+        if (sessionToken.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("No session token available to refresh."))
+        }
+        try {
+            val (code, text) = postJson(
+                "$base/api/auth/refresh",
+                "{}",
+                mapOf("Authorization" to "Bearer ${sessionToken.trim()}"),
+            )
+            val json = runCatching { JSONObject(text) }.getOrNull()
+            if (code == 404) {
+                return@withContext Result.failure(
+                    IllegalStateException("Backend is missing /api/auth/refresh. Redeploy nova_backend to Render."),
+                )
+            }
+            if (code !in 200..299) {
+                val detail = json?.optString("detail").orEmpty().ifBlank { "HTTP $code" }
+                return@withContext Result.failure(IllegalStateException(detail))
+            }
+            val token = json?.optString("session_token").orEmpty().trim()
+            if (token.isEmpty()) {
+                return@withContext Result.failure(IllegalStateException("Server did not return a refreshed session token."))
+            }
+            val expiresIn = json?.optLong("expires_in", 0L) ?: 0L
+            Result.success(
+                BackendAuthSession(
+                    token = token,
+                    expiresAtMs = System.currentTimeMillis() + expiresIn * 1000L,
+                ),
+            )
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.message ?: "Could not reach the Nova backend."))
+        }
+    }
+
+    /**
+     * Re-establishes a backend session: first via a sliding refresh, then by re-verifying
+     * the stored Google ID token. Used to recover after the backend was unreachable at sign-in.
+     */
+    suspend fun revalidateBackendSession(
+        backendUrl: String,
+        sessionToken: String,
+        googleIdToken: String,
+    ): Result<BackendAuthSession> {
+        if (sessionToken.isNotBlank()) {
+            val refreshed = refreshBackendSession(backendUrl, sessionToken)
+            if (refreshed.isSuccess) return refreshed
+        }
+        if (googleIdToken.isNotBlank()) {
+            return verifyWithBackend(backendUrl, googleIdToken)
+        }
+        return Result.failure(IllegalStateException("Sign in with Google again to refresh your session."))
+    }
+
+    /** Persists only the refreshed backend session, keeping the local Google identity intact. */
+    fun persistBackendSession(configStore: NovaConfigStore, backendSession: BackendAuthSession) {
+        configStore.update {
+            it.copy(
+                backendSessionToken = backendSession.token,
+                backendSessionExpiresAtMs = backendSession.expiresAtMs,
+            )
+        }
+    }
+
     suspend fun fetchLiveKitToken(
         backendUrl: String,
         sessionToken: String,

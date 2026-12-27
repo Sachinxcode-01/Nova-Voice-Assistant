@@ -1308,7 +1308,7 @@ private fun SettingsTab(
                 }
             }
             else -> {
-                val ok = (settings.backendUrl.isNotBlank() && (settings.isGoogleSignedIn || settings.backendPin.isNotBlank())) ||
+                val ok = (settings.backendUrl.isNotBlank() && (settings.isBackendSessionValid || settings.backendPin.isNotBlank())) ||
                     LiveKitTokenGenerator.hasBuiltInCredentials()
                 val storeSnap by NovaHistoryStore.snapshot.collectAsState()
                 var backendUrl by remember(settings.backendUrl) { mutableStateOf(settings.backendUrl) }

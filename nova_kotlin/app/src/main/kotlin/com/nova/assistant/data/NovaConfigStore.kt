@@ -105,13 +105,28 @@ data class NovaAppSettings(
     val backendSessionToken: String = "",
     val backendSessionExpiresAtMs: Long = 0L,
 ) {
-    val isBackendVerified: Boolean
+    /** True when no standalone backend is configured, or a non-expired session token is present. */
+    val isBackendSessionValid: Boolean
         get() = backendUrl.isBlank() || (
             backendSessionToken.isNotBlank() && backendSessionExpiresAtMs > System.currentTimeMillis()
         )
 
+    /** True when a backend is configured and the stored session token has expired. */
+    val isBackendSessionExpired: Boolean
+        get() = backendUrl.isNotBlank() && backendSessionToken.isNotBlank() &&
+            backendSessionExpiresAtMs <= System.currentTimeMillis()
+
+    /** True when a backend session should be refreshed soon (within 3 days of expiry). */
+    val isBackendSessionStale: Boolean
+        get() = backendUrl.isNotBlank() && backendSessionToken.isNotBlank() &&
+            backendSessionExpiresAtMs - System.currentTimeMillis() < 3L * 24 * 60 * 60 * 1000
+
+    /**
+     * True once a Google account is signed in locally. Backend verification is tracked
+     * separately via [isBackendSessionValid] so sign-in never depends on server uptime.
+     */
     val isGoogleSignedIn: Boolean
-        get() = googleAccountEmail.isNotBlank() && googleAccountSub.isNotBlank() && isBackendVerified
+        get() = googleAccountEmail.isNotBlank() && googleAccountSub.isNotBlank()
 }
 
 /**
