@@ -149,6 +149,30 @@ class EpisodicMemory:
             )
             return bool(cur.rowcount and cur.rowcount > 0)
 
+    def search_episodes(self, query: str, limit: int = 5) -> list[dict[str, str]]:
+        """Search episodic story threads (open and resolved) by keyword."""
+        needle = _normalize_topic(query).lower()
+        if not needle:
+            return []
+        _ensure_table()
+        capped = max(1, min(int(limit or 5), 20))
+        with _LOCK, contextlib.closing(connect()) as con:
+            rows = con.execute(
+                "SELECT date_str, status, topic, summary FROM episodic_stories "
+                "WHERE LOWER(topic) LIKE ? OR LOWER(summary) LIKE ? "
+                "ORDER BY created_at DESC LIMIT ?",
+                (f"%{needle}%", f"%{needle}%", capped),
+            ).fetchall()
+        return [
+            {
+                "date_str": str(r[0]),
+                "status": str(r[1] or "open"),
+                "topic": str(r[2]),
+                "summary": str(r[3]),
+            }
+            for r in rows
+        ]
+
     def get_recent_context(
         self,
         days: int = _DEFAULT_DAYS,
@@ -204,10 +228,19 @@ class EpisodicMemory:
             return None
 
         compact_lines: list[str] = []
-        for turn in conversation_turns[-24:]:
+        # Preserve early context + recent turns in long conversations (>36 turns).
+        selected: list[dict[str, Any]]
+        if len(conversation_turns) > 36:
+            selected = list(conversation_turns[:8]) + [{"role": "gap"}] + list(conversation_turns[-28:])
+        else:
+            selected = list(conversation_turns)
+        for turn in selected:
             if not isinstance(turn, dict):
                 continue
             role = turn.get("role")
+            if role == "gap":
+                compact_lines.append("... (earlier middle turns omitted) ...")
+                continue
             if role not in ("user", "assistant"):
                 continue
             txt = redact(str(turn.get("content") or "")).strip()

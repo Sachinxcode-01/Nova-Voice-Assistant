@@ -37,15 +37,15 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         kind="openai",
         base_url="https://integrate.api.nvidia.com/v1",
         env_keys=("NVIDIA_API_KEY",),
-        default_model="meta/llama-3.3-70b-instruct",
-        vision_model="nvidia/llama-3.2-11b-vision-instruct",
+        default_model="qwen/qwen4-35b-a3b",
+        vision_model="nvidia/nemotron-3.5-super-vl-120b-a12b",
     ),
     ProviderSpec(
         name="groq",
         kind="openai",
         base_url="https://api.groq.com/openai/v1",
         env_keys=("GROQ_API_KEY",),
-        default_model="llama-3.3-70b-versatile",
+        default_model="qwen/qwen3.8-27b",
     ),
     ProviderSpec(
         name="openrouter",
@@ -293,7 +293,15 @@ def chat_with_failover(
         except Exception as exc:
             _COOLDOWN_UNTIL[spec.name] = time.monotonic() + _COOLDOWN_S
             last_err = exc
-            logger.warning("Cloud provider %s failed: %s", spec.name, type(exc).__name__)
+            if isinstance(exc, httpx.HTTPStatusError):
+                logger.warning(
+                    "Cloud provider %s (%s) failed: HTTP %s",
+                    spec.name,
+                    model,
+                    exc.response.status_code,
+                )
+            else:
+                logger.warning("Cloud provider %s failed: %s", spec.name, type(exc).__name__)
 
     if allow_ollama:
         try:

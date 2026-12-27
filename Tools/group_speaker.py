@@ -579,12 +579,30 @@ def get_recent_mic_audio() -> np.ndarray:
         return np.concatenate(list(_AUDIO_RING), axis=0)
 
 
+_CENTROID_CACHE: dict[str, Any] = {"key": None, "data": None}
+
+
 def _load_voice_centroids(
     base_dir: Path | None = None,
 ) -> list[tuple[dict[str, Any], np.ndarray]]:
     boss_name = get_boss_name()
-    loaded: list[tuple[dict[str, Any], np.ndarray]] = []
     profiles = list_friend_profiles(base_dir=base_dir)
+    owner_npy = _owner_print_path()
+    sig_parts: list[tuple[str, int, int]] = []
+    for prof in profiles:
+        emb_file = Path(prof["path"]) / ".embedding.npy"
+        if emb_file.is_file():
+            st = emb_file.stat()
+            sig_parts.append((str(emb_file), st.st_mtime_ns, st.st_size))
+    if owner_npy.is_file():
+        st = owner_npy.stat()
+        sig_parts.append((str(owner_npy), st.st_mtime_ns, st.st_size))
+    cache_key = (str(base_dir or ""), boss_name, tuple(sig_parts))
+    with _LOCK:
+        if _CENTROID_CACHE["key"] == cache_key and _CENTROID_CACHE["data"] is not None:
+            return _CENTROID_CACHE["data"]
+
+    loaded: list[tuple[dict[str, Any], np.ndarray]] = []
     has_boss_folder = False
     for prof in profiles:
         emb_file = Path(prof["path"]) / ".embedding.npy"
@@ -599,7 +617,6 @@ def _load_voice_centroids(
         except Exception:
             continue
     # Fallback to owner.npy from Settings -> Your voice when no friends_voices/boss exists
-    owner_npy = _owner_print_path()
     if not has_boss_folder and owner_npy.is_file():
         try:
             vec = np.load(owner_npy).astype(np.float32)
@@ -619,6 +636,9 @@ def _load_voice_centroids(
                 )
         except Exception:
             pass
+    with _LOCK:
+        _CENTROID_CACHE["key"] = cache_key
+        _CENTROID_CACHE["data"] = loaded
     return loaded
 
 

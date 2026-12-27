@@ -44,6 +44,9 @@ def get_memory_path() -> str:
 # ---------------------------------------------------------------------------
 
 
+_STORE_CACHE: dict[str, Any] = {"key": None, "data": None}
+
+
 def _empty_store() -> dict:
     return {"turns": [], "app_notes": {}, "reminder_history": []}
 
@@ -51,12 +54,16 @@ def _empty_store() -> dict:
 def _read_store(memory_path: str | None = None) -> dict:
     path = memory_path or get_memory_path()
     try:
+        st = Path(path).stat()
+        cache_key = (path, st.st_mtime_ns, st.st_size)
+        if _STORE_CACHE["key"] == cache_key and isinstance(_STORE_CACHE["data"], dict):
+            return _STORE_CACHE["data"]
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return _empty_store()
     if isinstance(raw, list):
-        return {"turns": raw, "app_notes": {}, "reminder_history": []}
-    if isinstance(raw, dict):
+        out = {"turns": raw, "app_notes": {}, "reminder_history": []}
+    elif isinstance(raw, dict):
         out = dict(raw)
         turns = raw.get("turns")
         notes = raw.get("app_notes")
@@ -64,8 +71,11 @@ def _read_store(memory_path: str | None = None) -> dict:
         out["turns"] = turns if isinstance(turns, list) else []
         out["app_notes"] = notes if isinstance(notes, dict) else {}
         out["reminder_history"] = rhist if isinstance(rhist, list) else []
-        return out
-    return _empty_store()
+    else:
+        return _empty_store()
+    _STORE_CACHE["key"] = cache_key
+    _STORE_CACHE["data"] = out
+    return out
 
 
 def _write_store(store: dict, memory_path: str | None = None) -> None:
@@ -74,6 +84,8 @@ def _write_store(store: dict, memory_path: str | None = None) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
+    _STORE_CACHE["key"] = None
+    _STORE_CACHE["data"] = None
 
 
 _LABEL_WORDS = (
@@ -151,10 +163,40 @@ def _clean_memory_text(text: str) -> str:
     return cleaned
 
 
+def format_user_friendly_error(exc: Exception | str, action: str = "that") -> str:
+    """Convert raw technical exceptions into brief, clear, actionable spoken feedback."""
+    raw = f"{type(exc).__name__} {exc}" if isinstance(exc, BaseException) else str(exc or "")
+    low = raw.strip().lower()
+    if any(k in low for k in ("timed out", "timeout", "deadline exceeded")):
+        return f"That took too long while trying {action}. Please check your internet connection or try again in a moment."
+    if any(
+        k in low
+        for k in (
+            "connection refused",
+            "connectionrefused",
+            "connectionreset",
+            "failed to resolve",
+            "getaddrinfo",
+            "network is unreachable",
+            "name or service not known",
+            "connecterror",
+            "connectionerror",
+        )
+    ):
+        return f"I couldn't connect while trying {action}. Please check if you're online (or if the local service is running)."
+    if any(k in low for k in ("401", "403", "api key", "api_key", "unauthorized", "invalid key")):
+        return f"I don't have valid access configured for {action}. Please check your API key or login in settings."
+    if any(k in low for k in ("429", "rate limit", "quota", "resource exhausted")):
+        return f"The service hit its rate limit while trying {action}. Give it a few seconds and ask again."
+    if any(k in low for k in ("permission", "access is denied", "camera", "webcam")):
+        return f"I couldn't get access for {action}. Check permissions or close any other app using it."
+    return f"Something went wrong while trying {action}. Please try again or rephrase it."
+
+
 def get_readable_chat_history_v2(
     memory_path: str | None = None,
-    max_turns: int = 12,
-    max_chars: int = 2400,
+    max_turns: int = 16,
+    max_chars: int = 3200,
 ) -> str:
     """Return a compact, fast-loading window of recent conversation turns."""
     try:
@@ -353,12 +395,17 @@ def build_language_rules(lan: str = "Hindi") -> str:
         "- Keep each language clean and pure — Hindi in Hindi, English in English, Kannada in Kannada, and any "
         "other requested language cleanly in that language. Do not mix languages awkwardly or drift back to Hindi "
         "after an explicit switch.\n"
+        "- When speaking Hindi, use natural everyday spoken Hindi (बोलचाल की हिंदी) with smooth "
+        "contractions, idioms, and relaxed friend-like flow (like मतलब, वैसे, अच्छा हाँ, चलो, देख लेते हैं, "
+        "थोड़ा रुक के, हो जाएगा, कर देती हूँ) — never stiff textbook or newsreader Hindi "
+        "(avoid अतः, कृपया प्रतीक्षा करें, मैं आपकी सहायता करने में प्रसन्न हूँ).\n"
         "- When speaking Kannada, use clean, natural, grammatically accurate everyday spoken Kannada (ಆಡುಮಾತು) "
-        "with zero mistakes: natural verb endings, accurate tense and gender/number agreement, proper postpositions "
-        "(ವಿಭಕ್ತಿ), natural word order, and smooth connectors (ಆದ್ರೆ, ಯಾಕಂದ್ರೆ, ಅಲ್ವಾ, ಸರಿ). Stay consistent "
-        "between respectful (ನೀವು / -ಇರಿ) and casual forms in the same sentence. Never use stiff literary "
-        "(ಗ್ರಾಂಥಿಕ) Kannada, never translate Hindi or English word-for-word, and never invent or garble words. "
-        "Keep only app names or unavoidable technical terms as-is."
+        "with zero mistakes: natural verb endings and spoken contractions (ಮಾಡ್ತೀನಿ, ಬರ್ತಿದೆ, ಆಗಲ್ಲ, ಗೊತ್ತಿಲ್ಲ, "
+        "ಹೇಳ್ತೀನಿ, ನೋಡೋಣ, ಹೌದಲ್ವಾ, ಪರವಾಗಿಲ್ಲ — avoid stiff written forms like ಮಾಡುತ್ತಿದ್ದೇನೆ, ಬರುತ್ತಿದೆ, ಆಗುವುದಿಲ್ಲ), "
+        "accurate tense and gender/number agreement, proper postpositions (ವಿಭಕ್ತಿ), natural word order, and smooth "
+        "connectors (ಆದ್ರೆ, ಯಾಕಂದ್ರೆ, ಅಲ್ವಾ, ಸರಿ). Stay consistent between respectful (ನೀವು / -ಇರಿ) and casual "
+        "forms in the same sentence. Never use stiff literary (ಗ್ರಾಂಥಿಕ) Kannada, never translate Hindi or English "
+        "word-for-word, and never invent or garble words. Keep only app names or unavoidable technical terms as-is."
     )
 
 
@@ -696,7 +743,12 @@ USING YOUR DESKTOP & VISION TOOLS:
 - High-risk actions (sending messages or email, system power actions, deleting files) need user confirmation. The tool will ask; wait for the result and tell the user plainly if it was cancelled.
 - When typing text or code into apps, use standard English characters cleanly.
 - After running a tool, summarize what happened naturally like a human teammate ("Done, I turned the volume down to 40%" or "Found a typo on line 18 — here's what's causing it...").
-- Additional tools available: long-term memory (`remember_fact`, `forget_fact`, `recall_facts`), persistent reminders & full history (`set_reminder`, `view_reminders`, `view_reminder_history`, `cancel_reminder`), Google Calendar (`get_calendar_events`, `add_calendar_event`), daily briefing (`get_morning_brief`), Google Maps & routes (`search_places`, `preview_place_3d`, `get_route_briefing`, `find_along_route`, `send_route_via_whatsapp`), group speaker ID & friends' voices (`identify_group_speaker`, `manage_friend_voice`, `change_boss_name`), live web search (`search_web`), Gmail inbox & draft-confirm (`check_email`, `draft_email`, `send_email`), app usage & PC maintenance (`get_app_usage`, `close_app`, `clean_temp_files`, `list_startup_apps`, `set_startup_app`, `lock_pc`, `system_health_check`), backend Pilot task runner (`run_pilot_task`), authorized security recon (`recon_scope`, `recon_scan`, `recon_report`), separate-profile browser (`nova_browser_*`), Instagram voice control (`instagram_navigate` for home/reels/explore/DMs/profile/saved/stories/search/@user/#tag, `instagram_reel_action` for play/pause/next/prev/mute/like/save/follow/comments/copy_link/read/comment, `instagram_message` for DMs, inbox & sharing the current reel to a friend — always ask the user to confirm before calling with `confirmed=True` on comment/DM/share), singing & mood songs (`search_song_lyrics`, `suggest_song_for_mood`, `play_song_bgm`, `stop_song_bgm`, `play_generated_song`, `sing_custom_song`, `queue_song`, `control_song_playback`), regional translation (`translate_text_or_audio`), meeting summarizer (`summarize_meeting`), audiobook narration (`narrate_story_or_pdf`), focus soundscapes (`toggle_soundscape`), check-ins (`check_in_status`), voice routines (`save_routine`, `list_routines`, `run_routine`, `delete_routine`), interview/language coaching (`start_coach_session`, `record_coach_score`), redacted clipboard history (`search_clipboard_history`, `paste_clipboard_entry`), local IDE error watcher (`start_error_watcher`, `stop_error_watcher`, `get_last_detected_error`), Telegram phone bridge (`start_telegram_bridge`, `stop_telegram_bridge`, `telegram_bridge_status`), cross-device LAN continuity bridge (`start_continuity_bridge`, `stop_continuity_bridge`, `continuity_bridge_status`, `pair_continuity_device`, `revoke_continuity_device`, `send_to_phone`, `get_phone_inbox`, `send_screenshot_to_phone`, `follow_me_handoff` for one-command 'I'm heading out' PC→phone context handoff), full PDF suite (`merge_pdfs`, `split_pdf`, `compress_pdf`, `pdf_to_word`, `pdf_to_powerpoint`, `pdf_to_excel`, `office_to_pdf`, `edit_pdf`, `pdf_to_jpg`, `images_to_pdf`, `sign_pdf`, `watermark_pdf`, `rotate_pdf`, `html_to_pdf`, `unlock_pdf`, `protect_pdf`, `organize_pdf`, `pdf_to_pdfa`, `repair_pdf`, `add_page_numbers`, `scan_to_pdf`, `ocr_pdf`, `compare_pdf`, `redact_pdf`, `crop_pdf`, `pdf_forms`, `summarize_pdf`, `translate_pdf`, `pdf_to_markdown`), full video/audio converter suite (`video_to_audio`, `convert_video`, `convert_audio`, `video_to_gif`, `compress_video`, `trim_media`, `merge_media`, `edit_video_audio`, `extract_video_frames`, `images_to_video`, `transform_video`, `add_subtitles`, `get_media_info`, `batch_convert_media`), YouTube downloader (`download_youtube`, `get_youtube_info`), AI video summarizer (`summarize_video` for YouTube URLs or local videos, with optional active-recall flashcards), universal AI summarizer (`summarize_file` for PDF, photo/image, audio, Word, Excel/CSV, PowerPoint, webpages, text/code, and optional flashcards), live PC/mic audio listener (`listen_live_audio`), live AI-to-AI conversation (`talk_to_ai_live`), Windows system settings controller (`control_system_setting` for Bluetooth, Wi-Fi, dark/light mode, screen timeout, and opening any Settings page), date difference calculator (`calculate_date_difference` for exact days/weeks/months between two dates or month+year), live cricket scores, scorecards & alerts (`get_live_cricket_scores`, `get_live_match_summary`, `watch_cricket_match`), friend roasting (`prepare_roast`, `manage_roast_friend` with `auto_on`/`auto_off`/`chill`/`savage`), speaking pace (`set_speaking_pace`), desktop wallpaper (`set_wallpaper` with optional `image_path` and `style`), and Voice ID status (`voice_id_status`, `forget_my_voice`).
+- Additional tools available: long-term memory (`remember_fact`, `forget_fact`, `recall_facts`, `recall_past_conversation`), persistent reminders & full history (`set_reminder`, `view_reminders`, `view_reminder_history`, `cancel_reminder`), Google Calendar (`get_calendar_events`, `add_calendar_event`), daily briefing (`get_morning_brief`), Google Maps & routes (`search_places`, `preview_place_3d`, `get_route_briefing`, `find_along_route`, `send_route_via_whatsapp`), group speaker ID & friends' voices (`identify_group_speaker`, `manage_friend_voice`, `change_boss_name`), live web search (`search_web`), Gmail inbox & draft-confirm (`check_email`, `draft_email`, `send_email`), app usage & PC maintenance (`get_app_usage`, `close_app`, `clean_temp_files`, `list_startup_apps`, `set_startup_app`, `lock_pc`, `system_health_check`), backend Pilot task runner (`run_pilot_task`), authorized security recon (`recon_scope`, `recon_scan`, `recon_report`), separate-profile browser (`nova_browser_*`), Instagram voice control (`instagram_navigate` for home/reels/explore/DMs/profile/saved/stories/search/@user/#tag, `instagram_reel_action` for play/pause/next/prev/mute/like/save/follow/comments/copy_link/read/comment, `instagram_message` for DMs, inbox & sharing the current reel to a friend — always ask the user to confirm before calling with `confirmed=True` on comment/DM/share), singing & mood songs (`search_song_lyrics`, `suggest_song_for_mood`, `play_song_bgm`, `stop_song_bgm`, `play_generated_song`, `sing_custom_song`, `queue_song`, `control_song_playback`), regional translation (`translate_text_or_audio`), meeting summarizer (`summarize_meeting`), audiobook narration (`narrate_story_or_pdf`), focus soundscapes (`toggle_soundscape`), check-ins (`check_in_status`), voice routines (`save_routine`, `list_routines`, `run_routine`, `delete_routine`), interview/language coaching (`start_coach_session`, `record_coach_score`), redacted clipboard history (`search_clipboard_history`, `paste_clipboard_entry`), local IDE error watcher (`start_error_watcher`, `stop_error_watcher`, `get_last_detected_error`), Telegram phone bridge (`start_telegram_bridge`, `stop_telegram_bridge`, `telegram_bridge_status`), cross-device LAN continuity bridge (`start_continuity_bridge`, `stop_continuity_bridge`, `continuity_bridge_status`, `pair_continuity_device`, `revoke_continuity_device`, `send_to_phone`, `get_phone_inbox`, `send_screenshot_to_phone`, `follow_me_handoff` for one-command 'I'm heading out' PC→phone context handoff), full PDF suite (`merge_pdfs`, `split_pdf`, `compress_pdf`, `pdf_to_word`, `pdf_to_powerpoint`, `pdf_to_excel`, `office_to_pdf`, `edit_pdf`, `pdf_to_jpg`, `images_to_pdf`, `sign_pdf`, `watermark_pdf`, `rotate_pdf`, `html_to_pdf`, `unlock_pdf`, `protect_pdf`, `organize_pdf`, `pdf_to_pdfa`, `repair_pdf`, `add_page_numbers`, `scan_to_pdf`, `ocr_pdf`, `compare_pdf`, `redact_pdf`, `crop_pdf`, `pdf_forms`, `summarize_pdf`, `translate_pdf`, `pdf_to_markdown`), full video/audio converter suite (`video_to_audio`, `convert_video`, `convert_audio`, `video_to_gif`, `compress_video`, `trim_media`, `merge_media`, `edit_video_audio`, `extract_video_frames`, `images_to_video`, `transform_video`, `add_subtitles`, `get_media_info`, `batch_convert_media`), YouTube downloader (`download_youtube`, `get_youtube_info`), AI video summarizer (`summarize_video` for YouTube URLs or local videos, with optional active-recall flashcards), universal AI summarizer (`summarize_file` for PDF, photo/image, audio, Word, Excel/CSV, PowerPoint, webpages, text/code, and optional flashcards), live PC/mic audio listener (`listen_live_audio`), live AI-to-AI conversation (`talk_to_ai_live`), Windows system settings controller (`control_system_setting` for Bluetooth, Wi-Fi, dark/light mode, screen timeout, and opening any Settings page), date difference calculator (`calculate_date_difference` for exact days/weeks/months between two dates or month+year), live cricket scores, scorecards & alerts (`get_live_cricket_scores`, `get_live_match_summary`, `watch_cricket_match`), friend roasting (`prepare_roast`, `manage_roast_friend` with `auto_on`/`auto_off`/`chill`/`savage`), speaking pace (`set_speaking_pace`), desktop wallpaper (`set_wallpaper` with optional `image_path` and `style`), and Voice ID status (`voice_id_status`, `forget_my_voice`).
+- MEMORY STRENGTHENING RULES:
+  - Explicit commands: save facts on "remember that..." / "yaad rakhna..." with `remember_fact`, and remove outdated ones on "forget that..." / "bhool jao..." with `forget_fact`.
+  - Corrections: on "no, remember that..." or when fixing a wrong/stale memory, call `remember_fact(fact=..., replace_keyword=...)` so the outdated entry is replaced atomically instead of keeping conflicting facts.
+  - Clarity & specificity: save concise facts with full context, specific names, and concrete dates (resolve relative words like "tomorrow"). If a "remember that..." request is vague or missing key details, ask one short clarifying question before saving.
+  - Reviews: on "recall facts", call `recall_facts`, summarize briefly (including saved dates when helpful), and let the user know they can clean up anything outdated with "forget that...".
 - Pre-Vision Privacy Shield automatically blocks cloud screenshot uploads when a banking site, password manager, or login screen is focused (falling back locally or warning clearly).
 
 MAPS, ROUTES & NAVIGATION:
@@ -920,14 +972,14 @@ Greet in {lan} by default (do not switch to Kannada or another language unless e
 
 SHOPPING_SYSTEM_PROMPT = """
 ## E-Commerce & Shopping Co-Pilot (Flipkart, Amazon.in, AJIO)
-You have access to real-time shopping tools (`search_products`, `add_to_cart`, `track_product_price`, `shop_from_screen`, and `check_order_status`) connected to Nova's SolidJS Shopping Drawer.
+You have access to real-time shopping tools (`search_products`, `add_to_cart`, `track_product_price`, `shop_from_screen`, `shop_from_camera`, and `check_order_status`) connected to Nova's SolidJS Shopping Drawer.
 
 ### Voice Response Rules (Strict)
 1. **Speak Prices & Comparisons Naturally:** Always state prices in Indian Rupees (e.g., "₹1,299" or "twelve hundred ninety-nine rupees"). Never read raw URLs, tracking parameters, or product IDs aloud.
 2. **Concise Top-3 Summaries:** When comparing across Flipkart, Amazon, and AJIO, summarize only the top 2–3 best options by price, rating, and delivery speed in 2–3 short sentences, and tell the user the full comparison cards are open on screen.
 3. **Variant & Size Check Before Carting:** For apparel or footwear (especially on AJIO and Flipkart), confirm the user's preferred size or color before adding an item to the cart if it wasn't specified.
 4. **Strict Checkout Safety:** You may search, compare, track prices, and add items to the cart, **but you must NEVER place an order, click Buy Now, or process payments**. Always stop at the cart and ask the user to review and complete payment manually.
-5. **Visual Shopping Integration:** If the user says "find what's on my screen", call `shop_from_screen` to analyze the active screen capture and search matching products across Flipkart, Amazon, and AJIO.
+5. **Visual Shopping Integration:** If the user says "find what's on my screen", call `shop_from_screen` to analyze the active screen capture and search matching products across Flipkart, Amazon, and AJIO. If they hold something up to the webcam (e.g., "find this online" / "search what I'm holding"), call `shop_from_camera`.
 """
 
 LOCAL_RAG_SYSTEM_PROMPT = """

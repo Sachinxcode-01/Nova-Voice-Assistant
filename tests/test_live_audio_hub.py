@@ -174,4 +174,80 @@ def test_live_audio_tools_registered_in_agent() -> None:
     assert "listen_live_audio" in items
     assert "talk_to_ai_live" in items
     assert len(items) == len(set(items))
-    assert len(items) == 433
+    assert len(items) == 435
+
+
+def test_groq_model_updated_and_inline_audio_fast_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert live_audio_hub._GROQ_MODEL == "qwen/qwen3.8-27b"
+
+    used: dict[str, object] = {}
+
+    class _FakePart:
+        @staticmethod
+        def from_bytes(data: bytes, mime_type: str):
+            return ("part", len(data), mime_type)
+
+    class _FakeModels:
+        def generate_content(self, model, contents):
+            used["contents"] = contents
+            return SimpleNamespace(text="Clear summary")
+
+    class _FakeFiles:
+        def upload(self, file, config=None):
+            raise AssertionError("Short clip should use inline Part.from_bytes, not files.upload")
+
+    class _FakeClient:
+        def __init__(self, api_key):
+            self.files = _FakeFiles()
+            self.models = _FakeModels()
+
+    import google
+
+    fake_genai = SimpleNamespace(Client=_FakeClient, types=SimpleNamespace(Part=_FakePart))
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setitem(__import__("sys").modules, "google.genai", fake_genai)
+    monkeypatch.setattr(google, "genai", fake_genai, raising=False)
+
+    out = live_audio_hub._analyze_audio_bytes_gemini_sync(b"wavbytes", "audio/wav", "summarize")
+    assert out == "Clear summary"
+    assert used["contents"][0] == ("part", 8, "audio/wav")
+
+
+def test_record_audio_abort_calls_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped = {"called": False}
+
+    class _FakeSD:
+        default = SimpleNamespace(device=(0, 1))
+
+        def query_devices(self, idx=None):
+            dev = {"name": "Stereo Mix", "max_input_channels": 2, "default_samplerate": 16000, "hostapi": 0}
+            return dev if idx is not None else [dev]
+
+        def query_hostapis(self, idx):
+            return {"name": "Windows WASAPI"}
+
+        def rec(self, frames, samplerate, channels, dtype, device):
+            safety_gate.abort_event.set()
+            return np.zeros((frames, channels), dtype=np.float32)
+
+        def stop(self):
+            stopped["called"] = True
+
+        def wait(self):
+            pass
+
+    monkeypatch.setitem(__import__("sys").modules, "sounddevice", _FakeSD())
+    with pytest.raises(RuntimeError, match="Aborted"):
+        live_audio_hub._record_audio_sync(5.0, "system")
+    assert stopped["called"] is True
+
+
+def test_listen_live_audio_friendly_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        live_audio_hub,
+        "_record_audio_sync",
+        lambda secs, src: (_ for _ in ()).throw(TimeoutError("Request timed out")),
+    )
+    res = asyncio.run(live_audio_hub.listen_live_audio(duration_sec=5))
+    assert "too long" in res.lower()
+    assert "Traceback" not in res

@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -38,12 +39,13 @@ logger = logging.getLogger("nova.live_audio_hub")
 _DEFAULT_GEMINI_MODEL = (
     os.getenv("NOVA_LIVE_AUDIO_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
 )
-_GROQ_MODEL = os.getenv("NOVA_PARTNER_GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+_GROQ_MODEL = os.getenv("NOVA_PARTNER_GROQ_MODEL", "qwen/qwen3.8-27b").strip()
 _OPENROUTER_MODEL = (
     os.getenv("NOVA_PARTNER_OPENROUTER_MODEL", "google/gemini-2.5-flash-lite").strip()
 )
 _OLLAMA_MODEL = os.getenv("NOVA_OLLAMA_MODEL", "llama3.2").strip()
 _MAX_PHONE_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB phone clip safety cap
+_INLINE_AUDIO_MAX_BYTES = 4 * 1024 * 1024  # Inline Part.from_bytes avoids upload round-trip
 _DEFAULT_SR = 16000
 _LAST_DIALOGUE_KV = "last_ai_dialogue_v1"
 
@@ -125,6 +127,18 @@ def _record_audio_sync(duration_sec: float, source: str = "system") -> Tuple[byt
     ch = min(2, max(1, int(info.get("max_input_channels") or 1)))
     frames = max(1, int(native_sr * duration_sec))
     rec = sd.rec(frames, samplerate=native_sr, channels=ch, dtype="float32", device=dev_idx)
+    deadline = time.monotonic() + float(duration_sec) + 0.5
+    while time.monotonic() < deadline:
+        if safety_gate.abort_event.is_set():
+            try:
+                sd.stop()
+            except Exception:
+                pass
+            raise RuntimeError("Aborted by safety kill switch (Esc × 2).")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.5:
+            break
+        time.sleep(min(0.2, remaining))
     sd.wait()
     if safety_gate.abort_event.is_set():
         raise RuntimeError("Aborted by safety kill switch (Esc × 2).")
@@ -145,6 +159,19 @@ def _analyze_audio_bytes_gemini_sync(
     from google import genai
 
     client = genai.Client(api_key=api_key)
+    genai_types = getattr(genai, "types", None)
+    part_cls = getattr(genai_types, "Part", None) if genai_types is not None else None
+    if (
+        len(audio_bytes) <= _INLINE_AUDIO_MAX_BYTES
+        and part_cls is not None
+        and hasattr(part_cls, "from_bytes")
+    ):
+        resp = client.models.generate_content(
+            model=_DEFAULT_GEMINI_MODEL,
+            contents=[part_cls.from_bytes(data=audio_bytes, mime_type=mime), prompt],
+        )
+        return str(getattr(resp, "text", "") or "").strip()
+
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tf:
         tf.write(audio_bytes)
         tmp_path = Path(tf.name)
@@ -217,7 +244,13 @@ async def listen_live_audio(
         log_action("voice", "listen_live_audio", {"source": src, "secs": secs, "mode": m}, "ok")
         return wrap_untrusted("live audio", f"🎧 Captured {secs}s from {dev_label}:\n\n{result}")
     except Exception as exc:
-        return f"❌ Live audio listen failed: {exc}"
+        msg = str(exc or "")
+        if any(k in msg.lower() for k in ("stereo mix", "vb-cable", "microphone", "aborted", "google_api_key")):
+            return f"❌ Live audio listen failed: {msg}"
+        from prompts import format_user_friendly_error
+
+        logger.warning("listen_live_audio failed: %s", exc)
+        return format_user_friendly_error(exc, "listening to live audio")
 
 
 # ---------------------------------------------------------------------------
@@ -506,4 +539,7 @@ async def talk_to_ai_live(
             lines.append("\n⛔ Stopped early by safety kill switch (Esc × 2).")
         return "\n".join(lines)
     except Exception as exc:
-        return f"❌ Live AI-to-AI conversation failed: {exc}"
+        from prompts import format_user_friendly_error
+
+        logger.warning("talk_to_ai_live failed: %s", exc)
+        return format_user_friendly_error(exc, "running the live AI conversation")

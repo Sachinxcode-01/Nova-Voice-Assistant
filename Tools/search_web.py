@@ -6,6 +6,7 @@ Agar user ko browser mein kholna ho to `open_in_browser=True` pass karo.
 
 from __future__ import annotations
 
+import asyncio
 import html
 import os
 import re
@@ -81,7 +82,7 @@ async def search_web(query: str, open_in_browser: bool = False) -> str:
     if open_in_browser:
         url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(q)}"
         try:
-            webbrowser.open_new_tab(url)
+            await asyncio.to_thread(webbrowser.open_new_tab, url)
             return f"✅ '{q}' ke liye browser mein search open kar diya hai."
         except Exception as exc:
             return f"❌ Browser open karne mein error: {exc}"
@@ -91,17 +92,19 @@ async def search_web(query: str, open_in_browser: bool = False) -> str:
     human_core.on_tool_start("search_web", {"query": q})
     source = "Tavily"
     try:
-        hits = _search_tavily(q)
+        hits = await asyncio.to_thread(_search_tavily, q)
     except Exception:
         source = "DuckDuckGo"
         try:
-            hits = _search_ddg(q)
+            hits = await asyncio.to_thread(_search_ddg, q)
         except Exception:
             url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(q)}"
-            webbrowser.open_new_tab(url)
+            await asyncio.to_thread(webbrowser.open_new_tab, url)
             return f"⚠️ Live search fail hua, isliye '{q}' browser mein khol diya."
 
-    log_action("voice", "search_web", {"query": q, "source": source}, f"{len(hits)} hits")
+    await asyncio.to_thread(
+        log_action, "voice", "search_web", {"query": q, "source": source}, f"{len(hits)} hits"
+    )
     if not hits:
         return f"ℹ️ '{q}' ke liye koi result nahi mila."
     return wrap_untrusted(f"{source} web search", hits)

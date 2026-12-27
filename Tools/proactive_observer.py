@@ -234,6 +234,16 @@ class ProactiveObserver:
             if not self._enabled or night or busy or idle_s > self._afk_idle_s:
                 return None
 
+            # Never interrupt an active voice/video call or meeting.
+            if title:
+                try:
+                    from Tools.proactive_presence import classify_window
+
+                    if classify_window(title) == "call":
+                        return None
+                except Exception:
+                    pass
+
             if (ts - self._last_nudge_time) < self._nudge_cooldown:
                 return None
 

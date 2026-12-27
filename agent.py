@@ -580,7 +580,12 @@ from Tools.google_maps_tool import (
     search_places,
     send_route_via_whatsapp,
 )
-from Tools.memory_bank import forget_fact, recall_facts, remember_fact
+from Tools.memory_bank import (
+    forget_fact,
+    recall_facts,
+    recall_past_conversation,
+    remember_fact,
+)
 from Tools.nova_store import (
     archive_memory_turns,
     is_own_echo,
@@ -674,6 +679,7 @@ from Tools.ecommerce_tool import (
     add_to_cart,
     check_order_status,
     search_products,
+    shop_from_camera,
     shop_from_screen,
     track_product_price,
 )
@@ -1171,6 +1177,7 @@ class UltimateAdvancedNova(Agent):
             remember_fact,
             forget_fact,
             recall_facts,
+            recall_past_conversation,
             get_calendar_events,
             add_calendar_event,
             get_morning_brief,
@@ -1212,6 +1219,7 @@ class UltimateAdvancedNova(Agent):
             add_to_cart,
             track_product_price,
             shop_from_screen,
+            shop_from_camera,
             check_order_status,
             # Proactive observer & long-term episodic story memory
             set_proactive_nudges,
@@ -2930,14 +2938,30 @@ async def entrypoint(ctx: agents.JobContext):
                     res_txt = redact(str(getattr(out_obj, "output", "") or "Done"))[
                         :400
                     ]
-                    log_action("voice", name, args[:200], res_txt)
+                    log_args = args[:200]
                     try:
                         _parsed_args = json.loads(args) if args else {}
                         if not isinstance(_parsed_args, dict):
                             _parsed_args = {}
-                        human_core.on_tool_start(name, _parsed_args, skip_filler=True)
                     except Exception:
-                        pass
+                        _parsed_args = {}
+
+                    def _record_tool_bg(
+                        _name: str = name,
+                        _args_str: str = log_args,
+                        _res: str = res_txt,
+                        _pargs: dict[str, Any] = _parsed_args,
+                    ) -> None:
+                        try:
+                            log_action("voice", _name, _args_str, _res)
+                        except Exception:
+                            pass
+                        try:
+                            human_core.on_tool_start(_name, _pargs, skip_filler=True)
+                        except Exception:
+                            pass
+
+                    asyncio.create_task(asyncio.to_thread(_record_tool_bg))
                     print(_format_tool_log(name, args, res_txt), flush=True)
                     asyncio.create_task(
                         agent._emit_bridge_event(
@@ -3212,29 +3236,55 @@ async def entrypoint(ctx: agents.JobContext):
                     ts_lbl = datetime.now().strftime("%H:%M:%S")
                     if role == "user":
                         record_user_utterance_for_time_guard(clean_text)
-                        _spk_name = ""
-                        _spk_is_boss = False
                         _prev_spk = get_active_speaker()
+                        _spk_name = str(_prev_spk.get("name") or "")
+                        _spk_is_boss = bool(_prev_spk.get("is_boss"))
+                        _need_instr_refresh = False
                         try:
                             _turn_audio = get_recent_mic_audio()
-                            _spk = update_active_speaker(
-                                text=clean_text, audio=_turn_audio
-                            )
                             clear_mic_audio()
-                            _spk_name = str(_spk.get("name") or "")
-                            _spk_is_boss = bool(_spk.get("is_boss"))
-                            if _spk_name != _prev_spk.get(
-                                "name"
-                            ) or _spk_is_boss != bool(_prev_spk.get("is_boss")):
-                                _need_instr_refresh = True
-                            if _spk.get("source") in ("voice", "intro"):
-                                print(
-                                    f"🗣️ [SPEAKER] {_spk['name']} ({'Boss' if _spk.get('is_boss') else 'friend'}, via {_spk['source']})",
-                                    flush=True,
-                                )
+
+                            async def _identify_speaker_bg(
+                                _txt: str = clean_text,
+                                _aud: Any = _turn_audio,
+                                _prev_name: str = _spk_name,
+                                _prev_boss: bool = _spk_is_boss,
+                            ) -> None:
+                                try:
+                                    _spk = await asyncio.to_thread(
+                                        update_active_speaker,
+                                        text=_txt,
+                                        audio=_aud,
+                                    )
+                                    _new_name = str(_spk.get("name") or "")
+                                    _new_boss = bool(_spk.get("is_boss"))
+                                    if _spk.get("source") in ("voice", "intro"):
+                                        print(
+                                            f"🗣️ [SPEAKER] {_spk['name']} ({'Boss' if _new_boss else 'friend'}, via {_spk['source']})",
+                                            flush=True,
+                                        )
+                                    if (
+                                        _new_name != _prev_name
+                                        or _new_boss != _prev_boss
+                                    ):
+                                        _spk_instr = build_agent_instruction(
+                                            app_notes_state.get("title") or "",
+                                            emotion_context=agent._emotion.format_prompt_block(),
+                                            night_context=agent._night_mode.format_prompt_block(),
+                                            presence_context=agent._presence.format_presence_block(),
+                                            auto_roast_context=format_auto_roast_block(),
+                                            proactive_context=proactive_presence.format_prompt_block(),
+                                            emotion_engine_obj=agent._emotion,
+                                        )
+                                        await _queue_instruction_update(
+                                            _spk_instr, force=True
+                                        )
+                                except Exception:
+                                    pass
+
+                            asyncio.create_task(_identify_speaker_bg())
                         except Exception:
                             pass
-                        _need_instr_refresh = False
                         _prev_assistant_text = str(idle.get("assistant_text") or "")
                         _claim_info = None
                         try:
@@ -3448,8 +3498,8 @@ async def entrypoint(ctx: agents.JobContext):
                         remember_said(clean_text)
                     # Formatted chat turn is printed via bridge /agent/event -> _log_chat_turn
                     session_turns.append({"role": role, "content": clean_text})
-                    if len(session_turns) > 60:
-                        del session_turns[:-60]
+                    if len(session_turns) > 120:
+                        del session_turns[:-120]
                     agent.append_memory_turn(role, clean_text)
                     asyncio.create_task(
                         agent._emit_bridge_event(
@@ -3907,7 +3957,13 @@ async def entrypoint(ctx: agents.JobContext):
                 waiter.cancel()
             await asyncio.gather(*waiters, return_exceptions=True)
 
-            human_core.on_session_closing(list(session_turns))
+            def _close_human_core() -> None:
+                human_core.on_session_closing(list(session_turns))
+
+            try:
+                await asyncio.wait_for(asyncio.to_thread(_close_human_core), timeout=5.0)
+            except Exception:
+                pass
             idle_stop.set()
             idle_task.cancel()
             notes_stop.set()

@@ -1159,10 +1159,13 @@ class HybridScreenAnalyzer:
         except Exception as e:
             if ui:
                 ui.error(str(e))
+            logger.warning("Screen analysis failed: %s", e)
+            from prompts import format_user_friendly_error
+
             return {
                 "ok": False,
                 "error": str(e),
-                "analysis": f"Unexpected screen analysis error: {e}",
+                "analysis": format_user_friendly_error(e, "reading your screen"),
             }
 
     async def run(self, query: str) -> str:

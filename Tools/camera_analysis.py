@@ -938,7 +938,10 @@ class OllamaVisionAnalyzer:
         except Exception as e:
             if ui:
                 ui.error(str(e))
-            return f"Unexpected camera analysis error: {e}"
+            logging.getLogger(__name__).warning("Camera analysis failed: %s", e)
+            from prompts import format_user_friendly_error
+
+            return format_user_friendly_error(e, "looking through your camera")
 
 
 # ─────────────────────────────────────────────

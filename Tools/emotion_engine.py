@@ -118,9 +118,10 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"sob(?:bing)?|devastated|grief|passed\s+away|funeral|rough\s+day|"
             r"bad\s+day|feeling\s+(?:(?:so|very|really|super|pretty|kinda|kind\s+of|a\s+bit|a\s+little|a|too)\s+){0,3}(?:down|low|blue|empty|broken|hopeless|awful|terrible)|"
             r"not\s+(?:okay|ok|fine|doing\s+well)|failed|disappointed|hurt\s+so|"
-            r"udaas|dukhi|dukh|bura\s+lag|rona\s+aa|ro\s+rah[ai]|mood\s+off|"
-            r"haar\s+gaya|haar\s+gayi|bejaar|bejar|bejaru|dukkha|aluthidini|"
-            r"manasige\s+kasta|sari\s+illa)\b|"
+            r"broken\s+inside|empty\s+inside|feel\s+like\s+giving\s+up|"
+            r"udaas|dukhi|dukh|bura\s+lag|rona\s+aa|ro\s+rah[ai]|ro\s+dung[ai]|mood\s+off|"
+            r"mann\s+nahi\s+lag|haar\s+gaya|haar\s+gayi|bejaar|bejar|bejaru|dukkha|aluthidini|"
+            r"bejar\s+agtide|thumba\s+bejaar|kasta\s+aagtide|manasilla|manasige\s+kasta|sari\s+illa)\b|"
             r"(?:उदास|दुखी|दुःख|रो\s*रहा|रो\s*रही|बुरा\s*लग|मूड\s*ऑफ|हार\s*गया|"
             r"ಬೇಜಾರು|ದುಃಖ|ಅಳುತ್ತಿದ್ದೀನಿ|ಮನಸ್ಸಿಗೆ\s*ಕಷ್ಟ|ಚೆನ್ನಾಗಿಲ್ಲ))",
             re.I,
@@ -145,9 +146,9 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
         re.compile(
             r"(?:\b(?:anxious|anxiety|panic|panicking|scared|terrified|afraid|fear|"
             r"nervous|worried|worrying|dreading|what\s+if|heart\s+racing|can'?t\s+breathe|"
-            r"overthinking|freaking\s+out|shaking|"
-            r"dar\s+lag|ghabrahat|ghabra\s+rah|chinta|fatt\s+rahi|tension\s+ho|"
-            r"bhaya|bhayavagutte|gabarike)\b|"
+            r"overthinking|freaking\s+out|freaked\s+out|heart\s+is\s+pounding|shaking|"
+            r"dar\s+lag|ghabrahat|ghabra\s+rah|chinta|fatt\s+rahi|dil\s+dhadak\s+raha|tension\s+ho|"
+            r"bhaya|bhayavagutte|bhaya\s+aagtide|gabarike)\b|"
             r"(?:डर\s*लग|घबराहट|घबरा\s*रहा|चिंता|टेंशन|ಭಯ|ಗಾಬರಿ|ಚಿಂತೆ))",
             re.I,
         ),
@@ -159,8 +160,9 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"(?:\b(?:angry|furious|pissed|mad\s+at|so\s+mad|livid|enraged|hate\s+(?:this|it|him|her)|"
             r"frustrated|frustrating|annoyed|annoying|irritated|fed\s+up|sick\s+of|"
             r"ridiculous|unfair|bullshit|wtf|damn\s+it|stupid\s+bug|"
-            r"gussa|gussaa|dimag\s+kharab|pak\s+gaya|bhadak|bakwas|pagal\s+ho\s+gaya|"
-            r"kopa|kopavagutte|thale\s+ketta|sari\s+agalla|saaku\s+appa)\b|"
+            r"sick\s+and\s+tired|losing\s+my\s+mind|"
+            r"gussa|gussaa|dimag\s+kharab|pak\s+gaya|bhadak|bakwas|kya\s+bakwas|had\s+ho\s+gayi|pagal\s+ho\s+gaya|"
+            r"kopa|kopavagutte|thale\s+ketta|tala\s+ketide|sari\s+agalla|saaku\s+appa)\b|"
             r"(?:गुस्सा|दिमाग\s*खराब|बकवास|चिढ़|परेशान\s*हो\s*गया|"
             r"ಕೋಪ|ತಲೆ\s*ಕೆಟ್ಟಿದೆ|ಸಾಕು\s*ಪ್ಪಾ))",
             re.I,
@@ -173,9 +175,10 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"(?:\b(?:stressed|stress|overwhelmed|exhausted|burned\s+out|burnout|"
             r"so\s+tired|dead\s+tired|drained|wiped\s+out|sleepless|can'?t\s+sleep|"
             r"insomnia|headache|deadline|too\s+much\s+work|drowning\s+in|"
-            r"thak\s+gaya|thak\s+gayi|bahut\s+thak|neend\s+aa|sir\s+dard|pareshan|"
-            r"bahut\s+pressure|kaam\s+ka\s+bojh|"
-            r"sustu|sustagide|thale\s+novu|nidde\s+bar|tumba\s+kelasa)\b|"
+            r"overloaded|running\s+on\s+empty|"
+            r"thak\s+gaya|thak\s+gayi|thak\s+ke\s+choor|bahut\s+thak|neend\s+aa|sir\s+dard|pareshan|"
+            r"dimag\s+ka\s+dahi|bahut\s+load|bahut\s+pressure|kaam\s+ka\s+bojh|"
+            r"sustu|sustagide|thale\s+novu|tala\s+novu|nidde\s+bar|nidde\s+bartilla|tumba\s+kelasa)\b|"
             r"(?:थक\s*गया|थक\s*गई|बहुत\s*थक|परेशान|सिर\s*दर्द|तनाव|नींद|"
             r"ಸುಸ್ತು|ತಲೆನೋವು|ಒತ್ತಡ|ನಿದ್ದೆ\s*ಬರ್ತಿಲ್ಲ))",
             re.I,
@@ -239,9 +242,10 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
         re.compile(
             r"(?:\b(?:thank\s+you\s+so\s+much|thanks\s+a\s+lot|grateful|appreciate\s+you|"
             r"love\s+you|you'?re\s+the\s+best|you\s+always\s+help|sweet\s+of\s+you|"
-            r"so\s+kind|proud\s+of\s+you|good\s+friend|bestie|hug|"
-            r"shukriya|dhanyavaad|bahut\s+pyaara|dil\s+se\s+thanks|acha\s+dost|"
-            r"dhanyavada|tumba\s+thanks|olle\s+dost)\b|"
+            r"so\s+kind|proud\s+of\s+you|good\s+friend|bestie|hug|means\s+a\s+lot|"
+            r"shukriya|dhanyavaad|dil\s+se\s+shukriya|bahut\s+pyaara|dil\s+se\s+thanks|acha\s+dost|"
+            r"tu\s+best\s+hai|tum\s+best\s+ho|"
+            r"dhanyavada|tumba\s+thanks|olle\s+dost|neeve\s+best)\b|"
             r"(?:शुक्रिया|धन्यवाद|प्यारा|अच्छा\s*दोस्त|ಧನ್ಯವಾದ|ತುಂಬಾ\s*ಥ್ಯಾಂಕ್ಸ್))",
             re.I,
         ),
@@ -251,9 +255,9 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
         0.7,
         re.compile(
             r"(?:\b(?:confused|don'?t\s+understand|not\s+sure|lost|stuck|clueless|"
-            r"doesn'?t\s+make\s+sense|what\s+do\s+i\s+do|help\s+me\s+understand|"
-            r"samajh\s+nahi|confuse\s+ho|pata\s+nahi\s+kya|"
-            r"artha\s+agti\s*illa|artha\s+agalla|gottagti\s*illa|gondala)\b|"
+            r"doesn'?t\s+make\s+sense|what\s+do\s+i\s+do|help\s+me\s+understand|drawing\s+a\s+blank|"
+            r"samajh\s+nahi|palle\s+nahi\s+pad|sir\s+ke\s+upar\s+se|confuse\s+ho|pata\s+nahi\s+kya|"
+            r"artha\s+agti\s*illa|artha\s+agalla|yenu\s+artha\s+aagtilla|gottagti\s*illa|gondala)\b|"
             r"(?:समझ\s*नहीं|पता\s*नहीं\s*क्या|कन्फ्यूज़|ಅರ್ಥ\s*ಆಗ್ತಿಲ್ಲ|ಗೊತ್ತಾಗ್ತಿಲ್ಲ|ಗೊಂದಲ))",
             re.I,
         ),
@@ -539,6 +543,9 @@ def _compute_trajectory(history: List[Tuple[float, str, float]]) -> str:
         return "steady"
     v_curr = _VALENCE.get(curr_mood, 0.0)
     v_prev = _VALENCE.get(prev_mood, 0.0)
+    # Returning from a prior positive mood to calm neutral is normal baseline decay, not worsening.
+    if curr_mood == "neutral" and v_prev > 0.0:
+        return "steady"
     delta = v_curr - v_prev
     if delta >= 0.45:
         return "improving"

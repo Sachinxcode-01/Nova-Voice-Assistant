@@ -1530,6 +1530,31 @@ def parse_visual_product_keywords(analysis_text: str) -> dict[str, Any]:
     }
 
 
+_VISUAL_PRODUCT_PROMPT = (
+    "Identify the main purchasable product visible right now. "
+    "Respond ONLY with a compact JSON object with keys: "
+    '{"product_type": "", "brand": "", "color": "", "style": "", "search_query": ""}. '
+    "Keep search_query under 6 words suitable for searching on Flipkart, Amazon India, or AJIO. "
+    "If no product is visible, leave search_query empty."
+)
+
+
+async def _identify_and_shop_from_text(
+    raw_analysis: str,
+    stores: Optional[list[str]],
+    source_label: str,
+) -> str:
+    parsed = parse_visual_product_keywords(raw_analysis)
+    query = parsed["search_query"]
+    if not query:
+        return (
+            f"I couldn't spot a clear product on your {source_label}. "
+            "Tell me what item you'd like to search for."
+        )
+    res = await search_products_impl(query, stores=stores)
+    return f"Spotted {query} on your {source_label}. {res.get('spokenSummary', '')}"
+
+
 @function_tool()
 async def shop_from_screen(stores: Optional[list[str]] = None) -> str:
     """Capture the active screen with Nova Vision, identify the product, and compare prices.
@@ -1537,30 +1562,59 @@ async def shop_from_screen(stores: Optional[list[str]] = None) -> str:
     Args:
         stores: Subset of ["flipkart", "amazon", "ajio"]. Defaults to all three.
     """
+    from prompts import format_user_friendly_error
     from Tools.screen_analyzer import _analyzer
     from Tools.thinking_filler import play_thinking_filler
 
     play_thinking_filler("ecommerce")
-    prompt = (
-        "Identify the main purchasable product visible on screen right now. "
-        "Respond ONLY with a compact JSON object with keys: "
-        '{"product_type": "", "brand": "", "color": "", "style": "", "search_query": ""}. '
-        "Keep search_query under 6 words suitable for searching on Flipkart, Amazon India, or AJIO. "
-        "If no product is visible, leave search_query empty."
-    )
     try:
-        vis = await _analyzer.analyze_detailed(query=prompt, show_ui=False)
+        vis = await _analyzer.analyze_detailed(query=_VISUAL_PRODUCT_PROMPT, show_ui=False)
     except Exception as exc:
-        return f"I couldn't inspect your screen right now: {exc}"
+        logger.warning("shop_from_screen vision failed: %s", exc)
+        return format_user_friendly_error(exc, "inspecting your screen")
 
-    raw = str(vis.get("analysis") or "")
-    parsed = parse_visual_product_keywords(raw)
-    query = parsed["search_query"]
-    if not query:
-        return "I couldn't spot a clear product on your screen. Tell me what item you'd like to search for."
+    if vis.get("ok") is False or vis.get("privacy_blocked"):
+        return str(vis.get("analysis") or "I couldn't inspect your screen right now.")
+    return await _identify_and_shop_from_text(
+        str(vis.get("analysis") or ""), stores, "screen"
+    )
 
-    res = await search_products_impl(query, stores=stores)
-    return f"Spotted {query} on your screen. {res.get('spokenSummary', '')}"
+
+_CAMERA_ERROR_PREFIXES = (
+    "camera capture failed",
+    "camera analysis needs",
+    "ollama not running",
+    "cancelled.",
+    "something went wrong",
+    "i couldn't connect",
+    "i couldn't get access",
+    "i don't have valid access",
+    "that took too long",
+    "the service hit its rate limit",
+)
+
+
+@function_tool()
+async def shop_from_camera(stores: Optional[list[str]] = None) -> str:
+    """Capture the webcam, identify the object the user is holding, and compare prices online.
+
+    Args:
+        stores: Subset of ["flipkart", "amazon", "ajio"]. Defaults to all three.
+    """
+    from prompts import format_user_friendly_error
+    from Tools.camera_analysis import _analyzer as cam_analyzer
+    from Tools.thinking_filler import play_thinking_filler
+
+    play_thinking_filler("ecommerce")
+    try:
+        raw = str(await cam_analyzer.run_with_ui(_VISUAL_PRODUCT_PROMPT) or "").strip()
+    except Exception as exc:
+        logger.warning("shop_from_camera vision failed: %s", exc)
+        return format_user_friendly_error(exc, "looking through your camera")
+
+    if not raw or raw.lower().startswith(_CAMERA_ERROR_PREFIXES):
+        return raw or "I couldn't get a clear frame from your camera right now."
+    return await _identify_and_shop_from_text(raw, stores, "camera")
 
 
 # ---------------------------------------------------------------------------
@@ -1673,7 +1727,10 @@ async def check_order_status(store: str = "all") -> str:
     try:
         orders = await asyncio.to_thread(fetch_order_status_emails, store, 8)
     except Exception as exc:
-        return f"I couldn't check your order emails right now: {exc}"
+        from prompts import format_user_friendly_error
+
+        logger.warning("check_order_status failed: %s", exc)
+        return format_user_friendly_error(exc, "checking your order emails")
 
     await _emit_shopping_event(
         "orders",
