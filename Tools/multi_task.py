@@ -176,6 +176,24 @@ def _normalize_steps(raw_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return steps
 
 
+def recover_interrupted_plans() -> int:
+    """Mark plans/tasks left in 'running' after a crash or restart as failed-recoverable."""
+    _ensure_tables()
+    now = time.time()
+    with _LOCK, contextlib.closing(connect()) as con, con:
+        cur_p = con.execute(
+            "UPDATE task_plans SET status = 'failed', updated_ts = ? WHERE status = 'running'",
+            (now,),
+        )
+        con.execute(
+            "UPDATE autonomous_tasks SET status = 'failed', "
+            "result = 'Interrupted by restart — safe to retry.', updated_ts = ? "
+            "WHERE status = 'running'",
+            (now,),
+        )
+        return int(cur_p.rowcount or 0)
+
+
 def _persist_plan(
     plan_id: str,
     goal: str,

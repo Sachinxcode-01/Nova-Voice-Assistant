@@ -104,7 +104,7 @@ _STAGE_DIRECTION_RE = re.compile(
     rf"|\((?:{_LABEL_WORDS}|gently|softly|calmly|happily|sadly|angrily|"
     rf"tone[^)]*|emotion[^)]*|expression[^)]*)\)"
     r"|\*(?:laughs?|chuckles?|smiles?|sighs?|cries|sobs?|thinks?|nods?)\*)",
-    re.I,
+    re.IGNORECASE,
 )
 
 _LEADING_LABEL_RE = re.compile(
@@ -113,7 +113,7 @@ _LEADING_LABEL_RE = re.compile(
     r"(?:it\s+is|this\s+is|that's)\s+(?:a\s+|an\s+)?(?:friendly\s+|warm\s+|quick\s+|polite\s+)?"
     r"(?:greeting|satisfaction|acknowledg(?:e)?ment|confirmation|question|reply|response|expression)"
     r"(?:\s*[:–—,.]+\s*|\s+-\s+|\s+))",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -121,13 +121,13 @@ _AFFECTIVE_TOKEN_RE = re.compile(
     r"(?:emotion_(?:user|model)\s+[a-z_]+\s*(?:<ctrl\d+[\]>]|\s+)?|"
     r"emotion_(?:user|model)\b\s*|"
     r"<ctrl\d+[\]>])",
-    re.I,
+    re.IGNORECASE,
 )
 
 # Strip leaked pseudo-tool calls spoken literally, e.g. [log_roast('Sachin', 'topic')]
 _LEAKED_TOOL_CALL_RE = re.compile(
     r"\s*\[\s*[a-z_][a-z0-9_]*\s*\([^]]*\)\s*\]",
-    re.I,
+    re.IGNORECASE,
 )
 
 

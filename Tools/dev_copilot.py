@@ -48,6 +48,7 @@ def _run_cmd(args: list[str], cwd: Path, timeout: int = 30) -> subprocess.Comple
         text=True,
         timeout=timeout,
         shell=False,
+        check=False,
     )
 
 

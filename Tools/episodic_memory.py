@@ -99,6 +99,13 @@ class EpisodicMemory:
         now: Optional[float] = None,
     ) -> int:
         """Insert a new episode or update a matching open episode from the last 48h."""
+        try:
+            from Tools.memory_bank import is_temporary_memory_mode
+
+            if is_temporary_memory_mode():
+                return 0
+        except ImportError:
+            pass
         clean_topic = _normalize_topic(redact(topic))
         clean_summary = re.sub(r"\s+", " ", redact(summary or "").strip())[:320]
         if not clean_topic or not clean_summary:
@@ -137,6 +144,13 @@ class EpisodicMemory:
 
     def resolve_episode(self, topic_keyword: str) -> bool:
         """Mark matching open episodes as 'resolved'."""
+        try:
+            from Tools.memory_bank import is_temporary_memory_mode
+
+            if is_temporary_memory_mode():
+                return False
+        except ImportError:
+            pass
         needle = _normalize_topic(topic_keyword).lower()
         if not needle:
             return False

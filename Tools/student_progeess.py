@@ -4,7 +4,6 @@ import threading
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -31,11 +30,11 @@ def _reports_folder(subfolder: str = "reports") -> str:
     return str(target)
 
 
-def _empty_store() -> Dict:
+def _empty_store() -> dict:
     return {"students": {}, "last_updated": datetime.now().isoformat()}
 
 
-def load_all_progress() -> Dict:
+def load_all_progress() -> dict:
     """Load all students' progress from nova.db (with one-time legacy JSON import)."""
     with _LOCK:
         raw = kv_get(_PROGRESS_KV_KEY)
@@ -59,7 +58,7 @@ def load_all_progress() -> Dict:
         return _empty_store()
 
 
-def save_all_progress(progress_data: Dict) -> None:
+def save_all_progress(progress_data: dict) -> None:
     """Persist all students' progress atomically in nova.db (WAL mode)."""
     progress_data["last_updated"] = datetime.now().isoformat()
     payload = json.dumps(progress_data, ensure_ascii=False)
@@ -67,7 +66,7 @@ def save_all_progress(progress_data: Dict) -> None:
         kv_set(_PROGRESS_KV_KEY, payload)
 
 
-def get_student_progress(student_name: str) -> Tuple[Dict, Dict]:
+def get_student_progress(student_name: str) -> tuple[dict, dict]:
     """Get or create progress record for a specific student."""
     all_progress = load_all_progress()
     student_key = student_name.lower().strip()
@@ -91,7 +90,7 @@ def get_student_progress(student_name: str) -> Tuple[Dict, Dict]:
 
 
 def update_student_progress(
-    student_key: str, updated_student_data: Dict, all_progress: Dict
+    student_key: str, updated_student_data: dict, all_progress: dict
 ) -> None:
     """Update a specific student's progress and persist it."""
     all_progress["students"][student_key] = updated_student_data
@@ -99,8 +98,8 @@ def update_student_progress(
 
 
 def _find_topic(
-    topics: List[Dict], topic_name: str, status: Optional[str] = None
-) -> Optional[Dict]:
+    topics: list[dict], topic_name: str, status: str | None = None
+) -> dict | None:
     """Match a topic by exact name first, then suffix after ': ' (e.g. 'Python' -> 'Interview: Python')."""
     needle = (topic_name or "").strip().lower()
     if not needle:
@@ -170,12 +169,12 @@ async def track_topic(
         return f"✅ {student_data['name']} ke liye '{new_topic['topic']}' topic track karna start kar diya hai! (Subject: {subj_key})"
 
     except Exception as e:
-        return f"❌ Topic track karne mein error: {str(e)}"
+        return f"❌ Topic track karne mein error: {e!s}"
 
 
 @function_tool()
 async def mark_topic_complete(
-    student_name: str, topic_name: str, study_minutes: Optional[float] = None
+    student_name: str, topic_name: str, study_minutes: float | None = None
 ) -> str:
     """
     🔴 AUTO-EXECUTE FUNCTION - Jab student ne topic complete kar liya ho!
@@ -226,7 +225,7 @@ async def mark_topic_complete(
         return f"✅ {student_data['name']} ne '{topic['topic']}' complete kar liya! Time: {duration:.1f} hours{cap_note}"
 
     except Exception as e:
-        return f"❌ Topic complete karne mein error: {str(e)}"
+        return f"❌ Topic complete karne mein error: {e!s}"
 
 
 @function_tool()
@@ -256,7 +255,7 @@ async def add_topic_note(student_name: str, topic_name: str, note: str) -> str:
         return f"📝 Note add kar diya hai '{topic['topic']}' ke liye!"
 
     except Exception as e:
-        return f"❌ Note add karne mein error: {str(e)}"
+        return f"❌ Note add karne mein error: {e!s}"
 
 
 # ==================== SPACED-REPETITION FLASHCARDS (SM-2) ====================
@@ -301,7 +300,7 @@ async def add_flashcard(
         return f"🧠 Flashcard saved ({card['id']}) for '{card['topic']}': {q}"
 
     except Exception as e:
-        return f"❌ Flashcard add karne mein error: {str(e)}"
+        return f"❌ Flashcard add karne mein error: {e!s}"
 
 
 @function_tool()
@@ -336,7 +335,7 @@ async def get_due_flashcards(student_name: str, limit: int = 5) -> str:
         return "\n".join(lines)
 
     except Exception as e:
-        return f"❌ Due flashcards lene mein error: {str(e)}"
+        return f"❌ Due flashcards lene mein error: {e!s}"
 
 
 @function_tool()
@@ -394,7 +393,7 @@ async def review_flashcard(student_name: str, card_id: str, quality: int) -> str
         )
 
     except Exception as e:
-        return f"❌ Flashcard review karne mein error: {str(e)}"
+        return f"❌ Flashcard review karne mein error: {e!s}"
 
 
 @function_tool()
@@ -430,11 +429,11 @@ async def get_all_students() -> str:
         return response
 
     except Exception as e:
-        return f"❌ Students list lene mein error: {str(e)}"
+        return f"❌ Students list lene mein error: {e!s}"
 
 
 @function_tool()
-async def generate_progress_report(student_name: Optional[str] = None) -> str:
+async def generate_progress_report(student_name: str | None = None) -> str:
     """
     Generates a detailed Word document report of student's learning progress.
     Agar student name nahi diya to sab students ka report banega.
@@ -471,10 +470,10 @@ async def generate_progress_report(student_name: Optional[str] = None) -> str:
         return f"✅ Sab students ka combined progress report generate ho gaya!\n📍 {report_path}"
 
     except Exception as e:
-        return f"❌ Report generate karne mein error: {str(e)}"
+        return f"❌ Report generate karne mein error: {e!s}"
 
 
-async def _generate_single_student_report(student_data: Dict, report_path: str) -> None:
+async def _generate_single_student_report(student_data: dict, report_path: str) -> None:
     """Generate Word report for a single student."""
     doc = Document()
 
@@ -558,7 +557,7 @@ async def _generate_single_student_report(student_data: Dict, report_path: str) 
     doc.save(report_path)
 
 
-async def _generate_all_students_report(students_data: Dict, report_path: str) -> None:
+async def _generate_all_students_report(students_data: dict, report_path: str) -> None:
     """Generate combined Word report for all students."""
     doc = Document()
 
@@ -664,15 +663,15 @@ async def get_student_progress_summary(student_name: str) -> str:
         return response
 
     except Exception as e:
-        return f"❌ Progress check karne mein error: {str(e)}"
+        return f"❌ Progress check karne mein error: {e!s}"
 
 
-def _compute_weak_topics(student_data: Dict) -> List[Dict]:
+def _compute_weak_topics(student_data: dict) -> list[dict]:
     """Score topics by overdue cards, low SM-2 ease/quality, and incomplete status."""
     now = datetime.now()
-    stats: Dict[str, Dict] = {}
+    stats: dict[str, dict] = {}
 
-    def _bucket(name: str, subject: str = "General") -> Dict:
+    def _bucket(name: str, subject: str = "General") -> dict:
         key = name.strip().lower() or "general"
         if key not in stats:
             stats[key] = {
@@ -785,7 +784,7 @@ async def generate_mock_quiz(
     cards.sort(key=lambda c: (float(c.get("ease", 2.5) or 2.5), str(c.get("next_review") or "")))
     selected = cards[:capped]
 
-    prompts_out: List[str] = []
+    prompts_out: list[str] = []
     for idx, card in enumerate(selected, 1):
         prompts_out.append(
             f"Q{idx} [{card.get('topic', 'General')}]: {card.get('question', '')}\n"

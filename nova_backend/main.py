@@ -18,7 +18,7 @@ import logging
 import os
 import secrets
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -58,12 +58,18 @@ def _b64url(data: bytes) -> str:
 
 def _require_access(
     request: Request,
-    pin_header: Optional[str] = None,
+    pin_header: str | None = None,
     pin_body: str = "",
 ) -> None:
-    """Enforce optional NOVA_ACCESS_PIN using constant-time comparison."""
+    """Enforce NOVA_ACCESS_PIN using constant-time comparison (fail-closed when NOVA_REQUIRE_AUTH=1)."""
     expected_pin = _env("NOVA_ACCESS_PIN")
+    require_auth = _env("NOVA_REQUIRE_AUTH").lower() in ("1", "true", "yes", "on")
     if not expected_pin:
+        if require_auth:
+            raise HTTPException(
+                status_code=503,
+                detail="Server misconfigured: NOVA_REQUIRE_AUTH is enabled but NOVA_ACCESS_PIN is unset.",
+            )
         return
     supplied_pin = (pin_header or request.headers.get("x-nova-pin") or pin_body or "").strip()
     if not supplied_pin or not hmac.compare_digest(supplied_pin, expected_pin):
@@ -86,14 +92,14 @@ class ChatRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=12000)
     system: str = Field(default="You are Nova, a concise, helpful Android AI assistant.")
     preferred_provider: str = Field(default="gemini")
-    image_base64: Optional[str] = None
+    image_base64: str | None = None
     image_mime: str = "image/jpeg"
-    history: List[ChatMessage] = Field(default_factory=list, max_length=30)
+    history: list[ChatMessage] = Field(default_factory=list, max_length=30)
     pin: str = ""
 
 
 @app.get("/health")
-async def health() -> Dict[str, Any]:
+async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "nova-mobile-backend",
@@ -147,8 +153,8 @@ def _mint_livekit_jwt(
 async def create_livekit_token(
     req: TokenRequest,
     request: Request,
-    x_nova_pin: Optional[str] = Header(default=None),
-) -> Dict[str, Any]:
+    x_nova_pin: str | None = Header(default=None),
+) -> dict[str, Any]:
     _require_access(request, x_nova_pin, req.pin)
     url = _env("LIVEKIT_URL")
     api_key = _env("LIVEKIT_API_KEY")
@@ -174,18 +180,18 @@ async def _call_gemini(
     api_key: str,
     prompt: str,
     system: str,
-    image_base64: Optional[str],
+    image_base64: str | None,
     image_mime: str,
-    history: Optional[List[ChatMessage]] = None,
+    history: list[ChatMessage] | None = None,
 ) -> tuple[str, str]:
-    contents: List[Dict[str, Any]] = []
+    contents: list[dict[str, Any]] = []
     for item in (history or [])[-14:]:
         text = item.text.strip()
         if not text:
             continue
         role = "model" if item.role.lower() in ("assistant", "model") else "user"
         contents.append({"role": role, "parts": [{"text": text}]})
-    parts: List[Dict[str, Any]] = [{"text": prompt}]
+    parts: list[dict[str, Any]] = [{"text": prompt}]
     if image_base64:
         parts.append({"inlineData": {"mimeType": image_mime, "data": image_base64}})
     contents.append({"role": "user", "parts": parts})
@@ -227,11 +233,11 @@ async def _call_openai_compat(
     model: str,
     prompt: str,
     system: str,
-    image_base64: Optional[str],
+    image_base64: str | None,
     image_mime: str,
-    history: Optional[List[ChatMessage]] = None,
+    history: list[ChatMessage] | None = None,
 ) -> tuple[str, str]:
-    messages: List[Dict[str, Any]] = [{"role": "system", "content": system}]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
     for item in (history or [])[-14:]:
         text = item.text.strip()
         if not text:
@@ -264,8 +270,8 @@ async def _call_openai_compat(
 async def chat_proxy(
     req: ChatRequest,
     request: Request,
-    x_nova_pin: Optional[str] = Header(default=None),
-) -> Dict[str, Any]:
+    x_nova_pin: str | None = Header(default=None),
+) -> dict[str, Any]:
     _require_access(request, x_nova_pin, req.pin)
     gemini_key = _env("GOOGLE_API_KEY") or _env("GEMINI_API_KEY")
     openrouter_key = _env("OPENROUTER_API_KEY")
@@ -282,7 +288,7 @@ async def chat_proxy(
     if not order:
         raise HTTPException(status_code=503, detail="No AI provider API keys configured on server.")
 
-    errors: List[str] = []
+    errors: list[str] = []
     start = time.time()
     async with httpx.AsyncClient() as client:
         for provider in order:

@@ -140,7 +140,10 @@ class TestProductivityAndCi(unittest.TestCase):
     def test_ci_workflow_exists_and_tool_count_463(self) -> None:
         ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("ruff check", ci)
-        self.assertIn("ruff check --select E9,F63,F7,F82", ci)
+        self.assertIn(
+            "ruff check --select E402,E701,E702,E741,F401,F821,F841,I001,UP006,UP035,UP045,FURB167,RUF010,RUF046,PLW1510,SIM102",
+            ci,
+        )
         self.assertIn("py_compile", ci)
 
         src = Path("agent.py").read_text(encoding="utf-8")
@@ -154,6 +157,49 @@ class TestProductivityAndCi(unittest.TestCase):
         self.assertIn("get_productivity_summary", items)
         self.assertEqual(len(items), len(set(items)))
         self.assertEqual(len(items), 463)
+
+    def test_temp_memory_enforcement_and_task_recovery_and_strict_backend_auth(self) -> None:
+        from Tools import episodic_memory, memory_bank, multi_task, shared_memory
+
+        # Temporary memory mode blocks episodic_memory & shared_memory persistence too.
+        memory_bank._TEMPORARY_MODE = True
+        try:
+            ep = episodic_memory.EpisodicMemory()
+            self.assertEqual(ep.log_episode("secret topic", "should not persist"), 0)
+            self.assertFalse(ep.resolve_episode("secret"))
+
+            sm = shared_memory.SharedMemoryManager(persist=True)
+            with mock.patch.object(shared_memory, "kv_set") as m_set:
+                sm.record_episode("working on secret feature")
+                m_set.assert_not_called()
+        finally:
+            memory_bank._TEMPORARY_MODE = False
+
+        # recover_interrupted_plans marks stale 'running' plans/tasks as failed-recoverable.
+        multi_task._persist_plan(
+            "plan_crash",
+            "interrupted demo",
+            [{"id": "t1", "tool_name": "noop", "params": {}, "depends_on": [], "max_retries": 0, "rollback_tool": "", "rollback_params": {}}],
+            rollback_on_failure=False,
+        )
+        multi_task._update_plan_status("plan_crash", "running")
+        multi_task._update_task_row("plan_crash", "t1", status="running")
+        recovered = multi_task.recover_interrupted_plans()
+        self.assertEqual(recovered, 1)
+        st = asyncio.run(multi_task.task_status("plan_crash"))
+        self.assertIn("[failed]", st)
+        self.assertIn("Interrupted by restart", st)
+
+        # nova_backend fails closed with 503 when NOVA_REQUIRE_AUTH=1 and PIN is unset.
+        from fastapi import HTTPException
+        from nova_backend import main as backend_main
+
+        dummy_req = mock.Mock()
+        dummy_req.headers = {}
+        with mock.patch.dict(os.environ, {"NOVA_REQUIRE_AUTH": "1", "NOVA_ACCESS_PIN": ""}, clear=False):
+            with self.assertRaises(HTTPException) as ctx:
+                backend_main._require_access(dummy_req)
+            self.assertEqual(ctx.exception.status_code, 503)
 
 
 if __name__ == "__main__":

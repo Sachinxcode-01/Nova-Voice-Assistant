@@ -25,7 +25,7 @@ HIDDEN = "[hidden]"
 _SECRET_PATTERNS = [
     re.compile(
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)",
-        re.S,
+        re.DOTALL,
     ),
     re.compile(r"\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\bnvapi-[A-Za-z0-9_-]{20,}"),

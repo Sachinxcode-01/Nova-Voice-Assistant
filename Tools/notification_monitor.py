@@ -88,8 +88,12 @@ def get_active_notifications() -> list:
     # Method 2: Optional winrt fallback when explicitly enabled.
     try:
         import asyncio
+
+        from winrt.windows.ui.notifications import (
+            KnownNotificationBindings,
+            NotificationKinds,
+        )
         from winrt.windows.ui.notifications.management import UserNotificationListener
-        from winrt.windows.ui.notifications import NotificationKinds, KnownNotificationBindings
 
         async def _fetch_winrt() -> list:
             listener = UserNotificationListener.current

@@ -172,6 +172,13 @@ class SharedMemoryManager:
         if not self._persist:
             return
         try:
+            from Tools.memory_bank import is_temporary_memory_mode
+
+            if is_temporary_memory_mode():
+                return
+        except ImportError:
+            pass
+        try:
             kv_set(_KV_KEY, json.dumps(self._state, ensure_ascii=False))
         except Exception:
             pass

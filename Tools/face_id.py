@@ -182,7 +182,7 @@ def preprocess_face(image_bgr: np.ndarray, *, require_detector: bool = True) -> 
         crop = gray
     else:
         x, y, w, h = box
-        pad = int(round(0.08 * max(w, h)))
+        pad = round(0.08 * max(w, h))
         x0 = max(0, x - pad)
         y0 = max(0, y - pad)
         x1 = min(gray.shape[1], x + w + pad)
