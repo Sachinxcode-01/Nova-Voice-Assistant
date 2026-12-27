@@ -140,6 +140,7 @@ class TestProductivityAndCi(unittest.TestCase):
     def test_ci_workflow_exists_and_tool_count_463(self) -> None:
         ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("ruff check", ci)
+        self.assertIn("ruff check --select E9,F63,F7,F82", ci)
         self.assertIn("py_compile", ci)
 
         src = Path("agent.py").read_text(encoding="utf-8")
