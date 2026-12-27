@@ -419,3 +419,152 @@ async def system_health_check() -> str:
         f"• Google Calendar ICS: {'yes' if status['google_calendar_ics'] else 'not set'}",
     ]
     return "\n".join(lines)
+
+
+def _find_hung_windows() -> list[str]:
+    """Return titles of top-level visible Windows apps reported hung by IsHungAppWindow."""
+    if sys.platform != "win32":
+        return []
+    hung: list[str] = []
+    try:
+        import pygetwindow as gw
+
+        is_hung = ctypes.windll.user32.IsHungAppWindow
+        for win in gw.getAllWindows():
+            hwnd = getattr(win, "_hWnd", None)
+            title = str(getattr(win, "title", "") or "").strip()
+            if not hwnd or not title:
+                continue
+            try:
+                if is_hung(wt.HWND(int(hwnd))):
+                    hung.append(title[:100])
+            except Exception:
+                continue
+    except Exception:
+        return []
+    return hung[:10]
+
+
+@function_tool()
+async def detect_unresponsive_apps() -> str:
+    """Detect unresponsive Windows apps and top CPU/RAM consumers with guided recovery tips."""
+    import asyncio
+
+    hung = await asyncio.to_thread(_find_hung_windows)
+    procs: list[tuple[float, float, str]] = []
+    for proc in psutil.process_iter(["name", "memory_percent"]):
+        try:
+            name = str(proc.info.get("name") or "")
+            if not name:
+                continue
+            mem = float(proc.info.get("memory_percent") or 0.0)
+            cpu = float(proc.cpu_percent(interval=None) or 0.0)
+            procs.append((mem, cpu, name))
+        except (psutil.Error, ValueError):
+            continue
+    procs.sort(key=lambda item: item[0], reverse=True)
+    top = [f"{name} ({mem:.1f}% RAM)" for mem, _cpu, name in procs[:5]]
+
+    lines: list[str] = []
+    if hung:
+        lines.append("Unresponsive windows detected:")
+        for title in hung:
+            lines.append(f"- {title} (use close_app after confirming if it stays frozen)")
+    else:
+        lines.append("No unresponsive/hung Windows apps detected right now.")
+    if top:
+        lines.append("Top memory consumers: " + ", ".join(top))
+    log_action("windows", "detect_unresponsive_apps", {}, f"hung={len(hung)}")
+    return "\n".join(lines)
+
+
+def _run_network_checks() -> dict[str, Any]:
+    import socket
+
+    dns_ok = False
+    dns_ms = -1
+    t0 = time.perf_counter()
+    try:
+        socket.getaddrinfo("github.com", 443, type=socket.SOCK_STREAM)
+        dns_ok = True
+        dns_ms = int((time.perf_counter() - t0) * 1000)
+    except OSError:
+        pass
+
+    tcp_ok = False
+    tcp_ms = -1
+    t1 = time.perf_counter()
+    try:
+        with socket.create_connection(("1.1.1.1", 443), timeout=3.0):
+            tcp_ok = True
+            tcp_ms = int((time.perf_counter() - t1) * 1000)
+    except OSError:
+        pass
+
+    active_ifaces = [
+        name for name, st in psutil.net_if_stats().items() if st.isup and name.lower() != "loopback"
+    ]
+    return {
+        "interfaces": active_ifaces[:8],
+        "dns_ok": dns_ok,
+        "dns_ms": dns_ms,
+        "tcp_ok": tcp_ok,
+        "tcp_ms": tcp_ms,
+    }
+
+
+@function_tool()
+async def network_diagnostics() -> str:
+    """Check active network interfaces, DNS resolution, internet TCP reachability, and latency."""
+    import asyncio
+
+    info = await asyncio.to_thread(_run_network_checks)
+    iface_txt = ", ".join(info["interfaces"]) if info["interfaces"] else "none detected"
+    dns_txt = f"OK ({info['dns_ms']} ms)" if info["dns_ok"] else "FAILED"
+    tcp_txt = f"OK ({info['tcp_ms']} ms)" if info["tcp_ok"] else "FAILED"
+    tip = ""
+    if not info["tcp_ok"]:
+        tip = "\nTip: Check Wi-Fi/Ethernet connection or restart the router."
+    elif not info["dns_ok"]:
+        tip = "\nTip: Internet IP works but DNS failed — try flushing DNS or switching to 1.1.1.1."
+    log_action("windows", "network_diagnostics", {}, f"dns={info['dns_ok']} tcp={info['tcp_ok']}")
+    return (
+        f"Network Diagnostics:\n"
+        f"- Active interfaces: {iface_txt}\n"
+        f"- DNS (github.com): {dns_txt}\n"
+        f"- HTTPS TCP (1.1.1.1:443): {tcp_txt}{tip}"
+    )
+
+
+@function_tool()
+async def check_software_updates() -> str:
+    """Read-only check for available Windows software updates via winget (never installs automatically)."""
+    import asyncio
+    import shutil
+    import subprocess
+
+    winget = shutil.which("winget")
+    if not winget:
+        return "winget is not available on this system — check Windows Store or Settings → Windows Update."
+
+    def _query() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [winget, "upgrade", "--accept-source-agreements"],
+            capture_output=True,
+            text=True,
+            timeout=25,
+            shell=False,
+        )
+
+    try:
+        proc = await asyncio.to_thread(_query)
+    except subprocess.TimeoutExpired:
+        return "Software update check timed out — try again shortly."
+    except Exception as exc:
+        return f"Could not check software updates: {exc}"
+
+    out = (proc.stdout or proc.stderr or "").strip()
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    preview = "\n".join(lines[-15:]) if lines else "No output from winget."
+    log_action("windows", "check_software_updates", {}, f"rc={proc.returncode}")
+    return f"Available software updates (read-only):\n{preview[:2500]}"

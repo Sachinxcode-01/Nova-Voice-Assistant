@@ -604,11 +604,14 @@ from Tools.nova_store import (
     remember_said,
 )
 from Tools.pc_maintenance import (
+    check_software_updates,
     clean_temp_files,
     close_app,
+    detect_unresponsive_apps,
     get_app_usage,
     list_startup_apps,
     lock_pc,
+    network_diagnostics,
     set_startup_app,
     start_app_tracker,
     system_health_check,
@@ -735,6 +738,15 @@ from Tools.antigravity_controller import (
     antigravity_type_or_edit,
 )
 from Tools.tool_packs import select_active_tools
+from Tools.dev_copilot import (
+    check_dependencies_and_quality,
+    git_create_or_switch_branch,
+    git_review_diff,
+    git_safe_commit,
+    git_safe_push,
+    repo_overview,
+    run_project_tests,
+)
 from Tools.follow_me import (
     follow_me_handoff,
     restore_workspace_snapshot,
@@ -1231,6 +1243,16 @@ class UltimateAdvancedNova(Agent):
             set_startup_app,
             lock_pc,
             system_health_check,
+            detect_unresponsive_apps,
+            network_diagnostics,
+            check_software_updates,
+            repo_overview,
+            git_review_diff,
+            check_dependencies_and_quality,
+            git_create_or_switch_branch,
+            git_safe_commit,
+            git_safe_push,
+            run_project_tests,
             # Backend-only Pilot, scoped recon, browser & Voice ID
             run_pilot_task,
             recon_scope,
