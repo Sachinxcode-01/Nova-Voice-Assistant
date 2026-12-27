@@ -843,8 +843,12 @@ def update_active_speaker(
         "claimed_name": "",
         "claimed_known": False,
         "identity_mismatch": False,
+        "unknown_voice": False,
     }
 
+    has_real_audio = (
+        audio is not None and audio.size > 0 and _speech_seconds(audio) >= 0.7
+    )
     if audio is not None and audio.size > 0:
         match = match_speaker_by_voice(audio, base_dir=base_dir)
     text_match = detect_speaker_by_text(text, profiles=profiles) if text else None
@@ -860,6 +864,7 @@ def update_active_speaker(
                     "claimed_name": claimed,
                     "claimed_known": known,
                     "identity_mismatch": True,
+                    "unknown_voice": False,
                 }
     elif text_match is not None:
         # Never promote to Boss from text intro alone when Owner Voice ID is active.
@@ -871,8 +876,20 @@ def update_active_speaker(
                 "source": "intro_unverified",
                 "score": 0.0,
             }
+            claimed_mismatch["unknown_voice"] = True
         else:
             match = text_match
+    elif has_real_audio and is_owner_voice_active():
+        # Enrolled Voice ID is active, real speech arrived, and no Owner/Friend profile matched.
+        match = {
+            "name": "Unknown Speaker",
+            "is_boss": False,
+            "source": "voice_unknown",
+            "score": 0.0,
+            "style": "",
+            "language": "",
+        }
+        claimed_mismatch["unknown_voice"] = True
 
     # Keep voice_id guest_context synchronized so Privacy Shield enforces immediately.
     if match is not None:
@@ -950,6 +967,12 @@ def format_group_speaker_block(base_dir: Path | None = None) -> str:
             f"- VOICE ID DISCREPANCY: Voice ID matched {who}, but the speaker just claimed to be '{claimed}'. "
             f"Playfully acknowledge the mismatch (e.g., \"{claimed}? Your voice sounds a lot like {who}, though!\") "
             f"while retaining {who}'s verified context for high-security actions.{enroll_hint}"
+        )
+    elif active.get("unknown_voice"):
+        lines.append(
+            "- UNKNOWN VOICE: Live speech did not match any enrolled Voice ID profile. "
+            "Politely ask 'Who are you?' and offer to enroll their voice as a guest using `manage_friend_voice`. "
+            "Do NOT expose private owner data."
         )
     if not active.get("is_boss"):
         lines.append(

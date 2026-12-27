@@ -453,6 +453,17 @@ def evaluate_auto_roast(
         return None
 
     defend_owner = (not is_interruption) and _is_insulting_owner(clean, is_boss=is_boss)
+    # Respect unified banter_calibrator level (off suppresses auto-roasting; subtle softens tone).
+    banter_level = "balanced"
+    try:
+        from Tools.banter_calibrator import banter_calibrator
+
+        banter_level = banter_calibrator.get_banter_level()
+    except Exception:
+        banter_level = "balanced"
+    if not defend_owner and banter_level == "off":
+        _active_auto_roast = None
+        return None
     # Never roast or mock-scold when the active mood is heavy/stressed (except loyal owner defense).
     if not defend_owner and (mood or "").strip().lower() in _HEAVY_MOODS:
         _active_auto_roast = None
@@ -514,7 +525,7 @@ def evaluate_auto_roast(
     # Adjust flavor by active runtime mode while keeping Boss banter affectionate.
     if defend_owner:
         flavor_key = "village_scold"
-    elif mode == "chill" and flavor_key in ("mock_scold", "village_scold"):
+    elif (mode == "chill" or banter_level == "subtle") and flavor_key in ("mock_scold", "village_scold"):
         flavor_key = "light_tease"
     elif mode == "savage" and not (is_boss and not mentioned):
         flavor_key = "village_scold" if trigger in ("excuse_or_late", "self_own_fail", "interruption") else flavor_key

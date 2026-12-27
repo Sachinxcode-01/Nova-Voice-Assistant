@@ -350,6 +350,20 @@ class TestRoastFriendTool(unittest.TestCase):
         )
         self.assertIsNone(cue_stressed)
 
+        # Unified banter_calibrator level='off' suppresses auto-roasting.
+        from Tools.banter_calibrator import banter_calibrator
+
+        prev_lvl = banter_calibrator.get_banter_level()
+        banter_calibrator.set_banter_level("off")
+        try:
+            self.assertIsNone(
+                roast_friend.evaluate_auto_roast(
+                    "Oops I burned Maggi again", speaker_name="Karan", is_boss=False, now=1070.0
+                )
+            )
+        finally:
+            banter_calibrator.set_banter_level(prev_lvl)
+
         # Non-boss speaker still triggers cleanly in normal/playful mood.
         cue_late = roast_friend.evaluate_auto_roast("Kal se pakka gym jaunga, bhool gaya", speaker_name="Karan", is_boss=False, now=1100.0)
         self.assertIsNotNone(cue_late)

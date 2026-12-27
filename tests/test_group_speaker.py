@@ -288,6 +288,29 @@ class TestGroupSpeaker(unittest.TestCase):
         self.assertIn("VOICE ID CROSS-REFERENCE", instr)
         self.assertIn("voice_id_status", instr)
 
+        # Unenrolled unknown voice while Owner Voice ID is active asks "Who are you?" and offers enrollment.
+        from Tools import voice_id
+
+        try:
+            with (
+                mock.patch.object(gs, "is_owner_voice_active", return_value=True),
+                mock.patch.object(gs, "match_speaker_by_voice", return_value=None),
+                mock.patch.object(gs, "_speech_seconds", return_value=1.5),
+            ):
+                unk = gs.update_active_speaker(
+                    text="Open Chrome",
+                    audio=np.ones(16000, dtype=np.float32),
+                    base_dir=self.tmp / "friends_voices",
+                )
+            self.assertEqual(unk["name"], "Unknown Speaker")
+            self.assertFalse(unk["is_boss"])
+            self.assertTrue(unk["unknown_voice"])
+            unk_block = gs.format_group_speaker_block(base_dir=self.tmp / "friends_voices")
+            self.assertIn("Who are you?", unk_block)
+            self.assertIn("manage_friend_voice", unk_block)
+        finally:
+            voice_id.clear_guest()
+
     def test_send_email_has_docstring_preserved(self) -> None:
         from Tools import send_email
 
