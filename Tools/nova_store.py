@@ -140,13 +140,13 @@ def wrap_untrusted(source: str, data: Any) -> str:
     )
 
 
-def connect() -> sqlite3.Connection:
-    """Open nova.db with WAL/busy_timeout and ensure core tables exist."""
-    db_path = str(get_db_path())
-    con = sqlite3.connect(db_path, timeout=10)
-    con.execute("PRAGMA busy_timeout=3000")
-    if db_path not in _INITIALIZED_DBS or not os.path.exists(db_path):
-        con.execute("PRAGMA journal_mode=WAL")
+SCHEMA_VERSION = 2
+
+
+def _apply_migrations(con: sqlite3.Connection) -> None:
+    """Idempotent PRAGMA user_version schema migrations for nova.db."""
+    version = int(con.execute("PRAGMA user_version").fetchone()[0] or 0)
+    if version < 1:
         con.executescript(
             """
         CREATE TABLE IF NOT EXISTS actions (
@@ -189,6 +189,52 @@ def connect() -> sqlite3.Connection:
         );
         """
         )
+        version = 1
+    if version < 2:
+        con.executescript(
+            """
+        CREATE TABLE IF NOT EXISTS api_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts REAL NOT NULL,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            ok INTEGER NOT NULL,
+            latency_ms INTEGER NOT NULL,
+            error_type TEXT DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_api_usage_ts ON api_usage (ts DESC);
+        """
+        )
+        version = 2
+    con.execute(f"PRAGMA user_version = {version}")
+
+
+def backup_database(dest_path: str | Path = "") -> Path:
+    """Create a consistent WAL-safe online backup of nova.db using SQLite's backup API."""
+    src_path = get_db_path()
+    target = (
+        Path(dest_path).expanduser()
+        if str(dest_path or "").strip()
+        else get_data_dir() / "backups" / f"nova_backup_{int(time.time())}.db"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _LOCK, contextlib.closing(connect()) as src, contextlib.closing(
+        sqlite3.connect(str(target), timeout=10)
+    ) as dst:
+        src.backup(dst)
+    if not src_path.exists():
+        raise FileNotFoundError(f"Database file missing: {src_path}")
+    return target.resolve()
+
+
+def connect() -> sqlite3.Connection:
+    """Open nova.db with WAL/busy_timeout and apply idempotent schema migrations."""
+    db_path = str(get_db_path())
+    con = sqlite3.connect(db_path, timeout=10)
+    con.execute("PRAGMA busy_timeout=3000")
+    if db_path not in _INITIALIZED_DBS or not os.path.exists(db_path):
+        con.execute("PRAGMA journal_mode=WAL")
+        _apply_migrations(con)
         _INITIALIZED_DBS.add(db_path)
     return con
 

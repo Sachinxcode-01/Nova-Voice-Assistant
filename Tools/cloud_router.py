@@ -129,6 +129,13 @@ LOCKED_OUT_VOICE_KEYS = (
 
 _COOLDOWN_UNTIL: dict[str, float] = {}
 _COOLDOWN_S = 90.0
+_FAIL_COUNTS: dict[str, int] = {}
+_METRICS_LOCK = threading.Lock()
+_PROVIDER_METRICS: dict[str, dict[str, float]] = {}
+_INFLIGHT_LOCK = threading.Lock()
+_INFLIGHT: dict[str, tuple[threading.Event, list[Any]]] = {}
+_FAST_PREFERENCE = ("groq", "gemini", "openrouter", "nvidia", "deepseek", "mistral")
+_DEEP_PREFERENCE = ("anthropic", "openai", "nvidia", "gemini", "deepseek", "openrouter")
 _CLIENT_LOCK = threading.Lock()
 _SHARED_CLIENT: httpx.Client | None = None
 _CACHE_LOCK = threading.Lock()
@@ -192,12 +199,62 @@ def _read_key(spec: ProviderSpec) -> str:
     return ""
 
 
-def _ordered_providers(preferred: str = "") -> list[tuple[ProviderSpec, str]]:
+def _record_metric(provider: str, model: str, ok: bool, latency_ms: int, error_type: str = "") -> None:
+    with _METRICS_LOCK:
+        st = _PROVIDER_METRICS.setdefault(
+            provider, {"calls": 0.0, "ok": 0.0, "fail": 0.0, "total_ms": 0.0}
+        )
+        st["calls"] += 1.0
+        st["ok" if ok else "fail"] += 1.0
+        st["total_ms"] += float(max(0, latency_ms))
+        if ok:
+            _FAIL_COUNTS[provider] = 0
+        else:
+            _FAIL_COUNTS[provider] = _FAIL_COUNTS.get(provider, 0) + 1
+    try:
+        from Tools.nova_store import _LOCK, connect
+
+        with _LOCK, connect() as con:
+            con.execute(
+                "INSERT INTO api_usage (ts, provider, model, ok, latency_ms, error_type) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (time.time(), provider, model, 1 if ok else 0, int(max(0, latency_ms)), error_type[:60]),
+            )
+    except Exception:
+        pass
+
+
+def get_usage_analytics() -> dict[str, Any]:
+    """Return per-provider call count, success rate, avg latency, and circuit-breaker state."""
+    now = time.monotonic()
+    with _METRICS_LOCK:
+        summary: dict[str, Any] = {}
+        for name, st in _PROVIDER_METRICS.items():
+            calls = int(st["calls"])
+            summary[name] = {
+                "calls": calls,
+                "ok": int(st["ok"]),
+                "fail": int(st["fail"]),
+                "avg_latency_ms": int(st["total_ms"] / calls) if calls else 0,
+                "circuit_open": now < _COOLDOWN_UNTIL.get(name, 0.0),
+                "consecutive_failures": _FAIL_COUNTS.get(name, 0),
+            }
+        return summary
+
+
+def _ordered_providers(preferred: str = "", complexity: str = "") -> list[tuple[ProviderSpec, str]]:
     want = (preferred or os.getenv("NOVA_BRAIN_PROVIDER", "")).strip().lower()
     active = [(spec, _read_key(spec)) for spec in PROVIDERS]
     active = [(spec, key) for spec, key in active if key]
+    tier = (complexity or "").strip().lower()
     if want:
         active.sort(key=lambda item: 0 if item[0].name == want else 1)
+    elif tier == "fast":
+        rank = {name: idx for idx, name in enumerate(_FAST_PREFERENCE)}
+        active.sort(key=lambda item: rank.get(item[0].name, 99))
+    elif tier == "deep":
+        rank = {name: idx for idx, name in enumerate(_DEEP_PREFERENCE)}
+        active.sort(key=lambda item: rank.get(item[0].name, 99))
     return active
 
 
@@ -326,12 +383,12 @@ def chat_with_failover(
     timeout: float = 20.0,
     allow_ollama: bool = True,
     cache_ttl_s: float = 0.0,
+    complexity: str = "",
 ) -> tuple[str, str]:
-    """Return (reply_text, provider_used). Reuses HTTP connections and supports optional TTL caching."""
+    """Return (reply_text, provider_used) with pooling, TTL caching, dedup, circuit breaker, and metrics."""
     now = time.monotonic()
-    key = ""
+    key = _cache_key(messages, preferred, model_override, max_tokens, temperature)
     if cache_ttl_s > 0:
-        key = _cache_key(messages, preferred, model_override, max_tokens, temperature)
         with _CACHE_LOCK:
             hit = _RESPONSE_CACHE.get(key)
             if hit is not None and now < hit[0]:
@@ -339,10 +396,29 @@ def chat_with_failover(
             if hit is not None:
                 _RESPONSE_CACHE.pop(key, None)
 
+    # Deduplicate concurrent identical in-flight requests.
+    owner = False
+    with _INFLIGHT_LOCK:
+        entry = _INFLIGHT.get(key)
+        if entry is None:
+            ev = threading.Event()
+            box: list[Any] = [None, None]  # [result, exception]
+            _INFLIGHT[key] = (ev, box)
+            owner = True
+        else:
+            ev, box = entry
+
+    if not owner:
+        ev.wait(timeout=timeout + 2.0)
+        if box[1] is not None:
+            raise box[1]
+        if box[0] is not None:
+            return box[0]
+
     last_err: Exception | None = None
 
     def _store_cache(result: tuple[str, str]) -> tuple[str, str]:
-        if cache_ttl_s > 0 and key:
+        if cache_ttl_s > 0:
             with _CACHE_LOCK:
                 if len(_RESPONSE_CACHE) >= _CACHE_MAX_ENTRIES:
                     oldest = min(_RESPONSE_CACHE, key=lambda k: _RESPONSE_CACHE[k][0])
@@ -350,44 +426,67 @@ def chat_with_failover(
                 _RESPONSE_CACHE[key] = (time.monotonic() + cache_ttl_s, result)
         return result
 
-    for spec, api_key in _ordered_providers(preferred):
-        if now < _COOLDOWN_UNTIL.get(spec.name, 0.0):
-            continue
-        model = _model_for(spec, model_override if spec.name == preferred else "")
-        try:
-            if spec.kind == "anthropic":
-                out = _call_anthropic(
-                    spec, api_key, messages, model=model, max_tokens=max_tokens, temperature=temperature, timeout=timeout
-                )
-            else:
-                out = _call_openai_compat(
-                    spec, api_key, messages, model=model, max_tokens=max_tokens, temperature=temperature, timeout=timeout
-                )
-            if out:
-                return _store_cache((out, f"{spec.name}:{model}"))
-        except Exception as exc:
-            _COOLDOWN_UNTIL[spec.name] = time.monotonic() + _COOLDOWN_S
-            last_err = exc
-            if isinstance(exc, httpx.HTTPStatusError):
-                logger.warning(
-                    "Cloud provider %s (%s) failed: HTTP %s",
-                    spec.name,
-                    model,
-                    exc.response.status_code,
-                )
-            else:
-                logger.warning("Cloud provider %s failed: %s", spec.name, type(exc).__name__)
+    try:
+        for spec, api_key in _ordered_providers(preferred, complexity=complexity):
+            if now < _COOLDOWN_UNTIL.get(spec.name, 0.0):
+                continue
+            model = _model_for(spec, model_override if spec.name == preferred else "")
+            t0 = time.perf_counter()
+            try:
+                if spec.kind == "anthropic":
+                    out = _call_anthropic(
+                        spec, api_key, messages, model=model, max_tokens=max_tokens, temperature=temperature, timeout=timeout
+                    )
+                else:
+                    out = _call_openai_compat(
+                        spec, api_key, messages, model=model, max_tokens=max_tokens, temperature=temperature, timeout=timeout
+                    )
+                ms = int((time.perf_counter() - t0) * 1000)
+                if out:
+                    _record_metric(spec.name, model, True, ms)
+                    result = _store_cache((out, f"{spec.name}:{model}"))
+                    box[0] = result
+                    return result
+            except Exception as exc:
+                ms = int((time.perf_counter() - t0) * 1000)
+                _record_metric(spec.name, model, False, ms, type(exc).__name__)
+                # Exponential circuit breaker cooldown (90s -> 180s -> max 300s).
+                streak = max(1, _FAIL_COUNTS.get(spec.name, 1))
+                _COOLDOWN_UNTIL[spec.name] = time.monotonic() + min(300.0, _COOLDOWN_S * streak)
+                last_err = exc
+                if isinstance(exc, httpx.HTTPStatusError):
+                    logger.warning(
+                        "Cloud provider %s (%s) failed: HTTP %s",
+                        spec.name,
+                        model,
+                        exc.response.status_code,
+                    )
+                else:
+                    logger.warning("Cloud provider %s failed: %s", spec.name, type(exc).__name__)
 
-    if allow_ollama:
-        try:
-            out = _call_ollama(messages, max_tokens=max_tokens)
-            if out:
-                return _store_cache((out, "ollama"))
-        except Exception as exc:
-            last_err = exc
-            logger.warning("Ollama fallback failed: %s", type(exc).__name__)
+        if allow_ollama:
+            t0 = time.perf_counter()
+            try:
+                out = _call_ollama(messages, max_tokens=max_tokens)
+                ms = int((time.perf_counter() - t0) * 1000)
+                if out:
+                    _record_metric("ollama", "local", True, ms)
+                    result = _store_cache((out, "ollama"))
+                    box[0] = result
+                    return result
+            except Exception as exc:
+                ms = int((time.perf_counter() - t0) * 1000)
+                _record_metric("ollama", "local", False, ms, type(exc).__name__)
+                last_err = exc
+                logger.warning("Ollama fallback failed: %s", type(exc).__name__)
 
-    raise RuntimeError(f"Saare AI providers fail ho gaye: {last_err or 'no API key set'}")
+        err = RuntimeError(f"Saare AI providers fail ho gaye: {last_err or 'no API key set'}")
+        box[1] = err
+        raise err
+    finally:
+        with _INFLIGHT_LOCK:
+            _INFLIGHT.pop(key, None)
+        ev.set()
 
 
 def stream_chat_lines(

@@ -577,6 +577,7 @@ from Tools.calendar_brief import (
     add_calendar_event,
     get_calendar_events,
     get_morning_brief,
+    get_productivity_summary,
 )
 from Tools.google_maps_tool import (
     check_upcoming_commute_alerts,
@@ -1233,6 +1234,7 @@ class UltimateAdvancedNova(Agent):
             get_calendar_events,
             add_calendar_event,
             get_morning_brief,
+            get_productivity_summary,
             # Google Maps, 3D preview, live routes & phone handoff
             search_places,
             preview_place_3d,

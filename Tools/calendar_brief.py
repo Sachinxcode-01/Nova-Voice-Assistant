@@ -240,3 +240,75 @@ async def get_morning_brief(city: str = "") -> str:
         pass
 
     return "\n".join(sections)
+
+
+@function_tool()
+async def get_productivity_summary(period: str = "daily") -> str:
+    """Summarize real actions, completed tasks, reminders, and API usage for daily/weekly/monthly."""
+    key = (period or "daily").strip().lower()
+    days = {"daily": 1, "weekly": 7, "monthly": 30}.get(key, 1)
+    cutoff = time.time() - days * 86400.0
+
+    def _query() -> dict[str, Any]:
+        with _LOCK, connect() as con:
+            actions_cnt = int(
+                con.execute("SELECT COUNT(*) FROM actions WHERE ts >= ?", (cutoff,)).fetchone()[0]
+                or 0
+            )
+            top_tools = con.execute(
+                "SELECT tool, COUNT(*) c FROM actions WHERE ts >= ? GROUP BY tool ORDER BY c DESC LIMIT 5",
+                (cutoff,),
+            ).fetchall()
+            rem_open = int(
+                con.execute("SELECT COUNT(*) FROM reminders WHERE done = 0").fetchone()[0] or 0
+            )
+            api_calls = 0
+            api_ok = 0
+            try:
+                api_calls, api_ok = con.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(ok), 0) FROM api_usage WHERE ts >= ?",
+                    (cutoff,),
+                ).fetchone()
+            except Exception:
+                pass
+            plans_done = 0
+            try:
+                plans_done = int(
+                    con.execute(
+                        "SELECT COUNT(*) FROM task_plans WHERE status = 'completed' AND updated_ts >= ?",
+                        (cutoff,),
+                    ).fetchone()[0]
+                    or 0
+                )
+            except Exception:
+                pass
+        return {
+            "actions": actions_cnt,
+            "top_tools": [(str(t), int(c)) for t, c in top_tools],
+            "open_reminders": rem_open,
+            "api_calls": int(api_calls or 0),
+            "api_ok": int(api_ok or 0),
+            "plans_done": plans_done,
+        }
+
+    data = await asyncio.to_thread(_query)
+    label = key if key in ("daily", "weekly", "monthly") else "daily"
+    top_txt = (
+        ", ".join(f"{name} ({cnt})" for name, cnt in data["top_tools"])
+        if data["top_tools"]
+        else "none yet"
+    )
+    api_txt = (
+        f"{data['api_ok']}/{data['api_calls']} succeeded"
+        if data["api_calls"]
+        else "no cloud API calls recorded"
+    )
+    log_action("productivity", "get_productivity_summary", {"period": label}, f"actions={data['actions']}")
+    return (
+        f"Productivity Summary ({label}, last {days} day(s)):\n"
+        f"- Actions executed: {data['actions']}\n"
+        f"- Autonomous goal plans completed: {data['plans_done']}\n"
+        f"- Open reminders: {data['open_reminders']}\n"
+        f"- API reliability: {api_txt}\n"
+        f"- Top tools: {top_txt}"
+    )
