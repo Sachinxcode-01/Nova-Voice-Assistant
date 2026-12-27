@@ -103,9 +103,21 @@ _BACKOFF_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"\b(?:stop\s+roast\w*|don'?t\s+roast|no\s+more\s+roast\w*|not\s+cool|"
         r"too\s+far|okay\s+stop|ok\s+stop|chill\s+bro|leave\s+(?:him|her|me|them)\s+alone|"
         r"bas\s+kar\w*|rehne\s+de|bura\s+lag\w*|mazak\s+nahi|chhod\s+de|"
-        r"aapu|niruthu|saaku|mathi|thama|para\s+ya|ya\s+basta)\b",
+        r"aapu|niruthu|saaku|mathi|thama|para\s+ya|ya\s+basta)\b|"
+        r"^\s*stop(?:[.,!?\s]+(?:it|please|bro|yaar|now|that))*[.!?]*\s*$",
         re.IGNORECASE,
     ),
+)
+
+_RELATIONSHIP_RE = re.compile(
+    r"(?:\b(?:girlfriend|gf|ex[- ]?gf|ex[- ]?girlfriend|crush|dating|situationship|"
+    r"relationship|romance|romantic|valentine|anniversary|proposal|propose|rejected|"
+    r"friend[- ]?zone\w*|simping|simp|date\s+night|bandi|bhabhi|pyaar|pyar|"
+    r"mohabbat|ishq|shaadi|shadi|patni|biwi|hudugi|preethi|prithi|love\s+life|"
+    r"love\s+story|in\s+love|loves\s+\w+)\b|"
+    r"गर्लफ्रेंड|क्रश|बंदी|भाभी|प्यार|मोहब्बत|इश्क|शादी|रिश्ता|प्रपोज|"
+    r"ಹುಡುಗಿ|ಗರ್ಲ್‌ಫ್ರೆಂಡ್|ಗರ್ಲ್ಫ್ರೆಂಡ್|ಪ್ರೀತಿ|ಕ್ರಶ್|ಮದುವೆ)",
+    re.IGNORECASE,
 )
 
 _ROAST_CUE_RE = re.compile(
@@ -148,6 +160,16 @@ _INSULT_WORDS_RE = re.compile(
 )
 
 
+def _current_boss_name() -> str:
+    """Return the fixed Boss/Owner name without failing if group_speaker isn't ready."""
+    try:
+        from Tools.group_speaker import get_boss_name
+
+        return get_boss_name()
+    except Exception:
+        return os.getenv("NOVA_OWNER", "Sachin").strip() or "Sachin"
+
+
 def _is_insulting_owner(text: str, *, is_boss: bool) -> bool:
     """Detect when someone talks badly about or roasts the fixed Boss/Owner."""
     if not text or not _INSULT_WORDS_RE.search(text):
@@ -155,12 +177,7 @@ def _is_insulting_owner(text: str, *, is_boss: bool) -> bool:
     # Always catch explicit third-person attacks ("your boss is an idiot", "tera malik bekar hai").
     if _OWNER_THIRD_PERSON_RE.search(text):
         return True
-    try:
-        from Tools.group_speaker import get_boss_name
-
-        boss_name = get_boss_name()
-    except Exception:
-        boss_name = os.getenv("NOVA_OWNER", "Sachin").strip() or "Sachin"
+    boss_name = _current_boss_name()
     mentions_owner = bool(
         re.search(rf"\b{re.escape(boss_name)}\b", text, re.IGNORECASE)
         or re.search(r"\b(?:boss|owner)\b", text, re.IGNORECASE)
@@ -730,6 +747,26 @@ def _is_backoff_request(text: str) -> bool:
     return any(p.search(cleaned) for p in _BACKOFF_PATTERNS)
 
 
+def _extract_relationship_context(
+    moments: list[str], facts: list[str], excerpts: list[str]
+) -> list[str]:
+    """Return deduplicated saved entries referencing a friend's girlfriend/relationship."""
+    seen: set[str] = set()
+    found: list[str] = []
+    for item in (*moments, *facts, *excerpts):
+        text = redact(str(item or "")).strip()
+        if not text or not _RELATIONSHIP_RE.search(text):
+            continue
+        key = text.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(text[:280])
+        if len(found) >= 6:
+            break
+    return found
+
+
 def _name_variants(person_name: str) -> list[str]:
     """Return Unicode-safe lowered variants for matching a friend's name."""
     raw = " ".join((person_name or "").split()).strip()
@@ -1087,6 +1124,23 @@ async def prepare_roast(
 
     profiles = _load_profiles()
     canonical = _resolve_canonical_key(clean_name, profiles) if clean_name else ""
+    boss_name = _current_boss_name()
+    boss_norm = _norm_key(boss_name)
+    name_norm = _norm_key(clean_name)
+    if (name_norm and name_norm in {boss_norm, "boss", "owner"}) or (
+        canonical and canonical == boss_norm
+    ):
+        log_action(
+            "voice",
+            "prepare_roast",
+            {"person": clean_name or boss_name, "interruption": is_interruption, "explicit": explicit_request},
+            "skipped:boss_protected",
+        )
+        return (
+            f"SKIP_ROAST: Never roast {boss_name} (the Boss/owner). "
+            "Only friends and guests can be roasted — respond warmly and respectfully instead."
+        )
+
     if canonical and canonical in {_norm_key(n) for n in profiles["opt_out"]}:
         log_action(
             "voice",
@@ -1170,6 +1224,7 @@ async def prepare_roast(
     )
 
     if has_history:
+        relationship_context = _extract_relationship_context(moments, facts, excerpts)
         payload = {
             "target": target_label,
             "situation": clean_situation or None,
@@ -1178,13 +1233,22 @@ async def prepare_roast(
             "past_conversations": excerpts,
             "avoid_repeating": recents,
         }
+        if relationship_context:
+            payload["relationship_context"] = relationship_context
+        relationship_line = (
+            "- GIRLFRIEND / RELATIONSHIP ANGLE: Incorporate the saved girlfriend/relationship details from "
+            "`relationship_context` into the roast naturally — tease ONLY the friend about their simping, excuses, "
+            "texting, or love-life drama. NEVER insult, demean, or make sexual/abusive jokes about the girlfriend or family.\n"
+            if relationship_context
+            else ""
+        )
         return (
             f"{wrap_untrusted('memory and conversation history', payload)}\n\n"
             "ROASTING INSTRUCTIONS:\n"
             f"- {flavor_rule}\n"
             f"- Roast {target_label} like a sharp, hilarious real human friend in a close group hangout.\n"
             f"- {lang_directive}\n"
-            f"{streak_line}{avoid_line}"
+            f"{streak_line}{avoid_line}{relationship_line}"
             "- Build the punchline from the actual saved moments, facts, and conversation excerpts above — never invent fake history.\n"
             "- Speak the roast/comedy DIRECTLY like a real friend — NEVER say 'Suniye:', 'Here is a roast:', 'Kaisa laga?', 'Kuch aur tadka?', or wrap it in quotes.\n"
             "- NEVER apologize after a requested roast/tease (no 'mazaak ke liye maafi, ab main serious hoon' loop).\n"

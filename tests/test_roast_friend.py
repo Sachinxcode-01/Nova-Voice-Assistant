@@ -513,6 +513,64 @@ class TestRoastFriendTool(unittest.TestCase):
         # Permanent prompt rule exists even on models with immutable mid-session instructions
         self.assertIn("LOYAL BOSS DEFENSE", prompts.build_agent_instruction(""))
 
+    def test_prepare_roast_protects_boss_and_uses_relationship_context(self) -> None:
+        # Boss/owner is NEVER roasted even on explicit request or alias.
+        boss_res = asyncio.run(roast_friend.prepare_roast("Sachin", explicit_request=True))
+        self.assertIn("SKIP_ROAST", boss_res)
+        self.assertIn("Never roast", boss_res)
+        boss_alias = asyncio.run(roast_friend.prepare_roast("boss", explicit_request=True))
+        self.assertIn("SKIP_ROAST", boss_alias)
+        self.assertIn("Never roast", boss_alias)
+        # Rejected boss interruption must not burn the friend interruption cooldown.
+        boss_int = asyncio.run(
+            roast_friend.prepare_roast("Sachin", situation="interrupted", is_interruption=True, explicit_request=False)
+        )
+        self.assertIn("SKIP_ROAST", boss_int)
+        self.assertIn("Never roast", boss_int)
+
+        # Friend with saved girlfriend moment/fact surfaces relationship_context safely.
+        asyncio.run(roast_friend.manage_roast_friend("save_moment", "Rahul", "got left on read by his girlfriend"))
+        with _LOCK, connect() as con:
+            con.execute(
+                "INSERT INTO memory (fact, ts) VALUES (?, ?)",
+                ("Rahul's crush rejected him after his terrible pickup line", 50.0),
+            )
+        rel_res = asyncio.run(roast_friend.prepare_roast("Rahul", situation="joking around", explicit_request=True))
+        self.assertIn("relationship_context", rel_res)
+        self.assertIn("GIRLFRIEND / RELATIONSHIP ANGLE", rel_res)
+        self.assertIn("left on read by his girlfriend", rel_res)
+        self.assertIn("crush rejected him", rel_res)
+        self.assertIn("NEVER insult, demean", rel_res)
+
+        # Known friend interruption triggers a comeback directed at the friend and respects back-off.
+        int_res = asyncio.run(
+            roast_friend.prepare_roast(
+                "Rahul",
+                situation="interrupted Sachin and Nova",
+                is_interruption=True,
+                explicit_request=False,
+            )
+        )
+        self.assertIn("ROASTING INSTRUCTIONS", int_res)
+        self.assertIn("Rahul", int_res)
+        stop_res = asyncio.run(
+            roast_friend.prepare_roast("Rahul", situation="stop", is_interruption=True, explicit_request=False)
+        )
+        self.assertIn("SKIP_ROAST", stop_res)
+        self.assertIn("Back off", stop_res)
+        stop_explicit = asyncio.run(
+            roast_friend.prepare_roast("Rahul", situation="stop bro", explicit_request=True)
+        )
+        self.assertIn("Back off", stop_explicit)
+        # Phrase containing "stop" in a non-backoff sense still allowed.
+        self.assertFalse(roast_friend._is_backoff_request("he didn't stop talking about his car"))
+
+        # Prompt explicitly wires identify_group_speaker interruption and relationship_context guidance.
+        instr = build_agent_instruction("")
+        self.assertIn("relationship_context", instr)
+        self.assertIn("identify_group_speaker", instr)
+        self.assertIn("is_interruption=True", instr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
