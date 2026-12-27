@@ -191,7 +191,7 @@ from Tools.voice_enhancer import enhance
 # TOOLS (ALL)
 # =========================
 from Tools.manage_windows import manage_window, list_windows
-from Tools.search_web import search_web
+from Tools.search_web import is_foreign_stt_noise, search_web
 from Tools.send_whatsapp_message import send_whatsapp_message
 from Tools.send_email import (
     check_email,
@@ -3041,7 +3041,8 @@ async def entrypoint(ctx: agents.JobContext):
                 except Exception:
                     enhanced = txt
                 # Record final commands with the active foreground app for pattern learning.
-                if final:
+                _is_noise_txt = txt.lower() == "<noise>" or is_foreign_stt_noise(txt)
+                if final and not _is_noise_txt:
                     try:
                         agent._presence.record_seen()
                         agent._presence.capture_vibe_note(txt)
@@ -3266,9 +3267,15 @@ async def entrypoint(ctx: agents.JobContext):
                                             f"🗣️ [SPEAKER] {_spk['name']} ({'Boss' if _new_boss else 'friend'}, via {_spk['source']})",
                                             flush=True,
                                         )
+                                    if _spk.get("identity_mismatch"):
+                                        print(
+                                            f"⚠️ [SPEAKER] Voice ID mismatch: voice={_new_name} claimed={_spk.get('claimed_name')}",
+                                            flush=True,
+                                        )
                                     if (
                                         _new_name != _prev_name
                                         or _new_boss != _prev_boss
+                                        or bool(_spk.get("identity_mismatch"))
                                     ):
                                         _spk_instr = build_agent_instruction(
                                             app_notes_state.get("title") or "",
@@ -3351,23 +3358,25 @@ async def entrypoint(ctx: agents.JobContext):
                                     _claim_info, _prev_assistant_text, _tc_started_at
                                 )
                             )
-                        try:
-                            _ar = evaluate_auto_roast(
-                                clean_text,
-                                speaker_name=_spk_name,
-                                is_boss=_spk_is_boss,
-                                language=os.getenv("LAN", "auto"),
-                                mood=agent._emotion.snapshot().mood,
-                            )
-                            if _ar is not None:
-                                print(
-                                    f"🔥 [AUTO-ROAST] target={_ar['target']} "
-                                    f"trigger={_ar['trigger']} flavor={_ar['flavor']}",
-                                    flush=True,
+                        _is_user_noise = clean_text.lower() == "<noise>" or is_foreign_stt_noise(clean_text)
+                        if not _is_user_noise:
+                            try:
+                                _ar = evaluate_auto_roast(
+                                    clean_text,
+                                    speaker_name=_spk_name,
+                                    is_boss=_spk_is_boss,
+                                    language=os.getenv("LAN", "auto"),
+                                    mood=agent._emotion.snapshot().mood,
                                 )
-                                _need_instr_refresh = True
-                        except Exception:
-                            pass
+                                if _ar is not None:
+                                    print(
+                                        f"🔥 [AUTO-ROAST] target={_ar['target']} "
+                                        f"trigger={_ar['trigger']} flavor={_ar['flavor']}",
+                                        flush=True,
+                                    )
+                                    _need_instr_refresh = True
+                            except Exception:
+                                pass
                         _mark_user_activity(clean_text, remember=True)
                         chat_summary["last_user"] = clean_text
                         if clean_text != chat_summary["last_logged_user"]:
@@ -3431,11 +3440,15 @@ async def entrypoint(ctx: agents.JobContext):
                         except Exception:
                             emo_snap = agent._emotion.snapshot()
                         try:
-                            _bc = agent._presence.build_backchannel_cue(
-                                clean_text,
-                                mood=emo_snap.mood,
-                                language=os.getenv("LAN", "auto"),
-                                speech_duration_s=float(latency.get("detect_s") or 0.0),
+                            _bc = (
+                                None
+                                if _is_user_noise
+                                else agent._presence.build_backchannel_cue(
+                                    clean_text,
+                                    mood=emo_snap.mood,
+                                    language=os.getenv("LAN", "auto"),
+                                    speech_duration_s=float(latency.get("detect_s") or 0.0),
+                                )
                             )
                             if _bc is not None:
                                 print(

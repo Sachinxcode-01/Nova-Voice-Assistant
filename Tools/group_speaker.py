@@ -839,17 +839,31 @@ def update_active_speaker(
     """Identify the active speaker (voice first, then intro/style clues) without altering Boss name."""
     profiles = list_friend_profiles(base_dir=base_dir)
     match: dict[str, Any] | None = None
+    claimed_mismatch: dict[str, Any] = {
+        "claimed_name": "",
+        "claimed_known": False,
+        "identity_mismatch": False,
+    }
 
     if audio is not None and audio.size > 0:
         match = match_speaker_by_voice(audio, base_dir=base_dir)
-    if match is None and text:
-        text_match = detect_speaker_by_text(text, profiles=profiles)
+    text_match = detect_speaker_by_text(text, profiles=profiles) if text else None
+
+    if match is not None:
+        # Cross-reference explicit spoken identity claims against the verified Voice ID match.
+        if text_match is not None and text_match.get("source") == "intro":
+            claimed = str(text_match.get("name") or "").strip()
+            detected = str(match.get("name") or "").strip()
+            if claimed and detected and _norm(claimed) != _norm(detected):
+                known = _match_profile_by_name(claimed, profiles) is not None
+                claimed_mismatch = {
+                    "claimed_name": claimed,
+                    "claimed_known": known,
+                    "identity_mismatch": True,
+                }
+    elif text_match is not None:
         # Never promote to Boss from text intro alone when Owner Voice ID is active.
-        if (
-            text_match is not None
-            and text_match.get("is_boss")
-            and is_owner_voice_active()
-        ):
+        if text_match.get("is_boss") and is_owner_voice_active():
             match = {
                 **text_match,
                 "name": "Unverified Guest",
@@ -872,6 +886,7 @@ def update_active_speaker(
             _ACTIVE_SPEAKER.update(
                 {
                     **match,
+                    **claimed_mismatch,
                     "updated_at": time.time(),
                 }
             )
@@ -884,9 +899,12 @@ def update_active_speaker(
                     "score": 0.0,
                     "style": "",
                     "language": "",
+                    **claimed_mismatch,
                     "updated_at": time.time(),
                 }
             )
+        else:
+            _ACTIVE_SPEAKER.update(claimed_mismatch)
         return dict(_ACTIVE_SPEAKER)
 
 
@@ -921,6 +939,18 @@ def format_group_speaker_block(base_dir: Path | None = None) -> str:
         f"- Likely current speaker: {who} ({role_lbl}, detected via {active.get('source', 'default')}{style_lbl}{lang_lbl}). "
         "Do NOT randomly switch names or address the Boss by a friend's name."
     )
+    if active.get("identity_mismatch") and active.get("claimed_name"):
+        claimed = str(active["claimed_name"])
+        enroll_hint = (
+            ""
+            if active.get("claimed_known")
+            else f" '{claimed}' is not enrolled yet — offer to enroll their voice as a guest using `manage_friend_voice`."
+        )
+        lines.append(
+            f"- VOICE ID DISCREPANCY: Voice ID matched {who}, but the speaker just claimed to be '{claimed}'. "
+            f"Playfully acknowledge the mismatch (e.g., \"{claimed}? Your voice sounds a lot like {who}, though!\") "
+            f"while retaining {who}'s verified context for high-security actions.{enroll_hint}"
+        )
     if not active.get("is_boss"):
         lines.append(
             f"- IMPORTANT: {who} is a FRIEND/GUEST of {boss}, NOT the Boss. Keep {boss} as your fixed Owner/Boss, "

@@ -72,9 +72,41 @@ def _search_ddg(query: str, max_results: int = 5) -> list[dict[str, str]]:
     return results
 
 
+_UNEXPECTED_STT_SCRIPT_RE = re.compile(
+    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff]"
+)
+_BLOCKED_SEARCH_TRIVIA = frozenset(
+    {
+        "today's date",
+        "todays date",
+        "current date",
+        "current time",
+        "what time is it",
+        "what is the time",
+        "how to greet like a friend",
+    }
+)
+
+
+def is_foreign_stt_noise(text: str, lan: str | None = None) -> bool:
+    """True when transcript contains CJK/Hangul/Cyrillic/Arabic STT noise during HI/KN/EN use."""
+    raw = (text or "").strip()
+    if not raw or not _UNEXPECTED_STT_SCRIPT_RE.search(raw):
+        return False
+    active = (os.getenv("LAN", "Hindi") if lan is None else lan).strip().lower()
+    if not active:
+        return True
+    return any(tok in active for tok in ("hindi", "hinglish", "kannada", "english")) or active in ("hi", "hi-in", "kn", "kn-in", "en", "en-in", "en-us")
+
+
 @function_tool()
 async def search_web(query: str, open_in_browser: bool = False) -> str:
-    """Search the web and return live results (Tavily + DDG fallback), or open in browser."""
+    """Search the web and return live results (Tavily + DDG fallback), or open in browser.
+
+    ONLY call when the user explicitly asks to search or look up real-time/external info.
+    NEVER call for date/time ('today's date'), greetings ('how to greet'), background chatter,
+    single syllables, or garbled foreign-script STT noise.
+    """
     q = (query or "").strip()
     if not q:
         return "❌ Search query khaali hai."
@@ -86,6 +118,20 @@ async def search_web(query: str, open_in_browser: bool = False) -> str:
             return f"✅ '{q}' ke liye browser mein search open kar diya hai."
         except Exception as exc:
             return f"❌ Browser open karne mein error: {exc}"
+
+    if q.lower().strip(" ?.!") in _BLOCKED_SEARCH_TRIVIA:
+        return "No web search needed — ignore unrelated trivia/noise or use get_time_info only if explicitly asked."
+
+    try:
+        import time as _time
+        from Tools.time_volume_bright import _LAST_USER_UTTERANCE
+
+        last_txt = str(_LAST_USER_UTTERANCE.get("text") or "")
+        last_at = float(_LAST_USER_UTTERANCE.get("at") or 0.0)
+        if last_txt and (_time.monotonic() - last_at) <= 15.0 and is_foreign_stt_noise(last_txt):
+            return "No web search requested — ignore background STT noise and stay silent."
+    except Exception:
+        pass
 
     from Tools.human_core import human_core
 

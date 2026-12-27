@@ -246,6 +246,48 @@ class TestGroupSpeaker(unittest.TestCase):
         finally:
             voice_id.clear_guest()
 
+    def test_voice_id_mismatch_retains_owner_and_offers_enrollment(self) -> None:
+        from unittest import mock
+        import numpy as np
+
+        fake_voice = {
+            "name": "Sachin",
+            "is_boss": True,
+            "source": "voice",
+            "score": 0.85,
+            "style": "",
+            "language": "",
+        }
+        with mock.patch.object(gs, "match_speaker_by_voice", return_value=fake_voice):
+            spk = gs.update_active_speaker(
+                text="I am Rishabh",
+                audio=np.ones(16000, dtype=np.float32),
+                base_dir=self.tmp / "friends_voices",
+            )
+        self.assertEqual(spk["name"], "Sachin")
+        self.assertTrue(spk["is_boss"])
+        self.assertTrue(spk["identity_mismatch"])
+        self.assertEqual(spk["claimed_name"], "Rishabh")
+        self.assertFalse(spk["claimed_known"])
+
+        block = gs.format_group_speaker_block(base_dir=self.tmp / "friends_voices")
+        self.assertIn("VOICE ID DISCREPANCY", block)
+        self.assertIn("Rishabh", block)
+        self.assertIn("manage_friend_voice", block)
+
+        # Next normal turn clears the mismatch cleanly.
+        with mock.patch.object(gs, "match_speaker_by_voice", return_value=fake_voice):
+            spk2 = gs.update_active_speaker(
+                text="Open Chrome please",
+                audio=np.ones(16000, dtype=np.float32),
+                base_dir=self.tmp / "friends_voices",
+            )
+        self.assertFalse(spk2["identity_mismatch"])
+
+        instr = prompts.build_agent_instruction("")
+        self.assertIn("VOICE ID CROSS-REFERENCE", instr)
+        self.assertIn("voice_id_status", instr)
+
     def test_send_email_has_docstring_preserved(self) -> None:
         from Tools import send_email
 
