@@ -340,12 +340,22 @@ class TestRoastFriendTool(unittest.TestCase):
         # Expires after TTL cleanly
         self.assertEqual(roast_friend.format_auto_roast_block(now=1025.0), "")
 
-        cue_late = roast_friend.evaluate_auto_roast("Kal se pakka gym jaunga, bhool gaya", speaker_name="Sachin", is_boss=True, now=1100.0)
+        # Boss/owner is never auto-roasted unless another friend is mentioned.
+        cue_boss = roast_friend.evaluate_auto_roast("Kal se pakka gym jaunga, bhool gaya", speaker_name="Sachin", is_boss=True, now=1050.0)
+        self.assertIsNone(cue_boss)
+
+        # Heavy/stressed mood suppresses auto-roasting even for non-boss speakers.
+        cue_stressed = roast_friend.evaluate_auto_roast(
+            "Oops I burned Maggi again", speaker_name="Karan", is_boss=False, mood="stressed", now=1060.0
+        )
+        self.assertIsNone(cue_stressed)
+
+        # Non-boss speaker still triggers cleanly in normal/playful mood.
+        cue_late = roast_friend.evaluate_auto_roast("Kal se pakka gym jaunga, bhool gaya", speaker_name="Karan", is_boss=False, now=1100.0)
         self.assertIsNotNone(cue_late)
         assert cue_late is not None
         self.assertEqual(cue_late["trigger"], "excuse_or_late")
-        # Boss banter softens mock_scold to affectionate teasing_comedy
-        self.assertEqual(cue_late["flavor"], "teasing_comedy")
+        self.assertEqual(cue_late["target"], "Karan")
 
         cue_fail = roast_friend.evaluate_auto_roast("Oops I burned Maggi again", speaker_name="Karan", now=1200.0)
         self.assertIsNotNone(cue_fail)

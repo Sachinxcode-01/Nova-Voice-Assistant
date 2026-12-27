@@ -34,10 +34,18 @@ class TestTimeRequestGuard(unittest.TestCase):
         self.assertTrue(tvb.user_explicitly_asked_time("aaj ki tareekh kya hai"))
         self.assertTrue(tvb.user_explicitly_asked_time("ಇವತ್ತಿನ ದಿನಾಂಕ"))
         self.assertTrue(tvb.user_explicitly_asked_time("date?"))
+        self.assertTrue(tvb.user_explicitly_asked_time("time please"))
+        self.assertTrue(tvb.user_explicitly_asked_time("what's the date"))
+        self.assertTrue(tvb.user_explicitly_asked_time("date please"))
+        self.assertTrue(tvb.user_explicitly_asked_time("whats the time"))
+        self.assertTrue(tvb.user_explicitly_asked_time("time kya hua"))
+        self.assertTrue(tvb.user_explicitly_asked_time("aaj ki date"))
         self.assertFalse(tvb.user_explicitly_asked_time("para curar"))
         self.assertFalse(tvb.user_explicitly_asked_time("ಏನ್ ಮಾಡೋದು?"))
         self.assertFalse(tvb.user_explicitly_asked_time("Bari-bari time bol ko nahin hai"))
         self.assertFalse(tvb.user_explicitly_asked_time("hadad hai"))
+        for non_time in ("9", "10", "15", "score is 148/3", "5000 INR", "room 10 at 15 percent"):
+            self.assertFalse(tvb.user_explicitly_asked_time(non_time), non_time)
 
     def test_get_time_info_blocks_unrequested_calls(self) -> None:
         tvb.record_user_utterance_for_time_guard("para curar")

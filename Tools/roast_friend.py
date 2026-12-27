@@ -410,6 +410,9 @@ def _find_mentioned_tracked_friend(text: str, profiles: dict[str, Any]) -> str:
     return ""
 
 
+_HEAVY_MOODS = frozenset({"heartbreak", "sad", "lonely", "anxious", "stressed", "angry", "frustrated"})
+
+
 def evaluate_auto_roast(
     text: str,
     *,
@@ -417,6 +420,7 @@ def evaluate_auto_roast(
     is_boss: bool = False,
     is_interruption: bool = False,
     language: str = "auto",
+    mood: str = "",
     now: float | None = None,
 ) -> dict[str, Any] | None:
     """Analyze a live utterance and arm a one-shot situational roast cue if it fits.
@@ -449,6 +453,10 @@ def evaluate_auto_roast(
         return None
 
     defend_owner = (not is_interruption) and _is_insulting_owner(clean, is_boss=is_boss)
+    # Never roast or mock-scold when the active mood is heavy/stressed (except loyal owner defense).
+    if not defend_owner and (mood or "").strip().lower() in _HEAVY_MOODS:
+        _active_auto_roast = None
+        return None
 
     # Cooldown prevents spam — Nova picks moments like a real friend (defend_owner fires immediately).
     env_cooldown = os.getenv("NOVA_AUTO_ROAST_COOLDOWN_SEC", "").strip()
@@ -464,6 +472,10 @@ def evaluate_auto_roast(
 
     profiles = _load_profiles()
     mentioned = _find_mentioned_tracked_friend(clean, profiles)
+    # Never auto-roast or interruption-roast the owner/Boss (only roast everyone else).
+    if is_boss and not mentioned and not defend_owner:
+        _active_auto_roast = None
+        return None
     raw_target = mentioned or " ".join((speaker_name or "").split()).strip()
     canonical = _resolve_canonical_key(raw_target, profiles) if raw_target else ""
     if not defend_owner and canonical and canonical in {_norm_key(n) for n in profiles["opt_out"]}:

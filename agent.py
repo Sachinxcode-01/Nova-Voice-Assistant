@@ -2991,6 +2991,8 @@ async def entrypoint(ctx: agents.JobContext):
                 if is_own_echo(txt):
                     return
                 final = bool(getattr(ev, "is_final", False))
+                if final and txt.lower() != "<noise>":
+                    record_user_utterance_for_time_guard(txt)
                 _mark_user_activity(txt, remember=final)
                 if (
                     final
@@ -3188,6 +3190,7 @@ async def entrypoint(ctx: agents.JobContext):
                                 is_boss=bool(_cur_spk.get("is_boss")),
                                 is_interruption=True,
                                 language=os.getenv("LAN", "auto"),
+                                mood=agent._emotion.snapshot().mood,
                             )
                             if _ar_int is not None:
                                 print(
@@ -3354,6 +3357,7 @@ async def entrypoint(ctx: agents.JobContext):
                                 speaker_name=_spk_name,
                                 is_boss=_spk_is_boss,
                                 language=os.getenv("LAN", "auto"),
+                                mood=agent._emotion.snapshot().mood,
                             )
                             if _ar is not None:
                                 print(

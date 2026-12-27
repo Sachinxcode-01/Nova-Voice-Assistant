@@ -67,11 +67,15 @@ _TABS = {
     ),
 }
 _TIME_RE = re.compile(
-    r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?time(?:\s+now)?|time\s+kya\s+hai|kitne\s+baje\s+hain)\??$",
+    r"^(?:what(?:'s|s|\s+is)?\s+(?:the\s+)?time(?:\s+now)?|current\s+time|"
+    r"(?:the\s+)?time(?:\s+(?:please|plz|now|batao|bata|bolo))?|"
+    r"time\s+kya\s+(?:hai|hua)|kitne\s+baje\s+hain?)[?.!]*$",
     re.I,
 )
 _DATE_RE = re.compile(
-    r"^(?:what(?:'s|\s+is)\s+(?:the\s+)?(?:date|day)(?:\s+today)?|aaj\s+kya\s+tarikh\s+hai|today'?s\s+date)\??$",
+    r"^(?:what(?:'s|s|\s+is)?\s+(?:the\s+)?(?:date|day)(?:\s+today)?|current\s+date|"
+    r"(?:the\s+)?date(?:\s+(?:please|plz|today|batao|bata|bolo))?|"
+    r"aaj\s+(?:kya|ki)\s+(?:tarikh|tareekh|date)|today(?:'s)?\s+date)[?.!]*$",
     re.I,
 )
 _LOCK_RE = re.compile(

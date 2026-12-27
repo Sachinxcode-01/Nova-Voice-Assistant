@@ -33,18 +33,20 @@ except ImportError:
 
 _LAST_USER_UTTERANCE: dict[str, object] = {"text": "", "at": 0.0}
 _TIME_ASK_RE = re.compile(
-    r"(?:\b(?:what(?:'s|\s+is)?\s+(?:the\s+|today(?:'s)?\s+)?(?:time|date|day)|current\s+(?:time|date)|"
-    r"tell\s+(?:me\s+)?(?:the\s+)?(?:time|date|day)|today(?:'s)?\s+(?:date|day)|what\s+day\s+is\s+(?:it|today)|"
+    r"(?:\b(?:what(?:'s|s|\s+is)?\s+(?:the\s+|today(?:'s)?\s+)?(?:time|date|day)|what\s+time\b|current\s+(?:time|date)|"
+    r"tell\s+(?:me\s+)?(?:the\s+)?(?:time|date|day)|show\s+(?:me\s+)?(?:the\s+)?(?:time|date)|"
+    r"give\s+(?:me\s+)?(?:the\s+)?(?:time|date)|today(?:'s)?\s+(?:date|day)|today\s+date|what\s+day\s+is\s+(?:it|today)|"
     r"date\s+(?:aur|and|&|or|,)\s+time|time\s+(?:aur|and|&|or|,)\s+date|"
-    r"time\s+(?:now|please|kya|kitna|batao|bata|batana|yeshtu|yestu|estu|check)|"
-    r"date\s+(?:today|kya|please|batao|bata|batana|check)|"
-    r"kitne\s+baje|kya\s+baj|baj\s+rahe|samay\s+kya|kya\s+samay|time\s+kya\s+hai|"
-    r"aaj\s+(?:ki|ka|kya)\s+(?:date|time|tareekh|tarikh|din|dinank)|tareekh\s+(?:kya|batao|bata)|"
-    r"tarikh\s+(?:kya|batao|bata)|dinank\s+kya|"
+    r"time\s+(?:now|please|plz|kya|kitna|batao|bata|batado|batana|bolo|yeshtu|yestu|estu|check)|"
+    r"date\s+(?:today|kya|please|plz|batao|bata|batado|batana|bolo|check)|"
+    r"please\s+(?:tell\s+)?(?:the\s+)?(?:time|date)|"
+    r"kitne\s+baje|kya\s+baj|baj\s+rahe|samay\s+(?:kya|batao|bata|bolo)|kya\s+samay|time\s+kya\s+(?:hai|hua)|"
+    r"abhi\s+kya\s+time|aaj\s+(?:ki|ka|kya|kitni)\s+(?:date|time|tareekh|tarikh|din|dinank)|"
+    r"tareekh\s+(?:kya|batao|bata)|tarikh\s+(?:kya|batao|bata)|dinank\s+kya|din\s+kya\s+hai|"
     r"samaya\s+yeshtu|gante\s+yeshtu|yestu\s+gante|yeshtu\s+gante)\b|"
-    r"^\s*(?:time|date)\s*\??\s*$|"
-    r"(?:कितने\s*बजे|टाइम\s*क्या|क्या\s*बजे|समय\s*क्या|अभी\s*कितना\s*बजा|तारीख\s*क्या|क्या\s*तारीख|आज\s*(?:की|क्या)\s*(?:तारीख|डेट|दिन)|दिनांक\s*क्या|करंट\s*डेट|कितने\s*दिन|हाउ\s*मेनी\s*डेज|तारीख\w*\s*के\s*बीच)|"
-    r"(?:ಟೈಮ್\s*ಎಷ್ಟು|ಎಷ್ಟು\s*ಗಂಟೆ|ಸಮಯ\s*ಎಷ್ಟು|ಈಗ\s*ಟೈಮ್|ಗಂಟೆ\s*ಆಯ್ತು|ದಿನಾಂಕ\s*ಏನು|ಇವತ್ತಿನ\s*ದಿನಾಂಕ|ಇವತ್ತು\s*ಏನು\s*(?:ದಿನ|ಡೇಟ್|ದಿನಾಂಕ)|ಡೇಟ್\s*ಏನು))",
+    r"^\s*(?:the\s+)?(?:time|date)(?:\s+(?:please|plz|now))?\s*[?.!]*\s*$|"
+    r"(?:कितने\s*बजे|टाइम\s*क्या|टाइम\s*बता|डेट\s*बता|क्या\s*बजे|समय\s*क्या|समय\s*बता|अभी\s*कितना\s*बजा|तारीख\s*क्या|क्या\s*तारीख|आज\s*(?:की|क्या|कितनी)\s*(?:तारीख|डेट|दिन)|दिनांक\s*क्या|करंट\s*डेट|कितने\s*दिन|हाउ\s*मेनी\s*डेज|तारीख\w*\s*के\s*बीच)|"
+    r"(?:ಟೈಮ್\s*ಎಷ್ಟು|ಟೈಮ್\s*ಹೇಳಿ|ಎಷ್ಟು\s*ಗಂಟೆ|ಸಮಯ\s*ಎಷ್ಟು|ಈಗ\s*ಟೈಮ್|ಗಂಟೆ\s*ಆಯ್ತು|ದಿನಾಂಕ\s*ಏನು|ದಿನಾಂಕ\s*ಹೇಳಿ|ಇವತ್ತಿನ\s*ದಿನಾಂಕ|ಇವತ್ತು\s*ಏನು\s*(?:ದಿನ|ಡೇಟ್|ದಿನಾಂಕ)|ಡೇಟ್\s*ಏನು))",
     re.IGNORECASE,
 )
 
@@ -65,8 +67,10 @@ async def get_time_info(context: RunContext) -> str:
     """
     Returns the PC's local current time and date.
     ONLY call when the user explicitly asks for the current time or date (e.g. 'what time is it',
-    'what is today's date', 'time kya hai', 'aaj ki tareekh', 'ಟೈಮ್ ಎಷ್ಟು', 'ಇವತ್ತಿನ ದಿನಾಂಕ').
-    NEVER call on greetings, startup, background noise, or unrelated chat.
+    'time please', 'what is today's date', 'date please', 'time kya hai', 'aaj ki tareekh',
+    'ಟೈಮ್ ಎಷ್ಟು', 'ಇವತ್ತಿನ ದಿನಾಂಕ').
+    NEVER call on bare numbers (e.g. '9', '10', '15'), scores, prices, durations, greetings,
+    background noise, short fragments, or unrelated chat — do NOT use this tool as a fallback.
     """
     from datetime import datetime
 
@@ -77,7 +81,10 @@ async def get_time_info(context: RunContext) -> str:
         and (_time.monotonic() - last_at) <= 25.0
         and not user_explicitly_asked_time(last_txt)
     ):
-        return "No time/date requested. Ignore and reply briefly without mentioning time or date."
+        return (
+            "No time/date requested. Do NOT mention time, date, or this block — "
+            "continue the user's topic naturally (or stay silent on noise)."
+        )
 
     try:
         now = datetime.now().astimezone()
