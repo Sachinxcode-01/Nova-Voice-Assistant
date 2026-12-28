@@ -169,6 +169,7 @@
     </div>
     <script>
       (function () {
+        var NOVA_BASE = (window.__TAURI_INTERNALS__ || location.protocol === 'tauri:' || location.hostname === 'tauri.localhost') ? 'http://127.0.0.1:8787' : '';
         var modal = document.getElementById('nc-modal');
         var metaEl = document.getElementById('nc-meta');
         var qrEl = document.getElementById('nc-qr');
@@ -209,22 +210,22 @@
             rb.textContent = 'Revoke';
             rb.style.cssText = 'background:rgba(248,113,113,0.18);color:#fecaca;border:none;border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer';
             rb.onclick = function () {
-              fetch('/continuity/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: dev.id }) })
+              fetch(NOVA_BASE + '/continuity/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: dev.id }) })
                 .then(function (r) { return r.json(); }).then(render).catch(function () {});
             };
             row.appendChild(lbl); row.appendChild(rb); devEl.appendChild(row);
           });
         }
-        function load() { fetch('/continuity/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(render).catch(function () { metaEl.textContent = 'Unavailable'; }); }
+        function load() { fetch(NOVA_BASE + '/continuity/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(render).catch(function () { metaEl.textContent = 'Unavailable'; }); }
         document.getElementById('nc-open-btn').addEventListener('click', function () { modal.style.display = 'flex'; load(); });
         document.getElementById('nc-close-btn').addEventListener('click', function () { modal.style.display = 'none'; });
         toggleBtn.addEventListener('click', function () {
           var path = running ? '/continuity/stop' : '/continuity/start';
-          fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ use_tls: !!tlsChk.checked }) })
+          fetch(NOVA_BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ use_tls: !!tlsChk.checked }) })
             .then(function (r) { return r.json(); }).then(function (d) { if (d.error) metaEl.textContent = d.error; else render(d); }).catch(function () {});
         });
         pinBtn.addEventListener('click', function () {
-          fetch('/continuity/pin', { method: 'POST' }).then(function (r) { return r.json(); }).then(render).catch(function () {});
+          fetch(NOVA_BASE + '/continuity/pin', { method: 'POST' }).then(function (r) { return r.json(); }).then(render).catch(function () {});
         });
       })();
     </script>
@@ -270,14 +271,16 @@
           }
         }
         function poll() {
-          fetch('/safety/state', { cache: 'no-store' })
+          var NOVA_BASE = (window.__TAURI_INTERNALS__ || location.protocol === 'tauri:' || location.hostname === 'tauri.localhost') ? 'http://127.0.0.1:8787' : '';
+          fetch(NOVA_BASE + '/safety/state', { cache: 'no-store' })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(render)
             .catch(function () {});
         }
         function decide(approved) {
           if (!currentId) return;
-          fetch('/safety/decision', {
+          var NOVA_BASE = (window.__TAURI_INTERNALS__ || location.protocol === 'tauri:' || location.hostname === 'tauri.localhost') ? 'http://127.0.0.1:8787' : '';
+          fetch(NOVA_BASE + '/safety/decision', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: currentId, approved: approved }),

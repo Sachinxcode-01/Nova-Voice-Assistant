@@ -93,6 +93,16 @@ fn get_backend_status(state: State<'_, AppNativeState>) -> BackendStatus {
 }
 
 #[tauri::command]
+fn get_ipc_token(state: State<'_, AppNativeState>) -> String {
+    state.backend.ipc_token()
+}
+
+#[tauri::command]
+fn get_backend_port(state: State<'_, AppNativeState>) -> u16 {
+    state.backend.port()
+}
+
+#[tauri::command]
 fn restart_backend(state: State<'_, AppNativeState>) -> BackendStatus {
     state.backend.restart()
 }
@@ -170,6 +180,8 @@ pub fn run() {
             restore_and_focus_window,
             hide_to_tray,
             get_backend_status,
+            get_ipc_token,
+            get_backend_port,
             restart_backend,
             get_autostart_state,
             set_autostart_state,

@@ -303,6 +303,14 @@ impl BackendSupervisor {
         sup
     }
 
+    pub fn ipc_token(&self) -> String {
+        self.inner.lock().unwrap().ipc_token.clone()
+    }
+
+    pub fn port(&self) -> u16 {
+        self.inner.lock().unwrap().port
+    }
+
     pub fn status(&self) -> BackendStatus {
         let mut guard = self.inner.lock().unwrap();
         let running = match guard.child.as_mut() {

@@ -254,8 +254,21 @@ const VALID_ROUTES: RoutePath[] = [
   '/profile',
 ];
 
+function isTauriHost(): boolean {
+  const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
+  return (
+    Boolean(w.__TAURI_INTERNALS__) ||
+    window.location.protocol === 'tauri:' ||
+    window.location.hostname === 'tauri.localhost' ||
+    window.location.origin === 'null'
+  );
+}
+
 function resolveInitialRoute(): RoutePath {
   const p = window.location.pathname as RoutePath;
+  if (isTauriHost() && (p === '/' || (p as string) === '/index.html')) {
+    return '/ultron';
+  }
   return VALID_ROUTES.includes(p) ? p : '/ultron';
 }
 
@@ -466,7 +479,7 @@ let manualMicActivated = false;
 let autoMicAttempted = false;
 
 function getBackendHttpBase(): string {
-  if (window.location.protocol === 'tauri:' || window.location.origin === 'null') {
+  if (isTauriHost()) {
     return 'http://127.0.0.1:8787';
   }
   if (window.location.port === '5173') return '';
@@ -678,7 +691,7 @@ function startBrowserSpeechRec() {
 
 function getWsUrl(): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  if (window.location.protocol === 'tauri:' || window.location.origin === 'null') {
+  if (isTauriHost()) {
     return 'ws://127.0.0.1:8787/ws';
   }
   if (window.location.port === '5173') {
