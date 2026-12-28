@@ -207,9 +207,20 @@ export function SettingsDrawer() {
     ultronStore.openTourAtStep(5);
   };
 
-  const handleResetVoice = () => {
+  const handleResetVoice = async () => {
     ultronStore.updateSettings({ voiceprintEnrolled: false });
     ultronStore.sendWs('voiceprint_reset');
+    try {
+      const base = ultronStore.getBackendHttpBase();
+      await fetch(`${base}/voiceprint/reset`, {
+        method: 'POST',
+        headers: ownerHeaders(),
+        credentials: 'include',
+      });
+      await ultronStore.fetchHealth();
+    } catch {
+      // backend offline
+    }
   };
 
   const handlePairPhone = async () => {

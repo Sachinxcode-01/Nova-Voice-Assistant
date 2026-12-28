@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' tauri://localhost https://tauri.localhost; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; media-src 'self' blob: mediastream: http://127.0.0.1:* http://localhost:*; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:* https://*.livekit.cloud wss://*.livekit.cloud https://generativelanguage.googleapis.com https://api.github.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+      "csp": "default-src 'self' tauri://localhost https://tauri.localhost; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; media-src 'self' blob: mediastream: http://127.0.0.1:* http://localhost:*; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:* https://*.livekit.cloud wss://*.livekit.cloud https://generativelanguage.googleapis.com https://api.github.com https://cdn.jsdelivr.net https://storage.googleapis.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {

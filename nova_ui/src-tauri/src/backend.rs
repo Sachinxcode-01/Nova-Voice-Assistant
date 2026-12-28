@@ -91,11 +91,12 @@ fn probe_health(port: u16) -> bool {
     if stream.write_all(req.as_bytes()).is_err() {
         return false;
     }
-    let mut buf = [0u8; 256];
+    let mut buf = [0u8; 1024];
     match stream.read(&mut buf) {
         Ok(n) if n > 0 => {
-            let head = String::from_utf8_lossy(&buf[..n]);
-            head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+            let text = String::from_utf8_lossy(&buf[..n]);
+            (text.starts_with("HTTP/1.1 200") || text.starts_with("HTTP/1.0 200"))
+                && (text.contains("\"agentStatus\"") || text.contains("\"livekitConfigured\"") || text.contains("\"hasLiveKit\""))
         }
         _ => false,
     }
@@ -232,7 +233,7 @@ impl BackendSupervisor {
                 let mut need_spawn = false;
                 let mut backoff_ms = 0u64;
                 {
-                    let mut guard = inner.lock().unwrap();
+                    let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
                     guard.healthy = healthy;
                     if healthy {
                         guard.status = "healthy".to_string();
@@ -282,18 +283,32 @@ impl BackendSupervisor {
                     if stopping.load(Ordering::SeqCst) {
                         break;
                     }
-                    let token = inner.lock().unwrap().ipc_token.clone();
-                    match spawn_backend_child(port, &token) {
-                        Ok(child) => {
-                            let mut guard = inner.lock().unwrap();
-                            guard.child = Some(child);
-                            guard.status = "starting".to_string();
-                            guard.last_error = None;
+                    let token_opt = {
+                        let guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+                        if guard.child.is_some() {
+                            None
+                        } else {
+                            Some(guard.ipc_token.clone())
                         }
-                        Err(err) => {
-                            let mut guard = inner.lock().unwrap();
-                            guard.status = "error".to_string();
-                            guard.last_error = Some(err);
+                    };
+                    if let Some(token) = token_opt {
+                        match spawn_backend_child(port, &token) {
+                            Ok(child) => {
+                                let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+                                if guard.child.is_none() {
+                                    guard.child = Some(child);
+                                    guard.status = "starting".to_string();
+                                    guard.last_error = None;
+                                } else {
+                                    let mut extra = child;
+                                    terminate_child(&mut extra);
+                                }
+                            }
+                            Err(err) => {
+                                let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+                                guard.status = "error".to_string();
+                                guard.last_error = Some(err);
+                            }
                         }
                     }
                 }
@@ -304,15 +319,15 @@ impl BackendSupervisor {
     }
 
     pub fn ipc_token(&self) -> String {
-        self.inner.lock().unwrap().ipc_token.clone()
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).ipc_token.clone()
     }
 
     pub fn port(&self) -> u16 {
-        self.inner.lock().unwrap().port
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).port
     }
 
     pub fn status(&self) -> BackendStatus {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let running = match guard.child.as_mut() {
             Some(c) => matches!(c.try_wait(), Ok(None)),
             None => guard.healthy,
@@ -328,15 +343,25 @@ impl BackendSupervisor {
     }
 
     pub fn restart(&self) -> BackendStatus {
-        let mut guard = self.inner.lock().unwrap();
-        if let Some(mut c) = guard.child.take() {
+        let old_child = {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.restarts = 0;
+            guard.healthy = false;
+            guard.last_error = None;
+            guard.status = "restarting".to_string();
+            guard.ipc_token = generate_ipc_token();
+            guard.child.take()
+        };
+        if let Some(mut c) = old_child {
             terminate_child(&mut c);
         }
-        guard.restarts = 0;
-        guard.healthy = false;
-        guard.last_error = None;
-        guard.ipc_token = generate_ipc_token();
-        match spawn_backend_child(guard.port, &guard.ipc_token) {
+        let (port, token) = {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            (guard.port, guard.ipc_token.clone())
+        };
+        let spawned = spawn_backend_child(port, &token);
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match spawned {
             Ok(child) => {
                 guard.child = Some(child);
                 guard.status = "starting".to_string();
@@ -358,11 +383,14 @@ impl BackendSupervisor {
 
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        let mut guard = self.inner.lock().unwrap();
-        if let Some(mut c) = guard.child.take() {
+        let old_child = {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.status = "stopped".to_string();
+            guard.healthy = false;
+            guard.child.take()
+        };
+        if let Some(mut c) = old_child {
             terminate_child(&mut c);
         }
-        guard.status = "stopped".to_string();
-        guard.healthy = false;
     }
 }

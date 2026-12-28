@@ -45,8 +45,8 @@ export function AudioMonitor() {
     return 'Standing by';
   };
 
-  const micBarValue = (v: number, i: number): number => {
-    if (!micActive()) return wave(i, 0, 0.16, 0.14, 0.34);
+  const micBarValue = (v: number, _i: number): number => {
+    if (!micActive()) return 0.04;
     return Math.max(v, 0.06);
   };
 

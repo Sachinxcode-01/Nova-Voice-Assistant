@@ -318,6 +318,12 @@ class TestPhase18OfflineWakeAndClap(unittest.TestCase):
                 ev = engine.process_local_transcript("Hey Nova, open VS Code")
                 self.assertIsNotNone(ev)
                 self.assertEqual(ev["command"], "open VS Code")
+                import time as _t
+
+                for _ in range(50):
+                    if seen:
+                        break
+                    _t.sleep(0.01)
                 self.assertEqual(len(seen), 1)
 
                 # Explicit stop closes capture permanently

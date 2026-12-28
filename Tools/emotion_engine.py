@@ -677,8 +677,11 @@ class EmotionEngine:
                     late_night=_is_late_night(),
                     acoustic_hint=self._last_acoustic_hint,
                     crisis=self._current.crisis and (ts - self._current.updated_at) < 120.0,
+                    honesty_requested=self._current.honesty_requested and (ts - self._current.updated_at) < 90.0,
                     updated_at=ts,
                 )
+                if self._persist and conf_norm >= 0.65:
+                    self._save_persisted()
             return self._current, self._current.signature() != prev_sig
 
     def observe_acoustic(
@@ -691,10 +694,9 @@ class EmotionEngine:
         hint = _describe_acoustic_hint(float(rms or 0.0), float(duration_s or 0.0))
         with self._lock:
             self._last_acoustic_hint = hint
-            if hint:
-                self._current.acoustic_hint = hint
-                if now is not None:
-                    self._current.updated_at = float(now)
+            self._current.acoustic_hint = hint
+            if now is not None and hint:
+                self._current.updated_at = float(now)
 
     def observe_text(
         self,

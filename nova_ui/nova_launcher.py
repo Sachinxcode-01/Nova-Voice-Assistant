@@ -23,7 +23,6 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.request import urlopen
 
 multiprocessing.freeze_support()
 
@@ -276,8 +275,15 @@ class AgentSupervisor:
                     continue
                 low = line.lower()
                 if "registered worker" in low or "nova is live" in low:
-                    self._status = "live"
-                lvl = "ERROR" if any(tok in low for tok in ("error", "exception", "traceback", "failed", "critical")) else "INFO"
+                    with self._lock:
+                        self._status = "live"
+                lvl = (
+                    "ERROR"
+                    if any(tok in low for tok in ("traceback", "critical", "fatal", "exception:"))
+                    or ("error" in low and "no error" not in low)
+                    or ("failed" in low and "0 failed" not in low)
+                    else "INFO"
+                )
                 log(line, level=lvl, source="AGENT")
         except Exception:
             pass
@@ -393,12 +399,16 @@ def start_server(host: str, port: int, supervisor: AgentSupervisor):
     return ts
 
 
-def wait_for_server(host: str, port: int, timeout: float = 10.0) -> bool:
-    url = f"http://{host}:{port}/health"
+def wait_for_server(host: str, port: int, timeout: float = 60.0) -> bool:
+    import urllib.request
+
+    probe_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
+    url = f"http://{probe_host}:{port}/health"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            with urlopen(url, timeout=1.0) as r:
+            with opener.open(url, timeout=1.0) as r:
                 if r.status == 200:
                     return True
         except Exception:
@@ -458,6 +468,8 @@ def orchestrate(*, embedded: bool = False) -> None:
         return
 
     os.environ.setdefault("NOVA_IPC_TOKEN", secrets.token_urlsafe(32))
+    if embedded:
+        os.environ["NOVA_EMBEDDED_DESKTOP"] = "1"
     host = os.environ.get("HOST", "127.0.0.1")
     preferred_port = int(os.environ.get("PORT", "8787"))
     port = preferred_port if embedded else _pick_port(host, preferred_port)
@@ -473,13 +485,16 @@ def orchestrate(*, embedded: bool = False) -> None:
             return
         log("Shutting down Nova background runtime cleanly")
         quit_event.set()
+        # Stop agent worker & wake mic FIRST so nothing is orphaned if remote cleanup is slow.
         if ts_mod is not None:
             try:
+                setattr(ts_mod, "_SHUTTING_DOWN", True)
                 we = getattr(ts_mod, "WAKE_ENGINE", None)
                 if we is not None:
                     we.stop()
             except Exception:
                 pass
+        supervisor.shutdown()
         if ts_mod and getattr(ts_mod, "HUB", None) and ts_mod.HUB.loop and ts_mod.HUB.loop.is_running():
             try:
                 import asyncio
@@ -496,11 +511,10 @@ def orchestrate(*, embedded: bool = False) -> None:
                     loop.create_task(remote_bridge.stop())
                 else:
                     fut = asyncio.run_coroutine_threadsafe(remote_bridge.stop(), loop)
-                    fut.result(timeout=2.0)
+                    fut.result(timeout=1.5)
                 stop_rag_watcher()
             except Exception:
                 pass
-        supervisor.shutdown()
 
     signal.signal(signal.SIGINT, lambda *_: shutdown())
     try:
@@ -514,7 +528,8 @@ def orchestrate(*, embedded: bool = False) -> None:
             log("Bridge server health check timed out", level="ERROR")
             shutdown()
             return
-        ts_mod.set_agent_hooks(quit_fn=shutdown)
+        if not embedded:
+            ts_mod.set_agent_hooks(quit_fn=shutdown)
         supervisor.start_or_restart()
         log("Nova backend runtime is healthy (zero browser/terminal windows)")
 

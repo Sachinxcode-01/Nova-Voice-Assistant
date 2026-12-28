@@ -338,6 +338,13 @@ export class AetherMatrixOrb implements OrbEngine {
     this.prog = prog;
     this.bloom = bloom;
 
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      if (!this.disposed) this.init();
+    });
+
     for (const name of [
       'uProj', 'uTime', 'uMorph', 'uRing', 'uSpin', 'uFlow', 'uRipple', 'uAmp',
       'uListen', 'uEnergy', 'uFlush', 'uScatter', 'uGlitch', 'uPointScale',
@@ -407,13 +414,16 @@ export class AetherMatrixOrb implements OrbEngine {
     const gl = this.gl;
     const bloom = this.bloom;
     if (!gl || !bloom || !this.prog) return;
+    if (document.hidden) return;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
     const effScale = this.gfx.powerSaving ? Math.min(0.75, this.resScale) : this.resScale;
     const { w, h } = syncCanvasSize(this.canvas, 256, effScale);
     if (!bloom.resize(w, h) || !bloom.scene) return;
 
     const count = this.resolveParticleCount();
     const densityAlpha = Math.max(0.26, Math.min(1.15, Math.pow(130_000 / count, 0.38)));
-    const motion = this.gfx.reducedMotion ? 0.18 : 1.0;
+    const motion = this.gfx.reducedMotion ? 0.02 : 1.0;
 
     const t = now * 0.001;
     const [morph, ring, spin, flow, , , , , ripple, glitch, bright, core, , energy, flush, scatter] = this.cur;

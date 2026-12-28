@@ -522,13 +522,17 @@ class WakeActivationEngine:
                 pass
         return WakeConfig()
 
-    def _save_config(self) -> None:
+    def _atomic_write_json(self, p: Path, payload: Any) -> None:
         try:
-            p = self._config_path()
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(json.dumps(asdict(self._config), indent=2), encoding="utf-8")
+            tmp = p.with_suffix(p.suffix + ".tmp")
+            tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            os.replace(tmp, p)
         except Exception:
             pass
+
+    def _save_config(self) -> None:
+        self._atomic_write_json(self._config_path(), asdict(self._config))
 
     def _load_history(self) -> None:
         p = self._history_path()
@@ -543,12 +547,7 @@ class WakeActivationEngine:
                 pass
 
     def _save_history(self) -> None:
-        try:
-            p = self._history_path()
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(json.dumps(list(self._history), indent=2), encoding="utf-8")
-        except Exception:
-            pass
+        self._atomic_write_json(self._history_path(), list(self._history))
 
     def _should_capture_locked(self) -> bool:
         return (
@@ -564,7 +563,26 @@ class WakeActivationEngine:
         if want and not self._capturing:
             self._open_stream_locked()
         elif not want and self._capturing:
-            self._close_stream_locked()
+            self._close_stream_async_safe()
+
+    def _close_stream_async_safe(self) -> None:
+        # Detach stream handle under lock; stop/close outside lock to prevent PortAudio AB-BA deadlock.
+        stream = self._stream
+        self._stream = None
+        self._capturing = False
+        self._clap.reset()
+        if stream is not None:
+            def _closer():
+                try:
+                    stream.stop()
+                except Exception:
+                    pass
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+            threading.Thread(target=_closer, daemon=True).start()
 
     def _open_stream_locked(self) -> None:
         self._last_error = None
@@ -600,19 +618,7 @@ class WakeActivationEngine:
             self._last_error = str(exc)
 
     def _close_stream_locked(self) -> None:
-        stream = self._stream
-        self._stream = None
-        self._capturing = False
-        if stream is not None:
-            try:
-                stream.stop()
-            except Exception:
-                pass
-            try:
-                stream.close()
-            except Exception:
-                pass
-        self._clap.reset()
+        self._close_stream_async_safe()
 
     def start(self) -> None:
         with self._lock:
@@ -674,18 +680,22 @@ class WakeActivationEngine:
         }
         with self._lock:
             self._history.append(entry)
-            self._save_history()
+            hist_snapshot = list(self._history)
             self._last_wake_ts = time.monotonic()
             want_sound = play_sound and self._config.activation_sound
             cb = self._on_wake
 
-        if want_sound:
-            threading.Thread(target=play_activation_chime, args=(self._base_dir(),), daemon=True).start()
-        if cb is not None:
-            try:
-                cb(entry)
-            except Exception:
-                pass
+        def _post_emit():
+            self._atomic_write_json(self._history_path(), hist_snapshot)
+            if want_sound:
+                play_activation_chime(self._base_dir())
+            if cb is not None:
+                try:
+                    cb(entry)
+                except Exception:
+                    pass
+
+        threading.Thread(target=_post_emit, daemon=True).start()
         return entry
 
     def feed_audio_frame(self, frame: np.ndarray, *, timestamp: float | None = None) -> dict[str, Any] | None:
@@ -740,7 +750,7 @@ class WakeActivationEngine:
             self._history.clear()
             self._save_history()
 
-    def state_locked(self) -> dict[str, Any]:
+    def state_locked(self, *, include_mics: bool = True) -> dict[str, Any]:
         return {
             "enabled": self._config.enabled,
             "capturing": self._capturing,
@@ -752,10 +762,12 @@ class WakeActivationEngine:
             "offlineOnly": True,
             "lastError": self._last_error,
             "config": asdict(self._config),
-            "microphones": list_input_microphones(),
+            "microphones": list_input_microphones() if include_mics else [],
             "historyCount": len(self._history),
         }
 
     def state(self) -> dict[str, Any]:
         with self._lock:
-            return self.state_locked()
+            snap = self.state_locked(include_mics=False)
+        snap["microphones"] = list_input_microphones()
+        return snap

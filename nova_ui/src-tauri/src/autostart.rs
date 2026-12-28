@@ -45,10 +45,13 @@ pub fn set_autostart_enabled(enable: bool) -> bool {
         }
         let val = to_wide(VALUE_NAME);
         let ok = if enable {
-            let exe = std::env::current_exe()
+            let Some(exe) = std::env::current_exe()
                 .ok()
                 .map(|p| format!("\"{}\"", p.display()))
-                .unwrap_or_default();
+            else {
+                RegCloseKey(hkey);
+                return false;
+            };
             let wide_exe = to_wide(&exe);
             let bytes_len = (wide_exe.len() * 2) as u32;
             RegSetValueExW(

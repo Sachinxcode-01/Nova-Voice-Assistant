@@ -13,6 +13,7 @@ Zero extra API calls, zero extra deps — reuses `Tools.nova_store` (`kv_get`,
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -210,7 +211,7 @@ class SharedMemoryManager:
         day_str = now_dt.strftime("%Y-%m-%d")
         weekday = now_dt.strftime("%A")
         low = snippet.lower()
-        ep_id = f"{day_str}:{kind}:{abs(hash(low)) % 100000}"
+        ep_id = f"{day_str}:{kind}:{hashlib.sha1(low.encode('utf-8')).hexdigest()[:8]}"
 
         with self._lock:
             self._prune_unlocked(now_dt)

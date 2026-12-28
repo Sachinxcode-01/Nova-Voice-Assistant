@@ -26,19 +26,28 @@ _LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 _FALLBACK_PATTERNS = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\bgsk_[A-Za-z0-9_-]{16,}\b"),
+    re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|app_pass)\s*[:=]\s*['\"]?[^\s'\"]{4,}"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    re.compile(r"(?i)['\"]?(api[_-]?key|token|secret|password|passwd|app_pass)['\"]?\s*[:=]\s*['\"]?[^\s'\",}]{4,}"),
     re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._-]{12,}"),
 )
 
+_REDACT_CACHE: dict[str, Any] = {"loaded": False, "fn": None}
+
 
 def _load_redact_fn():
+    if _REDACT_CACHE["loaded"]:
+        return _REDACT_CACHE["fn"]
+    _REDACT_CACHE["loaded"] = True
     try:
         from Tools.nova_store import redact as store_redact
 
-        return store_redact
+        _REDACT_CACHE["fn"] = store_redact
     except Exception:
-        return None
+        _REDACT_CACHE["fn"] = None
+    return _REDACT_CACHE["fn"]
 
 
 def redact_text(text: str) -> str:
@@ -203,8 +212,10 @@ class DiagnosticsLogHub:
         if not d.is_dir():
             return []
         files: list[dict[str, Any]] = []
-        for path in sorted(d.glob("*.log*"), key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True):
+        for path in d.glob("*.log*"):
             try:
+                if not path.is_file():
+                    continue
                 st = path.stat()
                 files.append(
                     {
@@ -215,6 +226,7 @@ class DiagnosticsLogHub:
                 )
             except OSError:
                 continue
+        files.sort(key=lambda item: item["modifiedAt"], reverse=True)
         return files
 
     def rotate_now(self) -> bool:

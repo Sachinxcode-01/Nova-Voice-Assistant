@@ -1,4 +1,6 @@
 import { createMemo, createSignal } from 'solid-js';
+import { listen as tauriEventListen } from '@tauri-apps/api/event';
+import { getTauriIpcToken, refreshTauriIpcToken } from '../main';
 import {
   Room,
   RoomEvent,
@@ -692,7 +694,9 @@ function startBrowserSpeechRec() {
 function getWsUrl(): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   if (isTauriHost()) {
-    return 'ws://127.0.0.1:8787/ws';
+    const tok = getTauriIpcToken();
+    const qs = tok ? `?ipc_token=${encodeURIComponent(tok)}` : '';
+    return `ws://127.0.0.1:8787/ws${qs}`;
   }
   if (window.location.port === '5173') {
     return `${proto}//${window.location.host}/ws`;
@@ -1314,99 +1318,131 @@ function isAgentParticipant(p: RemoteParticipant): boolean {
   return p.kind === ParticipantKind.AGENT || Boolean((p as unknown as { isAgent?: boolean }).isAgent);
 }
 
+let lkConnectPromise: Promise<boolean> | null = null;
+let lkReconnectTimer: number | null = null;
+let lkReconnectAttempts = 0;
+
 export async function connectLiveKit(): Promise<boolean> {
-  if (lkRoom && (lkRoom.state === 'connected' || lkRoom.state === 'connecting')) return lkRoom.state === 'connected';
-  try {
-    const base = getBackendHttpBase();
-    const urlParams = new URLSearchParams(window.location.search);
-    const requestedRoom = (health().roomName || urlParams.get('room') || '').trim();
-    const identity = `operator-${Math.random().toString(36).slice(2, 6)}`;
-    const roomQuery = requestedRoom ? `room=${encodeURIComponent(requestedRoom)}&` : '';
-    const res = await fetch(
-      `${base}/token?${roomQuery}identity=${encodeURIComponent(identity)}`,
-    );
-    if (!res.ok) return false;
-    const data = (await res.json()) as { token?: string; url?: string; room?: string; error?: string };
-    if (!data.token || !data.url) return false;
-    const roomName = (data.room || requestedRoom || 'nova-room').trim();
+  if (lkRoom && lkRoom.state === 'connected') return true;
+  if (lkConnectPromise) return lkConnectPromise;
+  lkConnectPromise = (async () => {
+    try {
+      const base = getBackendHttpBase();
+      const urlParams = new URLSearchParams(window.location.search);
+      const requestedRoom = (health().roomName || urlParams.get('room') || '').trim();
+      const identity = `operator-${Math.random().toString(36).slice(2, 6)}`;
+      const roomQuery = requestedRoom ? `room=${encodeURIComponent(requestedRoom)}&` : '';
+      const res = await fetch(
+        `${base}/token?${roomQuery}identity=${encodeURIComponent(identity)}`,
+        { credentials: 'include' },
+      );
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({} as { error?: string }));
+        if (errBody.error) {
+          pushTranscript('system', friendlyErrorMessage(errBody.error));
+        }
+        return false;
+      }
+      const data = (await res.json()) as { token?: string; url?: string; room?: string; error?: string };
+      if (!data.token || !data.url) {
+        if (data.error) pushTranscript('system', friendlyErrorMessage(data.error));
+        return false;
+      }
+      const roomName = (data.room || requestedRoom || 'nova-room').trim();
 
-    const room = new Room({ adaptiveStream: true, dynacast: true });
-    lkRoom = room;
+      const room = new Room({ adaptiveStream: true, dynacast: true });
+      lkRoom = room;
 
-    room.on(RoomEvent.ParticipantAttributesChanged, (changed, participant) => {
-      if (participant instanceof Object && 'kind' in participant && isAgentParticipant(participant as RemoteParticipant)) {
-        if ('lk.agent.state' in changed) {
-          const st = changed['lk.agent.state'];
-          if (st === 'listening' || st === 'thinking' || st === 'speaking' || st === 'idle') {
-            setPhase(st);
-            if (st === 'listening' && phase() === 'speaking') setSuccessAt(Date.now());
+      room.on(RoomEvent.ParticipantAttributesChanged, (changed, participant) => {
+        if (participant instanceof Object && 'kind' in participant && isAgentParticipant(participant as RemoteParticipant)) {
+          if ('lk.agent.state' in changed) {
+            const st = changed['lk.agent.state'];
+            if (st === 'listening' || st === 'thinking' || st === 'speaking' || st === 'idle') {
+              const prev = phase();
+              setPhase(st);
+              if (st === 'listening' && prev === 'speaking') setSuccessAt(Date.now());
+              syncWakeHandoff();
+            }
           }
         }
-      }
-    });
+      });
 
-    room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _pub: TrackPublication, participant: RemoteParticipant) => {
-      if (track.kind === 'audio' && isAgentParticipant(participant)) {
-        attachAgentTrack(track.mediaStreamTrack);
-      }
-    });
+      room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _pub: TrackPublication, participant: RemoteParticipant) => {
+        if (track.kind === 'audio' && isAgentParticipant(participant)) {
+          attachAgentTrack(track.mediaStreamTrack);
+        }
+      });
 
-    room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
-      const text = segments.map((s) => s.text).join(' ').trim();
-      const isFinal = segments.some((s) => s.final);
-      if (!text) return;
-      const who = participant && !participant.isLocal ? 'ultron' : 'user';
-      if (who === 'user' && !isFinal) {
-        setHeardLive(text);
-      } else {
-        if (who === 'user') setHeardLive('');
-        pushTranscript(who, text, !isFinal, segments[0]?.id);
-      }
-    });
+      room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+        const text = segments.map((s) => s.text).join(' ').trim();
+        const isFinal = segments.some((s) => s.final);
+        if (!text) return;
+        const who = participant && !participant.isLocal ? 'ultron' : 'user';
+        if (who === 'user' && !isFinal) {
+          setHeardLive(text);
+        } else {
+          if (who === 'user') setHeardLive('');
+          pushTranscript(who, text, !isFinal, segments[0]?.id);
+        }
+      });
 
-    room.on(RoomEvent.ParticipantConnected, (p) => {
-      if (isAgentParticipant(p)) {
-        sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: true });
-      }
-    });
+      room.on(RoomEvent.ParticipantConnected, (p) => {
+        if (isAgentParticipant(p)) {
+          sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: true });
+        }
+      });
 
-    room.on(RoomEvent.Disconnected, () => {
+      room.on(RoomEvent.Disconnected, () => {
+        setLivekitConnected(false);
+        setAmp(0);
+        localAgentLevel = 0;
+        lkRoom = null;
+        setAgentSpectrum(silentSpectrum());
+        setAgentBands([0, 0, 0, 0]);
+        sendWs('livekit_state', { state: 'disconnected', room: roomName, agentJoined: false });
+        if (lkReconnectTimer) window.clearTimeout(lkReconnectTimer);
+        if (lkReconnectAttempts < 8) {
+          const delay = Math.min(30_000, 2000 * (2 ** lkReconnectAttempts));
+          lkReconnectAttempts += 1;
+          lkReconnectTimer = window.setTimeout(() => {
+            void connectLiveKit();
+          }, delay);
+        }
+      });
+
+      await room.connect(data.url, data.token);
+      lkReconnectAttempts = 0;
+      setLivekitConnected(true);
+      let agentHere = false;
+      room.remoteParticipants.forEach((p) => {
+        if (isAgentParticipant(p)) {
+          agentHere = true;
+          const st = p.attributes?.['lk.agent.state'];
+          if (st === 'listening' || st === 'thinking' || st === 'speaking') setPhase(st);
+          p.audioTrackPublications.forEach((pub) => {
+            if (pub.track) attachAgentTrack(pub.track.mediaStreamTrack);
+          });
+        }
+      });
+      sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: agentHere });
+      if (micOn() && room.localParticipant) {
+        await room.localParticipant.setMicrophoneEnabled(true).catch(() => { });
+      } else if (!tourOpen() && !autoMicAttempted && urlParams.get('noconnect') !== '1') {
+        autoMicAttempted = true;
+        await enableLiveMicrophone(true);
+      }
+      return true;
+    } catch (err) {
       setLivekitConnected(false);
-      setAmp(0);
-      setAgentSpectrum(silentSpectrum());
-      setAgentBands([0, 0, 0, 0]);
-      sendWs('livekit_state', { state: 'disconnected', room: roomName, agentJoined: false });
-      sendWs('ui_event', { action: 'LiveKit', detail: 'Disconnected from voice room — retrying in 3s...' });
-      window.setTimeout(() => {
-        if (wsConnected()) connectLiveKit();
-      }, 3000);
-    });
-
-    await room.connect(data.url, data.token);
-    setLivekitConnected(true);
-    let agentHere = false;
-    room.remoteParticipants.forEach((p) => {
-      if (isAgentParticipant(p)) {
-        agentHere = true;
-        const st = p.attributes?.['lk.agent.state'];
-        if (st === 'listening' || st === 'thinking' || st === 'speaking') setPhase(st);
-        p.audioTrackPublications.forEach((pub) => {
-          if (pub.track) attachAgentTrack(pub.track.mediaStreamTrack);
-        });
-      }
-    });
-    sendWs('livekit_state', { state: 'connected', room: roomName, agentJoined: agentHere });
-    if (micOn() && room.localParticipant) {
-      await room.localParticipant.setMicrophoneEnabled(true).catch(() => { });
-    } else if (!tourOpen() && !autoMicAttempted && urlParams.get('noconnect') !== '1') {
-      autoMicAttempted = true;
-      await enableLiveMicrophone(true);
+      lkRoom = null;
+      setErrorAt(Date.now());
+      pushTranscript('system', friendlyErrorMessage(err));
+      return false;
+    } finally {
+      lkConnectPromise = null;
     }
-    return true;
-  } catch {
-    setLivekitConnected(false);
-    return false;
-  }
+  })();
+  return lkConnectPromise;
 }
 
 async function enableLiveMicrophone(fromAutoconnect = false): Promise<void> {
@@ -1461,11 +1497,13 @@ export async function toggleMic() {
       micStream = null;
     }
     sendWs('mic_toggle', { enabled: false });
+    syncWakeHandoff();
     return;
   }
 
   manualMicActivated = true;
   await enableLiveMicrophone(false);
+  syncWakeHandoff();
 }
 
 export function interruptAssistant() {
@@ -1494,10 +1532,19 @@ export function interruptAssistant() {
 export async function sendCommand(text: string) {
   const trimmed = text.trim();
   if (!trimmed) return;
+  const hasLk = Boolean(lkRoom && lkRoom.state === 'connected');
+  const hasWs = Boolean(ws && ws.readyState === WebSocket.OPEN);
+  if (!hasLk && !hasWs) {
+    setErrorAt(Date.now());
+    pushTranscript('system', 'Not connected to Nova backend yet — retrying connection...');
+    connectWebSocket();
+    void connectLiveKit();
+    return;
+  }
   pushTranscript('user', trimmed);
   setPhase('thinking');
 
-  if (lkRoom && lkRoom.state === 'connected') {
+  if (hasLk && lkRoom) {
     try {
       const lp = lkRoom.localParticipant as unknown as {
         sendText?: (t: string, o: { topic: string }) => Promise<void>;
@@ -1715,6 +1762,12 @@ export async function restartBackend() {
     last_error?: string | null;
   }>('restart_backend');
   if (st) setBackendStatus(st);
+  await refreshTauriIpcToken();
+  if (ws) {
+    try { ws.close(); } catch { }
+    ws = null;
+  }
+  window.setTimeout(() => connectWebSocket(), 1500);
   return st;
 }
 
@@ -1764,6 +1817,17 @@ export async function updateWakeConfig(
     // ignore
   }
   return null;
+}
+
+let lastWakeHandoffKey = '';
+
+function syncWakeHandoff() {
+  const mode: 'active' | 'standby' = micOn() ? 'active' : 'standby';
+  const speaking = phase() === 'speaking';
+  const key = `${mode}:${speaking ? 1 : 0}`;
+  if (key === lastWakeHandoffKey) return;
+  lastWakeHandoffKey = key;
+  void setWakeHandoff(mode, speaking);
 }
 
 export async function setWakeHandoff(mode: 'standby' | 'active', assistantSpeaking?: boolean) {
@@ -1907,12 +1971,30 @@ export function initUltronApp() {
     updateSettings({ reducedMotion: true });
   }
 
-  // Listen for native Tauri tray menu events
-  const tauriListen = (window as unknown as TauriWindow).__TAURI__?.event?.listen;
-  if (tauriListen) {
-    void tauriListen('open-mission-control', () => setMissionControlOpen(true));
-    void tauriListen('open-diagnostics', () => setDiagnosticsOpen(true));
-    void tauriListen('open-support', () => setSupportOpen(true));
+  // Listen for native Tauri v2 tray menu & pilot-halt events via @tauri-apps/api/event
+  if (isTauriHost()) {
+    void tauriEventListen('open-mission-control', () => setMissionControlOpen(true)).catch(() => { });
+    void tauriEventListen('open-diagnostics', () => setDiagnosticsOpen(true)).catch(() => { });
+    void tauriEventListen('open-support', () => setSupportOpen(true)).catch(() => { });
+    void tauriEventListen('pilot-halted', () => stopPilot()).catch(() => { });
+    void tauriEventListen<{ key?: string; value?: boolean }>('tray-toggle', (ev) => {
+      const key = ev.payload?.key;
+      const val = Boolean(ev.payload?.value);
+      if (key === 'wakeWord') {
+        updateSettings({ wakeWord: val });
+        void updateWakeConfig({ enabled: val });
+      } else if (key === 'pilot') {
+        if (val) startPilot('Interactive desktop control');
+        else stopPilot();
+      }
+    }).catch(() => { });
+    void tauriEventListen<string>('tray-mic', (ev) => {
+      const id = String(ev.payload || '');
+      if (id.startsWith('mic_')) {
+        const micId = id.slice(4);
+        void updateWakeConfig({ microphone_id: micId === 'default' ? null : micId });
+      }
+    }).catch(() => { });
   }
 
   // Periodic clock / priority expiration tick
@@ -1962,16 +2044,18 @@ export function initUltronApp() {
     }
   })();
 
-  // Notify local desktop bridge when Chrome/browser window closes so terminal exits cleanly
-  const notifyClosing = () => {
-    try {
-      navigator.sendBeacon(`${getBackendHttpBase()}/ui/closing`, '{}');
-    } catch {
-      // ignore
-    }
-  };
-  window.addEventListener('beforeunload', notifyClosing);
-  window.addEventListener('pagehide', notifyClosing);
+  // Notify local desktop bridge only in external browser mode (Tauri handles shutdown via quit_app).
+  if (!isTauriHost()) {
+    const notifyClosing = () => {
+      try {
+        navigator.sendBeacon(`${getBackendHttpBase()}/ui/closing`, '{}');
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('beforeunload', notifyClosing);
+    window.addEventListener('pagehide', notifyClosing);
+  }
 
   // Browser history back/forward
   window.addEventListener('popstate', () => {

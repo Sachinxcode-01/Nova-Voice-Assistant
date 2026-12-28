@@ -493,6 +493,7 @@ export function VoiceHud() {
       data-theme={ultronStore.settings().theme}
       data-edition={ultronStore.settings().look === 'orb' ? ultronStore.settings().core : 'humanoid'}
       data-night={ultronStore.nightMode() ? 'true' : undefined}
+      data-reduced-motion={ultronStore.settings().reducedMotion ? 'true' : undefined}
     >
       <div class="jv-grid" />
 
@@ -1147,7 +1148,7 @@ export function VoiceHud() {
                           <div class="jv-feed-item">
                             <div class="jv-feed-head">
                               <span>{item.name.replace(/_/g, ' ')}</span>
-                              <span class="jv-feed-time">{formatAgo(item.ts, Date.now())}</span>
+                              <span class="jv-feed-time">{formatAgo(item.ts, clockNow().getTime())}</span>
                             </div>
                             <div class="jv-feed-snip">{item.result || item.args}</div>
                           </div>

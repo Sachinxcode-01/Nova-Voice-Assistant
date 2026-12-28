@@ -345,7 +345,13 @@ export function UltronTour() {
       fd.append('callUser', s().callUser.trim());
       entries.forEach(({ blob, idx }) => fd.append(`sample_${idx}`, blob, `sample_${idx}.webm`));
       const base = ultronStore.getBackendHttpBase();
-      const res = await fetch(`${base}/voiceprint/enroll`, { method: 'POST', body: fd });
+      const key = (s().ownerKey || '').trim();
+      const res = await fetch(`${base}/voiceprint/enroll`, {
+        method: 'POST',
+        headers: key ? { 'X-Nova-Owner-Key': key } : undefined,
+        credentials: 'include',
+        body: fd,
+      });
       const data = await res.json();
       if (res.ok && data.ok) {
         ultronStore.updateSettings({ voiceprintEnrolled: true });
@@ -375,7 +381,12 @@ export function UltronTour() {
     ultronStore.sendWs('voiceprint_reset');
     try {
       const base = ultronStore.getBackendHttpBase();
-      await fetch(`${base}/voiceprint/reset`, { method: 'POST' });
+      const key = (s().ownerKey || '').trim();
+      await fetch(`${base}/voiceprint/reset`, {
+        method: 'POST',
+        headers: key ? { 'X-Nova-Owner-Key': key } : undefined,
+        credentials: 'include',
+      });
       await refreshVoiceprintStatus();
       await ultronStore.fetchHealth();
     } catch {
@@ -870,7 +881,9 @@ export function UltronTour() {
                   class="jv-btn jv-btn-primary"
                   onClick={async () => {
                     await syncNamesToBackend(true);
-                    closeTour();
+                    ultronStore.updateSettings({ tourDone: true });
+                    ultronStore.setTourOpen(false);
+                    ultronStore.sendWs('ui_event', { action: 'Setup Wizard', detail: 'Completed & closed' });
                   }}
                 >
                   Finish

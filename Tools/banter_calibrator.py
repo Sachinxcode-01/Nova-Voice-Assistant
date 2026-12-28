@@ -22,7 +22,7 @@ _DEFAULT_WEIGHT = 0.5
 _POS_DELTA = 0.08
 _NEG_DELTA = -0.15
 
-_HEAVY_MOODS = frozenset({"stressed", "frustrated", "angry", "sad"})
+_HEAVY_MOODS = frozenset({"stressed", "frustrated", "angry", "sad", "heartbreak", "lonely", "anxious"})
 _POSITIVE_RE = re.compile(
     r"(?:\b(?:haha+|hehe+|hihi+|lol+|lmao+|rofl|good\s+one|nice\s+one|that\s+was\s+funny|"
     r"cracked\s+me\s+up|hilarious|love\s+that)\b|😂|🤣|😄)",

@@ -4180,13 +4180,16 @@ async def entrypoint(ctx: agents.JobContext):
 # RUNNER
 # =========================
 if __name__ == "__main__":
+    import multiprocessing
+
+    multiprocessing.freeze_support()
     try:
         agents.cli.run_app(
             agents.WorkerOptions(
                 entrypoint_fnc=entrypoint,
                 agent_name=os.getenv("NOVA_AGENT_NAME", "").strip(),
                 load_threshold=float("inf"),
-                num_idle_processes=1,
+                num_idle_processes=0 if getattr(sys, "frozen", False) else 1,
                 port=0,
             )
         )

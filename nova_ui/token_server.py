@@ -70,6 +70,9 @@ _SESSION_PROTECTED_GETS = frozenset(
     {
         "/token",
         "/diagnostics/export",
+        "/diagnostics/logs",
+        "/diagnostics/files",
+        "/maps/config",
         "/remote/audit",
         "/friends/voices",
     }
@@ -84,6 +87,8 @@ _PUBLIC_POSTS = frozenset(
 
 def _check_ipc_token(request: web.Request) -> bool:
     got = (request.headers.get("X-Nova-IPC-Token") or "").strip()
+    if not got and request.path == "/ws":
+        got = (request.query.get("ipc_token") or "").strip()
     return bool(got) and hmac.compare_digest(got, _IPC_TOKEN)
 
 
@@ -807,9 +812,12 @@ def _check_owner_lock(supplied_key: str | None) -> bool:
         "true",
         "yes",
     )
-    expected = os.environ.get("NOVA_OWNER_KEY", "").strip()
-    if not locked or not expected:
+    if not locked:
         return True
+    expected = os.environ.get("NOVA_OWNER_KEY", "").strip()
+    if not expected:
+        # Fail closed when Owner Lock is enabled without a configured key.
+        return False
     return hmac.compare_digest(expected, (supplied_key or "").strip())
 
 
@@ -3129,7 +3137,9 @@ def _build_diagnostics_zip() -> bytes:
 
         log_dir = data_dir / "logs"
         if log_dir.is_dir():
-            for log_file in sorted(log_dir.glob("*.log")):
+            for log_file in sorted(log_dir.glob("*.log*")):
+                if not log_file.is_file():
+                    continue
                 try:
                     raw = log_file.read_bytes()[-200_000:].decode(
                         "utf-8", errors="replace"
@@ -3207,13 +3217,18 @@ def _create_wake_engine():
 
 
 WAKE_ENGINE = None
+_WAKE_LOCK = threading.Lock()
+_SHUTTING_DOWN = False
 
 
 def _ensure_wake_engine():
     global WAKE_ENGINE
-    if WAKE_ENGINE is None:
-        WAKE_ENGINE = _create_wake_engine()
-    return WAKE_ENGINE
+    if _SHUTTING_DOWN:
+        return None
+    with _WAKE_LOCK:
+        if WAKE_ENGINE is None and not _SHUTTING_DOWN:
+            WAKE_ENGINE = _create_wake_engine()
+        return WAKE_ENGINE
 
 
 async def handle_wake_state(_request: web.Request) -> web.Response:
@@ -4672,6 +4687,10 @@ async def handle_widget_pin(request: web.Request) -> web.Response:
 async def handle_ui_closing(_request: web.Request) -> web.Response:
     """Beacon called when the browser window/tab is closing."""
     HUB.closing_beacon_at = time.monotonic()
+    embedded = os.environ.get("NOVA_EMBEDDED_DESKTOP", "").strip().lower() in ("1", "true", "yes")
+    if embedded:
+        # Embedded Tauri shell manages backend lifecycle; do not kill remote bridge on webview reload/hide.
+        return web.json_response({"ok": True, "embedded": True})
     _tlog(
         "UI", "Browser close beacon received — waiting briefly for refresh vs exit..."
     )
@@ -4754,8 +4773,12 @@ async def _telemetry_loop(app: web.Application) -> None:
     try:
         while True:
             now = time.monotonic()
-            st = read_stats(HUB.first_word_s, HUB.avg_response_s, HUB.model_latency_s)
-            if HUB.clients:
+            st = None
+            if HUB.clients or tick % 30 == 0:
+                st = await asyncio.to_thread(
+                    read_stats, HUB.first_word_s, HUB.avg_response_s, HUB.model_latency_s
+                )
+            if HUB.clients and st is not None:
                 await HUB.broadcast({"type": "stats", "data": st})
 
             # Auto-close terminal & app if browser UI closed (distinguishes quick reload from real window close)
@@ -4818,9 +4841,11 @@ async def _on_startup(app: web.Application) -> None:
         "yes",
     ):
         def _boot_wake():
+            if _SHUTTING_DOWN:
+                return
             try:
                 we = _ensure_wake_engine()
-                if we is not None:
+                if we is not None and not _SHUTTING_DOWN:
                     we.start()
             except Exception as exc:
                 _tlog("WAKE", f"autostart skipped: {exc}", err=True)
@@ -4839,6 +4864,8 @@ async def _on_startup(app: web.Application) -> None:
 
 
 async def _on_cleanup(app: web.Application) -> None:
+    global _SHUTTING_DOWN
+    _SHUTTING_DOWN = True
     t = app.get("telemetry_task")
     if t:
         t.cancel()
