@@ -510,7 +510,7 @@ def orchestrate(*, embedded: bool = False) -> None:
 
     try:
         ts_mod = start_server(host, port, supervisor)
-        if not wait_for_server(host, port, timeout=10.0):
+        if not wait_for_server(host, port, timeout=60.0):
             log("Bridge server health check timed out", level="ERROR")
             shutdown()
             return

@@ -3195,17 +3195,26 @@ def _create_wake_engine():
         return None
 
 
-WAKE_ENGINE = _create_wake_engine()
+WAKE_ENGINE = None
+
+
+def _ensure_wake_engine():
+    global WAKE_ENGINE
+    if WAKE_ENGINE is None:
+        WAKE_ENGINE = _create_wake_engine()
+    return WAKE_ENGINE
 
 
 async def handle_wake_state(_request: web.Request) -> web.Response:
-    if WAKE_ENGINE is None:
+    we = _ensure_wake_engine()
+    if we is None:
         return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
-    return web.json_response({"ok": True, **WAKE_ENGINE.state()})
+    return web.json_response({"ok": True, **we.state()})
 
 
 async def handle_wake_config(request: web.Request) -> web.Response:
-    if WAKE_ENGINE is None:
+    we = _ensure_wake_engine()
+    if we is None:
         return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
     try:
         patch = await request.json()
@@ -3213,13 +3222,14 @@ async def handle_wake_config(request: web.Request) -> web.Response:
         patch = {}
     if not isinstance(patch, dict):
         return web.json_response({"ok": False, "error": "Expected JSON object"}, status=400)
-    state = WAKE_ENGINE.update_config(patch)
+    state = we.update_config(patch)
     HUB.broadcast_sync({"type": "wake_state", "state": state})
     return web.json_response({"ok": True, **state})
 
 
 async def handle_wake_handoff(request: web.Request) -> web.Response:
-    if WAKE_ENGINE is None:
+    we = _ensure_wake_engine()
+    if we is None:
         return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
     try:
         body = await request.json()
@@ -3227,13 +3237,14 @@ async def handle_wake_handoff(request: web.Request) -> web.Response:
         body = {}
     mode = str(body.get("mode") or "standby")
     speaking = body.get("assistantSpeaking")
-    state = WAKE_ENGINE.set_handoff(mode, assistant_speaking=speaking if isinstance(speaking, bool) else None)
+    state = we.set_handoff(mode, assistant_speaking=speaking if isinstance(speaking, bool) else None)
     HUB.broadcast_sync({"type": "wake_state", "state": state})
     return web.json_response({"ok": True, **state})
 
 
 async def handle_wake_test(request: web.Request) -> web.Response:
-    if WAKE_ENGINE is None:
+    we = _ensure_wake_engine()
+    if we is None:
         return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
     try:
         body = await request.json()
@@ -3241,24 +3252,26 @@ async def handle_wake_test(request: web.Request) -> web.Response:
         body = {}
     trigger = str(body.get("trigger") or "double_clap")
     command = str(body.get("command") or "")
-    entry = WAKE_ENGINE.trigger_test(trigger=trigger, command=command)
+    entry = we.trigger_test(trigger=trigger, command=command)
     return web.json_response({"ok": True, "event": entry})
 
 
 async def handle_wake_history(request: web.Request) -> web.Response:
-    if WAKE_ENGINE is None:
+    we = _ensure_wake_engine()
+    if we is None:
         return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
     try:
         limit = int(request.query.get("limit") or "50")
     except ValueError:
         limit = 50
-    return web.json_response({"ok": True, "history": WAKE_ENGINE.get_history(limit=limit)})
+    return web.json_response({"ok": True, "history": we.get_history(limit=limit)})
 
 
 async def handle_wake_history_clear(_request: web.Request) -> web.Response:
-    if WAKE_ENGINE is None:
+    we = _ensure_wake_engine()
+    if we is None:
         return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
-    WAKE_ENGINE.clear_history()
+    we.clear_history()
     return web.json_response({"ok": True, "history": []})
 
 
@@ -4787,16 +4800,21 @@ async def _on_startup(app: web.Application) -> None:
     key = _clean_val("GOOGLE_API_KEY")
     if key:
         asyncio.get_running_loop().run_in_executor(None, lambda: _get_genai_client(key))
-    # Start offline wake-word & clap engine unless explicitly disabled (e.g. headless CI tests)
-    if WAKE_ENGINE is not None and os.environ.get("NOVA_DISABLE_WAKE_HW", "").strip().lower() not in (
+    # Start offline wake-word & clap engine lazily off the startup critical path
+    if os.environ.get("NOVA_DISABLE_WAKE_HW", "").strip().lower() not in (
         "1",
         "true",
         "yes",
     ):
-        try:
-            WAKE_ENGINE.start()
-        except Exception as exc:
-            _tlog("WAKE", f"autostart skipped: {exc}", err=True)
+        def _boot_wake():
+            try:
+                we = _ensure_wake_engine()
+                if we is not None:
+                    we.start()
+            except Exception as exc:
+                _tlog("WAKE", f"autostart skipped: {exc}", err=True)
+
+        asyncio.get_running_loop().run_in_executor(None, _boot_wake)
     # Auto-start remote PC control bridge when configured
     try:
         if PROJECT_DIR not in sys.path:
