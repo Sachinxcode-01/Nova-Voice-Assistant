@@ -29,6 +29,7 @@ export const ORB_PARAMS: Record<OrbState, OrbParamTuple> = {
   tool:    [0.35, 0.9, 1.20, 0.80, 0.45, 2.0, 0.35, 0.00, 0.0, 0, 1.10, 0.55, 0, 0.45, 0.00, 0.00],
   speak:   [0.62, 0.0, 0.80, 0.50, 0.60, 1.6, 0.30, 0.10, 0.0, 0, 1.15, 0.60, 0, 0.60, 0.00, 0.00],
   success: [0.04, 0.0, 0.60, 0.30, 0.30, 1.0, 0.20, 0.00, 0.0, 0, 1.30, 0.70, 0, 0.80, 0.60, 0.00],
+  offline: [0.00, 0.0, 0.12, 0.03, 0.02, 0.2, 0.00, 0.00, 0.0, 0, 0.42, 0.06, 0, 0.00, 0.00, 0.08],
   error:   [0.20, 0.0, 0.20, 0.10, 0.05, 0.3, 0.00, 0.00, 0.0, 1, 0.70, 0.10, 0, 0.00, 0.00, 1.00],
 };
 
@@ -40,11 +41,13 @@ export interface OrbResolveInput {
   errorAt: number;
   wakeAt: number;
   successAt: number;
+  offline?: boolean;
 }
 
 export function resolveOrbState(input: OrbResolveInput): OrbState {
   if (input.errorAt > 0 && input.now - input.errorAt < 2600) return 'error';
-  if (input.wakeAt > 0 && input.now - input.wakeAt < 700) return 'wake';
+  if (input.wakeAt > 0 && input.now - input.wakeAt < 900) return 'wake';
+  if (input.offline && input.phase === 'idle' && input.toolsActive === 0) return 'offline';
   if (input.phase === 'thinking') {
     return input.toolsActive > 0 ? 'tool' : input.effort;
   }

@@ -28,7 +28,80 @@ export type OrbState =
   | 'tool'
   | 'speak'
   | 'success'
+  | 'offline'
   | 'error';
+
+export type GraphicsQuality = 'auto' | 'eco' | 'balanced' | 'high' | 'ultra';
+
+export interface GraphicsSettings {
+  quality: GraphicsQuality;
+  adaptiveResolution: boolean;
+  powerSaving: boolean;
+  reducedMotion: boolean;
+}
+
+export interface WakeSettingsState {
+  enabled: boolean;
+  capturing: boolean;
+  privacyPaused: boolean;
+  handoffMode: 'standby' | 'active';
+  assistantSpeaking: boolean;
+  wakeBackend: string;
+  wakeModelPath: string | null;
+  offlineOnly: boolean;
+  lastError: string | null;
+  config: {
+    enabled: boolean;
+    wake_word_enabled: boolean;
+    clap_mode: 'off' | 'single' | 'double';
+    wake_sensitivity: number;
+    clap_sensitivity: number;
+    microphone_id: string | null;
+    activation_sound: boolean;
+    echo_suppression: boolean;
+    noise_suppression: boolean;
+    privacy_paused: boolean;
+    cooldown_s: number;
+    standby_timeout_s: number;
+    double_clap_min_s: number;
+    double_clap_max_s: number;
+    wake_phrase: string;
+  };
+  microphones: Array<{
+    id: string;
+    name: string;
+    channels: number;
+    sampleRate: number;
+    isDefault: boolean;
+  }>;
+  historyCount: number;
+}
+
+export interface WakeHistoryEntry {
+  id: string;
+  ts: number;
+  trigger: string;
+  confidence: number;
+  command: string;
+  gapMs?: number | null;
+  snrDb?: number | null;
+  source?: string;
+}
+
+export interface DiagnosticsLogEntry {
+  id: number;
+  ts: number;
+  time: string;
+  level: string;
+  source: string;
+  message: string;
+}
+
+export interface DiagnosticsLogFile {
+  name: string;
+  sizeBytes: number;
+  modifiedAt: number;
+}
 
 export type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type EffortLevel = 'easy' | 'normal' | 'hard';
@@ -130,10 +203,10 @@ export const CORE_EDITIONS: CoreEditionSpec[] = [
   {
     id: 'aether',
     tier: '04',
-    label: 'Aether Matrix (Morphing curl nebula · flagship)',
+    label: 'Aether Matrix (Morphing curl nebula · 1M+ GPU)',
     shortLabel: 'Aether',
-    tagline: 'Sphere/torus/galaxy fluid aurora neural core',
-    particles: '130k',
+    tagline: 'Sphere/torus/galaxy GPU shader core · up to 1M+',
+    particles: '1M+',
     defaultTheme: 'aurora',
     isNew: true,
   },
@@ -205,6 +278,24 @@ export interface SystemStats {
   first_word_s?: number | null;
   avg_response_s?: number | null;
   model_latency_s?: number | null;
+  network?: {
+    rx_kbps: number | null;
+    tx_kbps: number | null;
+    online: boolean | null;
+  };
+  ai?: {
+    googleConfigured: boolean;
+    livekitConfigured: boolean;
+    agentStatus: string;
+  };
+  microphone?: {
+    wakeEnabled: boolean;
+    capturing: boolean;
+    privacyPaused: boolean;
+    handoffMode: string;
+    clapMode: string;
+  };
+  active_tasks?: number;
 }
 
 export interface SelfTestCheck {
@@ -289,6 +380,10 @@ export interface UltronSettings {
   supporterKey: string;
   tourDone: boolean;
   voiceprintEnrolled: boolean;
+  graphicsQuality: GraphicsQuality;
+  adaptiveResolution: boolean;
+  powerSaving: boolean;
+  reducedMotion: boolean;
 }
 
 export const DEFAULT_SETTINGS: UltronSettings = {
@@ -323,6 +418,10 @@ export const DEFAULT_SETTINGS: UltronSettings = {
   supporterKey: '',
   tourDone: false,
   voiceprintEnrolled: false,
+  graphicsQuality: 'auto',
+  adaptiveResolution: true,
+  powerSaving: false,
+  reducedMotion: false,
 };
 
 export interface ChatThread {

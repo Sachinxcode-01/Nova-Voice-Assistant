@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    nova_ultron_desktop_lib::run();
+    nova_ultron_desktop::run();
 }

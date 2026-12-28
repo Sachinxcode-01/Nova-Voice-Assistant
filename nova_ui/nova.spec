@@ -72,8 +72,9 @@ def _sign_windows_exe(exe_path):
 #       set NOVA_CONSOLE=0   &&   pyinstaller nova_ui\nova.spec --noconfirm
 #   (or)  build.bat --silent
 # Any of {0,false,no,off} turns the console off.
-CONSOLE = os.environ.get("NOVA_CONSOLE", "1").strip().lower() not in ("0", "false", "no", "off")
-print("nova.spec: console window =", CONSOLE, "(set NOVA_CONSOLE=0 for silent production build)")
+CONSOLE = os.environ.get("NOVA_CONSOLE", "0").strip().lower() not in ("0", "false", "no", "off")
+BUNDLE_NAME = os.environ.get("NOVA_BUNDLE_NAME", "NovaVoiceAssistant").strip() or "NovaVoiceAssistant"
+print("nova.spec: bundle =", BUNDLE_NAME, "| console window =", CONSOLE, "(set NOVA_CONSOLE=1 only for debugging)")
 
 # --- paths (SPECPATH is the folder that contains this .spec, i.e. nova_ui) ----
 NOVA_UI = SPECPATH
@@ -129,7 +130,7 @@ for pkg in [
     "cv2", "numpy", "PIL", "pandas", "reportlab", "pdfplumber", "pdfminer",
     "docx", "feedparser", "mss", "openpyxl",
     # --- Windows automation / audio / system ---
-    "comtypes", "pycaw", "screen_brightness_control", "psutil",
+    "comtypes", "pycaw", "screen_brightness_control", "psutil", "sounddevice",
     "pyautogui", "pygetwindow", "pyperclip", "pytesseract", "pywinauto", "winrt",
     # --- model / net clients ---
     "ollama", "aiohttp", "requests", "httpx", "certifi", "dotenv",
@@ -144,7 +145,7 @@ for pkg in [
 
 # Every module the backend imports at runtime (agent.py is run via runpy, so its
 # imports must be forced in here). collect_submodules grabs all of Tools/*.
-hiddenimports += ["agent", "prompts", "tools", "instant_router", "safety_gate", "win32_input", "win32_polling", "token_server", "win32_overlay", "security_vault"]
+hiddenimports += ["agent", "prompts", "tools", "instant_router", "safety_gate", "win32_input", "win32_polling", "token_server", "win32_overlay", "security_vault", "diagnostics_log", "wake_engine"]
 hiddenimports += collect_submodules("Tools")
 hiddenimports += [
     # Explicit (also collected by collect_submodules above for build completeness).
@@ -172,6 +173,8 @@ data(os.path.join(NOVA_UI, "dist"), "dist")
 data(os.path.join(NOVA_UI, "index.html"))
 data(os.path.join(NOVA_UI, "vendor"), "vendor")
 data(os.path.join(NOVA_UI, "token_server.py"))
+data(os.path.join(NOVA_UI, "diagnostics_log.py"))
+data(os.path.join(NOVA_UI, "wake_engine.py"))
 data(os.path.join(NOVA_UI, "win32_overlay.py"))
 data(os.path.join(NOVA_UI, "security_vault.py"))
 data(os.path.join(ROOT,    "agent.py"))
@@ -277,7 +280,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="NovaVoiceAssistant",
+    name=BUNDLE_NAME,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -298,8 +301,8 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="NovaVoiceAssistant",
+    name=BUNDLE_NAME,
 )
 
 # Sign the assembled EXE when NOVA_SIGN_PFX or NOVA_SIGN_THUMBPRINT is set.
-_sign_windows_exe(os.path.join(DISTPATH, "NovaVoiceAssistant", "NovaVoiceAssistant.exe"))
+_sign_windows_exe(os.path.join(DISTPATH, BUNDLE_NAME, f"{BUNDLE_NAME}.exe"))

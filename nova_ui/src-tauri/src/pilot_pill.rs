@@ -42,8 +42,9 @@ where
     use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
-        SelectObject, SetBkMode, SetTextColor, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-        DIB_RGB_COLORS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
+        GetDC, ReleaseDC, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, DT_LEFT,
+        DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;

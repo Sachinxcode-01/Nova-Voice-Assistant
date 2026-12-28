@@ -106,6 +106,30 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--first-run"; Description: "Laun
     Flags: nowait postinstall skipifsilent
 
 [Code]
+function IsWebView2Installed(): Boolean;
+var
+  Ver: string;
+begin
+  Result :=
+    RegQueryStringValue(HKLM64, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) or
+    RegQueryStringValue(HKLM,   'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) or
+    RegQueryStringValue(HKCU,   'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  if not IsWebView2Installed() then
+  begin
+    if MsgBox('NovaVoiceAssistant uses the Microsoft Edge WebView2 Runtime for its native desktop UI, which was not detected on this PC.' + #13#10 +
+              'Continue installation anyway? (Install WebView2 from Microsoft if the window does not open.)',
+              mbInformation, MB_YESNO or MB_DEFBUTTON1) = IDNO then
+    begin
+      Result := False;
+    end;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: string;

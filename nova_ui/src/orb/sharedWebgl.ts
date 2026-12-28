@@ -1,4 +1,4 @@
-import type { OrbState } from '../types/ultron';
+import type { GraphicsSettings, OrbState } from '../types/ultron';
 import type { VoiceToneState } from '../lib/voiceTone';
 
 export interface PresenceState {
@@ -14,6 +14,7 @@ export interface OrbEngine {
   setAudioBands?(bands: [number, number, number, number]): void;
   setTone?(tone: VoiceToneState): void;
   setPresence?(state: PresenceState): void;
+  setGraphics?(settings: GraphicsSettings): void;
   setAccentHex(hex: string): void;
   dispose(): void;
 }
@@ -400,8 +401,12 @@ export function initWebgl2Hdr(canvas: HTMLCanvasElement): WebGL2RenderingContext
   return gl;
 }
 
-export function syncCanvasSize(canvas: HTMLCanvasElement, minPx = 256): { w: number; h: number } {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+export function syncCanvasSize(
+  canvas: HTMLCanvasElement,
+  minPx = 256,
+  resolutionScale = 1.0,
+): { w: number; h: number } {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, Math.min(1.0, resolutionScale));
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(minPx, Math.round((rect.width || 480) * dpr));
   const h = Math.max(minPx, Math.round((rect.height || 480) * dpr));

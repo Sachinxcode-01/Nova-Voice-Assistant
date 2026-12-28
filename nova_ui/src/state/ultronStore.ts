@@ -18,6 +18,8 @@ import {
   type BountyState,
   type ChatThread,
   type ContextSuggestionState,
+  type DiagnosticsLogEntry,
+  type DiagnosticsLogFile,
   type EffortLevel,
   type ForgedWidget,
   type MapState,
@@ -37,6 +39,8 @@ import {
   type ToolFeedItem,
   type TranscriptMessage,
   type UltronSettings,
+  type WakeHistoryEntry,
+  type WakeSettingsState,
   type WorkspaceTheme,
 } from '../types/ultron';
 
@@ -300,6 +304,22 @@ const [shoppingState, setShoppingState] = createSignal<ShoppingState>({
 });
 const [activityOpen, setActivityOpen] = createSignal<boolean>(false);
 const [settingsOpen, setSettingsOpen] = createSignal<boolean>(false);
+const [missionControlOpen, setMissionControlOpen] = createSignal<boolean>(false);
+const [diagnosticsOpen, setDiagnosticsOpen] = createSignal<boolean>(false);
+const [wakeState, setWakeState] = createSignal<WakeSettingsState | null>(null);
+const [wakeHistory, setWakeHistory] = createSignal<WakeHistoryEntry[]>([]);
+const [lastWakeEvent, setLastWakeEvent] = createSignal<WakeHistoryEntry | null>(null);
+const [diagnosticsLogs, setDiagnosticsLogs] = createSignal<DiagnosticsLogEntry[]>([]);
+const [diagnosticsFiles, setDiagnosticsFiles] = createSignal<DiagnosticsLogFile[]>([]);
+const [diagnosticsDir, setDiagnosticsDir] = createSignal<string>('');
+const [backendStatus, setBackendStatus] = createSignal<{
+  running: boolean;
+  healthy: boolean;
+  status: string;
+  port: number;
+  restarts: number;
+  last_error?: string | null;
+} | null>(null);
 const [tourOpen, setTourOpen] = createSignal<boolean>(!loadSavedSettings().tourDone);
 const [tourStep, setTourStep] = createSignal<number>(1);
 const [supportOpen, setSupportOpen] = createSignal<boolean>(false);
@@ -411,6 +431,7 @@ const orbState = createMemo<OrbState>(() => {
     errorAt: errorAt(),
     wakeAt: wakeAt(),
     successAt: successAt(),
+    offline: !wsConnected(),
   });
 });
 
@@ -987,6 +1008,27 @@ function handleBackendMessage(msg: Record<string, any>) {
     }
     case 'wrapped': {
       if (msg.data) setWrappedStats(msg.data as { actions: number; days: number });
+      break;
+    }
+    case 'wake_event': {
+      const ev = msg.event as WakeHistoryEntry | undefined;
+      if (ev && typeof ev === 'object') {
+        setLastWakeEvent(ev);
+        setWakeHistory((prev) => [ev, ...prev.filter((h) => h.id !== ev.id)].slice(0, 50));
+        setWakeAt(Date.now());
+        void restoreAndFocusWindow();
+        if (ev.command && ev.command.trim()) {
+          void sendCommand(ev.command.trim());
+        } else if (!micOn()) {
+          enableLiveMicrophone(true);
+        }
+      }
+      break;
+    }
+    case 'wake_state': {
+      if (msg.state && typeof msg.state === 'object') {
+        setWakeState(msg.state as WakeSettingsState);
+      }
       break;
     }
     case 'open_support': {
@@ -1606,20 +1648,233 @@ export function appendChatMessage(threadId: string, role: 'user' | 'assistant', 
   });
 }
 
-async function syncNativeWindow(s: UltronSettings) {
+type TauriWindow = {
+  __TAURI_INTERNALS__?: {
+    invoke?: (cmd: string, args?: unknown) => Promise<unknown>;
+  };
+  __TAURI__?: {
+    event?: {
+      listen?: (event: string, cb: (ev: { payload?: unknown }) => void) => Promise<() => void>;
+    };
+  };
+};
+
+async function tauriInvoke<T = unknown>(cmd: string, args?: unknown): Promise<T | null> {
   try {
-    const w = window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> } };
+    const w = window as unknown as TauriWindow;
     if (w.__TAURI_INTERNALS__?.invoke) {
-      await w.__TAURI_INTERNALS__.invoke('sync_ui_state', {
-        theme: s.theme,
-        wakeWord: s.wakeWord,
-        pilotActive: pilot().active,
-        phase: phase(),
-      });
+      return (await w.__TAURI_INTERNALS__.invoke(cmd, args)) as T;
     }
   } catch {
-    // running in browser/WebView bridge mode
+    // running in non-Tauri preview
   }
+  return null;
+}
+
+export async function restoreAndFocusWindow() {
+  await tauriInvoke('restore_and_focus_window');
+}
+
+export async function hideToTray() {
+  await tauriInvoke('hide_to_tray');
+}
+
+export async function refreshBackendStatus() {
+  const st = await tauriInvoke<{
+    running: boolean;
+    healthy: boolean;
+    status: string;
+    port: number;
+    restarts: number;
+    last_error?: string | null;
+  }>('get_backend_status');
+  if (st) setBackendStatus(st);
+  return st;
+}
+
+export async function restartBackend() {
+  const st = await tauriInvoke<{
+    running: boolean;
+    healthy: boolean;
+    status: string;
+    port: number;
+    restarts: number;
+    last_error?: string | null;
+  }>('restart_backend');
+  if (st) setBackendStatus(st);
+  return st;
+}
+
+export async function quitDesktopApp() {
+  const res = await tauriInvoke('quit_app');
+  if (res === null) {
+    try {
+      navigator.sendBeacon(`${getBackendHttpBase()}/ui/closing`, '{}');
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function fetchWakeState(): Promise<WakeSettingsState | null> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/wake/state`, { credentials: 'include' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.ok) {
+      setWakeState(data as WakeSettingsState);
+      return data as WakeSettingsState;
+    }
+  } catch {
+    // backend offline
+  }
+  return null;
+}
+
+export async function updateWakeConfig(
+  patch: Partial<WakeSettingsState['config']>,
+): Promise<WakeSettingsState | null> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/wake/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.ok) {
+      setWakeState(data as WakeSettingsState);
+      return data as WakeSettingsState;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function setWakeHandoff(mode: 'standby' | 'active', assistantSpeaking?: boolean) {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/wake/handoff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ mode, assistantSpeaking }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.ok) setWakeState(data as WakeSettingsState);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchWakeHistory(limit = 50): Promise<WakeHistoryEntry[]> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/wake/history?limit=${limit}`, { credentials: 'include' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (data?.ok && Array.isArray(data.history)) {
+      setWakeHistory(data.history as WakeHistoryEntry[]);
+      return data.history as WakeHistoryEntry[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function clearWakeHistory() {
+  try {
+    await fetch(`${getBackendHttpBase()}/wake/history/clear`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    setWakeHistory([]);
+  } catch {
+    // ignore
+  }
+}
+
+export async function testWakeTrigger(trigger: 'double_clap' | 'single_clap' | 'wake_word' = 'double_clap') {
+  try {
+    await fetch(`${getBackendHttpBase()}/wake/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ trigger }),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchDiagnosticsLogs(opts: {
+  q?: string;
+  level?: string;
+  source?: string;
+  limit?: number;
+} = {}): Promise<DiagnosticsLogEntry[]> {
+  try {
+    const params = new URLSearchParams();
+    if (opts.q) params.set('q', opts.q);
+    if (opts.level) params.set('level', opts.level);
+    if (opts.source) params.set('source', opts.source);
+    params.set('limit', String(opts.limit ?? 250));
+    const res = await fetch(`${getBackendHttpBase()}/diagnostics/logs?${params.toString()}`, {
+      credentials: 'include',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (data?.ok && Array.isArray(data.logs)) {
+      setDiagnosticsLogs(data.logs as DiagnosticsLogEntry[]);
+      return data.logs as DiagnosticsLogEntry[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function fetchDiagnosticsFiles(): Promise<DiagnosticsLogFile[]> {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/diagnostics/files`, { credentials: 'include' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (data?.ok && Array.isArray(data.files)) {
+      setDiagnosticsFiles(data.files as DiagnosticsLogFile[]);
+      if (typeof data.logDir === 'string') setDiagnosticsDir(data.logDir);
+      return data.files as DiagnosticsLogFile[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function rotateDiagnosticsLogs() {
+  try {
+    const res = await fetch(`${getBackendHttpBase()}/diagnostics/rotate`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (Array.isArray(data?.files)) setDiagnosticsFiles(data.files as DiagnosticsLogFile[]);
+    return Boolean(data?.ok);
+  } catch {
+    return false;
+  }
+}
+
+async function syncNativeWindow(s: UltronSettings) {
+  await tauriInvoke('sync_ui_state', {
+    theme: s.theme,
+    wakeWord: s.wakeWord,
+    pilotActive: pilot().active,
+    phase: phase(),
+  });
 }
 
 export function initUltronApp() {
@@ -1629,7 +1884,23 @@ export function initUltronApp() {
   applyWorkspaceTheme(workspaceTheme());
   connectWebSocket();
   fetchHealth();
+  void fetchWakeState();
+  void fetchWakeHistory();
+  void refreshBackendStatus();
   void checkForUpdates();
+
+  // Respect OS reduced-motion preference automatically on first boot
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    updateSettings({ reducedMotion: true });
+  }
+
+  // Listen for native Tauri tray menu events
+  const tauriListen = (window as unknown as TauriWindow).__TAURI__?.event?.listen;
+  if (tauriListen) {
+    void tauriListen('open-mission-control', () => setMissionControlOpen(true));
+    void tauriListen('open-diagnostics', () => setDiagnosticsOpen(true));
+    void tauriListen('open-support', () => setSupportOpen(true));
+  }
 
   // Periodic clock / priority expiration tick
   window.setInterval(() => setNowTick(Date.now()), 250);
@@ -1783,6 +2054,31 @@ export const ultronStore = {
   setActivityOpen,
   settingsOpen,
   setSettingsOpen,
+  missionControlOpen,
+  setMissionControlOpen,
+  diagnosticsOpen,
+  setDiagnosticsOpen,
+  wakeState,
+  wakeHistory,
+  lastWakeEvent,
+  fetchWakeState,
+  updateWakeConfig,
+  setWakeHandoff,
+  fetchWakeHistory,
+  clearWakeHistory,
+  testWakeTrigger,
+  diagnosticsLogs,
+  diagnosticsFiles,
+  diagnosticsDir,
+  fetchDiagnosticsLogs,
+  fetchDiagnosticsFiles,
+  rotateDiagnosticsLogs,
+  backendStatus,
+  refreshBackendStatus,
+  restartBackend,
+  restoreAndFocusWindow,
+  hideToTray,
+  quitDesktopApp,
   tourOpen,
   setTourOpen: setTourOpenTracked,
   tourStep,

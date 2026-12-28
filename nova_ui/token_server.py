@@ -27,7 +27,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -724,7 +723,71 @@ def read_stats(
                 "name": fallback_name,
             }
     stats["gpu"] = gpu
+    stats["network"] = _network_stats(ps)
+    stats["ai"] = {
+        "googleConfigured": bool(has_google),
+        "livekitConfigured": bool(has_lk),
+        "agentStatus": (
+            (_AGENT_HOOKS["status"]() or {}).get("status", "standalone")
+            if callable(_AGENT_HOOKS.get("status"))
+            else "standalone"
+        ),
+    }
+    try:
+        we = globals().get("WAKE_ENGINE")
+        ws = we.state() if we is not None else None
+    except Exception:
+        ws = None
+    stats["microphone"] = {
+        "wakeEnabled": bool(ws and ws.get("enabled")),
+        "capturing": bool(ws and ws.get("capturing")),
+        "privacyPaused": bool(ws and ws.get("privacyPaused")),
+        "handoffMode": ws.get("handoffMode", "standby") if ws else "standby",
+        "clapMode": (ws.get("config") or {}).get("clap_mode", "double") if ws else "off",
+    }
+    active_tasks = 0
+    try:
+        hub = globals().get("HUB")
+        if hub is not None and getattr(hub, "pilot_active", False):
+            active_tasks += 1
+        if hub is not None and getattr(hub, "bounty_active", False):
+            active_tasks += 1
+    except Exception:
+        pass
+    stats["active_tasks"] = active_tasks
     return stats
+
+
+_NET_IO_PREV: dict[str, Any] = {"t": 0.0, "rx": 0, "tx": 0}
+
+
+def _get_owner_key(request: web.Request) -> str | None:
+    return request.headers.get("X-Nova-Owner-Key") or request.headers.get("X-Owner-Key")
+
+
+def _network_stats(ps) -> dict[str, Any]:
+    now = time.monotonic()
+    rx_kbps = None
+    tx_kbps = None
+    online = None
+    if ps:
+        try:
+            counters = ps.net_io_counters()
+            if counters is not None:
+                prev_t = _NET_IO_PREV["t"]
+                if prev_t > 0 and now > prev_t:
+                    dt = now - prev_t
+                    rx_kbps = round(max(0.0, (counters.bytes_recv - _NET_IO_PREV["rx"]) / dt / 1024.0), 1)
+                    tx_kbps = round(max(0.0, (counters.bytes_sent - _NET_IO_PREV["tx"]) / dt / 1024.0), 1)
+                _NET_IO_PREV["t"] = now
+                _NET_IO_PREV["rx"] = int(counters.bytes_recv)
+                _NET_IO_PREV["tx"] = int(counters.bytes_sent)
+            stats_map = ps.net_if_stats()
+            if stats_map:
+                online = any(bool(s.isup) and not name.lower().startswith("loopback") for name, s in stats_map.items())
+        except Exception:
+            pass
+    return {"rx_kbps": rx_kbps, "tx_kbps": tx_kbps, "online": online}
 
 
 def _check_owner_lock(supplied_key: str | None) -> bool:
@@ -969,9 +1032,16 @@ _LOG_ICONS = {
 
 
 def _tlog(tag: str, msg: str, *, err: bool = False) -> None:
-    """Write structured real-time emoji logs with clean spacing to terminal."""
+    """Write structured real-time emoji logs to terminal and rotating redacted log."""
     ts = datetime.now().strftime("%H:%M:%S")
     icon = "❌" if err else _LOG_ICONS.get(tag.split(":")[0], "✨")
+    try:
+        from diagnostics_log import log_diag
+
+        lvl = "ERROR" if err else "INFO"
+        log_diag(lvl, tag.split(":")[0], msg)
+    except Exception:
+        pass
     stream = sys.stderr if err else sys.stdout
     try:
         stream.write(f"[{ts}] {icon} [{tag}] {msg}\n")
@@ -2578,7 +2648,7 @@ async def handle_analyze_screen(request: web.Request) -> web.Response:
 
 
 async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
-    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+    if not _check_owner_lock(_get_owner_key(request)):
         return web.json_response(
             {"ok": False, "error": "Voiceprint enrollment locked by Owner Lock."},
             status=403,
@@ -2697,7 +2767,7 @@ async def handle_voiceprint_status(_request: web.Request) -> web.Response:
 
 
 async def handle_voiceprint_reset(request: web.Request) -> web.Response:
-    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+    if not _check_owner_lock(_get_owner_key(request)):
         return web.json_response(
             {"ok": False, "error": "Voiceprint reset locked by Owner Lock."},
             status=403,
@@ -2744,7 +2814,7 @@ async def handle_friends_voices_list(_request: web.Request) -> web.Response:
 
 
 async def handle_friends_voices_upload(request: web.Request) -> web.Response:
-    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+    if not _check_owner_lock(_get_owner_key(request)):
         return web.json_response(
             {"ok": False, "error": "Friend voice upload locked by Owner Lock."},
             status=403,
@@ -2858,7 +2928,7 @@ async def handle_friends_voices_upload(request: web.Request) -> web.Response:
 
 
 async def handle_friends_voices_rebuild(request: web.Request) -> web.Response:
-    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+    if not _check_owner_lock(_get_owner_key(request)):
         return web.json_response(
             {"ok": False, "error": "Friend voice rebuild locked by Owner Lock."},
             status=403,
@@ -2879,7 +2949,7 @@ async def handle_friends_voices_rebuild(request: web.Request) -> web.Response:
 
 
 async def handle_friends_voices_remove(request: web.Request) -> web.Response:
-    if not _check_owner_lock(request.headers.get("X-Owner-Key")):
+    if not _check_owner_lock(_get_owner_key(request)):
         return web.json_response(
             {"ok": False, "error": "Friend voice remove locked by Owner Lock."},
             status=403,
@@ -3072,6 +3142,124 @@ async def handle_diagnostics_export(_request: web.Request) -> web.Response:
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
         },
     )
+
+
+async def handle_diagnostics_logs(request: web.Request) -> web.Response:
+    """Searchable, level-filtered, redacted real-time diagnostics log entries."""
+    from diagnostics_log import DIAG_LOG
+
+    q = (request.query.get("q") or "").strip()
+    level = (request.query.get("level") or "").strip()
+    source = (request.query.get("source") or "").strip()
+    try:
+        limit = int(request.query.get("limit") or "250")
+    except ValueError:
+        limit = 250
+    entries = DIAG_LOG.query(q=q, level=level, source=source, limit=limit)
+    return web.json_response({"ok": True, "logs": entries, "count": len(entries)})
+
+
+async def handle_diagnostics_files(_request: web.Request) -> web.Response:
+    """List rotating diagnostics log files with sizes and timestamps."""
+    from diagnostics_log import DIAG_LOG
+
+    return web.json_response({"ok": True, "files": DIAG_LOG.list_files(), "logDir": str(DIAG_LOG.log_dir())})
+
+
+async def handle_diagnostics_rotate(_request: web.Request) -> web.Response:
+    """Rotate diagnostics log file on demand."""
+    from diagnostics_log import DIAG_LOG
+
+    ok = DIAG_LOG.rotate_now()
+    return web.json_response({"ok": ok, "files": DIAG_LOG.list_files()})
+
+
+def _on_wake_event(entry: dict[str, Any]) -> None:
+    _tlog(
+        "WAKE",
+        f"trigger={entry.get('trigger')} conf={entry.get('confidence')} cmd={str(entry.get('command') or '')[:80]!r}",
+    )
+    try:
+        HUB.broadcast_sync({"type": "wake_event", "event": entry})
+    except Exception:
+        pass
+
+
+def _create_wake_engine():
+    try:
+        from wake_engine import WakeActivationEngine
+
+        return WakeActivationEngine(on_wake=_on_wake_event)
+    except Exception as exc:
+        _tlog("WAKE", f"Wake engine unavailable: {exc}", err=True)
+        return None
+
+
+WAKE_ENGINE = _create_wake_engine()
+
+
+async def handle_wake_state(_request: web.Request) -> web.Response:
+    if WAKE_ENGINE is None:
+        return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
+    return web.json_response({"ok": True, **WAKE_ENGINE.state()})
+
+
+async def handle_wake_config(request: web.Request) -> web.Response:
+    if WAKE_ENGINE is None:
+        return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
+    try:
+        patch = await request.json()
+    except Exception:
+        patch = {}
+    if not isinstance(patch, dict):
+        return web.json_response({"ok": False, "error": "Expected JSON object"}, status=400)
+    state = WAKE_ENGINE.update_config(patch)
+    HUB.broadcast_sync({"type": "wake_state", "state": state})
+    return web.json_response({"ok": True, **state})
+
+
+async def handle_wake_handoff(request: web.Request) -> web.Response:
+    if WAKE_ENGINE is None:
+        return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    mode = str(body.get("mode") or "standby")
+    speaking = body.get("assistantSpeaking")
+    state = WAKE_ENGINE.set_handoff(mode, assistant_speaking=speaking if isinstance(speaking, bool) else None)
+    HUB.broadcast_sync({"type": "wake_state", "state": state})
+    return web.json_response({"ok": True, **state})
+
+
+async def handle_wake_test(request: web.Request) -> web.Response:
+    if WAKE_ENGINE is None:
+        return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    trigger = str(body.get("trigger") or "double_clap")
+    command = str(body.get("command") or "")
+    entry = WAKE_ENGINE.trigger_test(trigger=trigger, command=command)
+    return web.json_response({"ok": True, "event": entry})
+
+
+async def handle_wake_history(request: web.Request) -> web.Response:
+    if WAKE_ENGINE is None:
+        return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
+    try:
+        limit = int(request.query.get("limit") or "50")
+    except ValueError:
+        limit = 50
+    return web.json_response({"ok": True, "history": WAKE_ENGINE.get_history(limit=limit)})
+
+
+async def handle_wake_history_clear(_request: web.Request) -> web.Response:
+    if WAKE_ENGINE is None:
+        return web.json_response({"ok": False, "error": "Wake engine unavailable"}, status=503)
+    WAKE_ENGINE.clear_history()
+    return web.json_response({"ok": True, "history": []})
 
 
 async def handle_continuity_state(_request: web.Request) -> web.Response:
@@ -4599,6 +4787,16 @@ async def _on_startup(app: web.Application) -> None:
     key = _clean_val("GOOGLE_API_KEY")
     if key:
         asyncio.get_running_loop().run_in_executor(None, lambda: _get_genai_client(key))
+    # Start offline wake-word & clap engine unless explicitly disabled (e.g. headless CI tests)
+    if WAKE_ENGINE is not None and os.environ.get("NOVA_DISABLE_WAKE_HW", "").strip().lower() not in (
+        "1",
+        "true",
+        "yes",
+    ):
+        try:
+            WAKE_ENGINE.start()
+        except Exception as exc:
+            _tlog("WAKE", f"autostart skipped: {exc}", err=True)
     # Auto-start remote PC control bridge when configured
     try:
         if PROJECT_DIR not in sys.path:
@@ -4618,6 +4816,11 @@ async def _on_cleanup(app: web.Application) -> None:
         try:
             await t
         except asyncio.CancelledError:
+            pass
+    if WAKE_ENGINE is not None:
+        try:
+            WAKE_ENGINE.stop()
+        except Exception:
             pass
     try:
         if PROJECT_DIR not in sys.path:
@@ -4722,7 +4925,7 @@ async def _cors_middleware(request: web.Request, handler):
         resp.headers["Access-Control-Allow-Credentials"] = "true"
         resp.headers["Vary"] = "Origin"
     resp.headers["Access-Control-Allow-Headers"] = (
-        "Content-Type, X-Nova-Owner-Key, X-Nova-IPC-Token, X-Widget-Token"
+        "Content-Type, X-Nova-Owner-Key, X-Owner-Key, X-Nova-IPC-Token, X-Widget-Token"
     )
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -4742,6 +4945,7 @@ async def _cors_middleware(request: web.Request, handler):
             "/maps",
             "/shopping",
             "/diagnostics",
+            "/wake",
             "/update",
             "/continuity",
             "/remote",
@@ -4779,6 +4983,15 @@ def build_app() -> web.Application:
     app.router.add_post("/friends/voices/rebuild", handle_friends_voices_rebuild)
     app.router.add_post("/friends/voices/remove", handle_friends_voices_remove)
     app.router.add_get("/diagnostics/export", handle_diagnostics_export)
+    app.router.add_get("/diagnostics/logs", handle_diagnostics_logs)
+    app.router.add_get("/diagnostics/files", handle_diagnostics_files)
+    app.router.add_post("/diagnostics/rotate", handle_diagnostics_rotate)
+    app.router.add_get("/wake/state", handle_wake_state)
+    app.router.add_post("/wake/config", handle_wake_config)
+    app.router.add_post("/wake/handoff", handle_wake_handoff)
+    app.router.add_post("/wake/test", handle_wake_test)
+    app.router.add_get("/wake/history", handle_wake_history)
+    app.router.add_post("/wake/history/clear", handle_wake_history_clear)
     app.router.add_get("/update/check", handle_update_check)
     app.router.add_post("/agent/event", handle_agent_event)
     app.router.add_get("/maps/config", handle_maps_config)
@@ -4855,11 +5068,8 @@ def main():
     else:
         print("  LiveKit config not yet set — configure via UI Settings or .env")
     ui = f"http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}/ultron"
-    print(f"  Open the UI : {ui}")
+    print(f"  Bridge URL  : {ui}  (desktop shell only — no external browser launched)")
     print(line)
-
-    if os.environ.get("NO_BROWSER", "") not in ("1", "true", "yes"):
-        threading.Timer(0.8, lambda: webbrowser.open(ui)).start()
 
     web.run_app(build_app(), host=HOST, port=PORT, print=None)
 

@@ -22,7 +22,7 @@ export function SettingsDrawer() {
 
   const ownerHeaders = (): Record<string, string> => {
     const key = (s().ownerKey || '').trim();
-    return key ? { 'X-Owner-Key': key } : {};
+    return key ? { 'X-Nova-Owner-Key': key } : {};
   };
 
   const loadFriends = async () => {

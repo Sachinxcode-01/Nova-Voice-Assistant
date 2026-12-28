@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Nova Assistant",
-  "version": "2.0.0",
-  "identifier": "com.nova.ultron",
+  "productName": "NovaVoiceAssistant",
+  "version": "2.3.0",
+  "identifier": "com.nova.voiceassistant",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173/ultron",
@@ -20,11 +20,12 @@
         "minWidth": 900,
         "minHeight": 620,
         "resizable": true,
-        "center": true
+        "center": true,
+        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required --disable-features=Translate,MediaRouter"
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' tauri://localhost https://tauri.localhost; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; media-src 'self' blob: mediastream: http://127.0.0.1:* http://localhost:*; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:* https://*.livekit.cloud wss://*.livekit.cloud https://generativelanguage.googleapis.com https://api.github.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {
@@ -32,6 +33,29 @@
     "targets": "nsis",
     "icon": [
       "../../assets/icon_nova.ico"
-    ]
+    ],
+    "resources": [
+      "../nova_launcher.py",
+      "../token_server.py",
+      "../diagnostics_log.py",
+      "../wake_engine.py",
+      "../security_vault.py",
+      "../../agent.py",
+      "../../prompts.py",
+      "../../tools.py",
+      "../../instant_router.py",
+      "../../safety_gate.py",
+      "../../assets/sounds/**/*"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "both",
+        "languages": ["English"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

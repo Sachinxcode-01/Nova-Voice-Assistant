@@ -1,4 +1,5 @@
 import {
+  Activity,
   BookOpen,
   Crosshair,
   Eye,
@@ -11,6 +12,7 @@ import {
   ShoppingBag,
   Sparkles,
   Square,
+  Terminal,
   X,
 } from 'lucide-solid';
 import {
@@ -39,6 +41,8 @@ import { MapsDrawer } from '../MapsDrawer';
 import { ShoppingDrawer } from '../ShoppingDrawer';
 import { WidgetForgeDrawer } from '../WidgetForgeDrawer';
 import { ActivityDrawer } from './ActivityDrawer';
+import { DiagnosticsPanel } from './DiagnosticsPanel';
+import { MissionControlDrawer } from './MissionControlDrawer';
 import { RemoteControlBadge } from './RemoteControlWidget';
 import { SettingsDrawer } from './SettingsDrawer';
 import { SupportModal } from './SupportModal';
@@ -155,6 +159,14 @@ export function VoiceHud() {
         }
         if (ultronStore.settingsOpen()) {
           ultronStore.setSettingsOpen(false);
+          return;
+        }
+        if (ultronStore.missionControlOpen()) {
+          ultronStore.setMissionControlOpen(false);
+          return;
+        }
+        if (ultronStore.diagnosticsOpen()) {
+          ultronStore.setDiagnosticsOpen(false);
           return;
         }
         if (ultronStore.activityOpen()) {
@@ -307,6 +319,12 @@ export function VoiceHud() {
     orbRenderer?.setAudioBands?.(bands);
     orbRenderer?.setTone?.(tone);
     orbRenderer?.setPresence?.(presence);
+    orbRenderer?.setGraphics?.({
+      quality: ultronStore.settings().graphicsQuality,
+      adaptiveResolution: ultronStore.settings().adaptiveResolution,
+      powerSaving: ultronStore.settings().powerSaving,
+      reducedMotion: ultronStore.settings().reducedMotion,
+    });
     humanoidRenderer?.setPhase(ph);
     humanoidRenderer?.setAudio(amp, listen);
     humanoidRenderer?.setAudioBands(bands);
@@ -376,6 +394,10 @@ export function VoiceHud() {
     const ph = ultronStore.phase();
     const wake = ultronStore.settings().wakeWord;
     const fup = ultronStore.followUpSec();
+    const st = ultronStore.orbState();
+    if (st === 'error') return 'Error';
+    if (st === 'wake') return 'Awakening';
+    if (st === 'offline') return 'Offline · Standby';
     if (ph === 'listening') {
       if (fup > 0) return `Listening · follow-up ${fup}s`;
       if (wake && !ultronStore.micOn()) return 'Listening (Wake Word)';
@@ -383,7 +405,7 @@ export function VoiceHud() {
       return 'Listening';
     }
     if (ph === 'thinking') {
-      return ultronStore.orbState() === 'tool' ? 'Processing' : 'Thinking';
+      return st === 'tool' ? 'Executing' : 'Thinking';
     }
     if (ph === 'speaking') return 'Speaking';
     return wake ? 'Standby' : 'Standby · Wake word off';
@@ -567,6 +589,28 @@ export function VoiceHud() {
             onClick={() => ultronStore.setWidgetsOpen(!ultronStore.widgetsOpen())}
           >
             <LayoutGrid size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.missionControlOpen() }}
+            aria-label="Mission Control"
+            title="Mission Control: agents, wake & clap, GPU & power"
+            onClick={() => ultronStore.setMissionControlOpen(!ultronStore.missionControlOpen())}
+          >
+            <Activity size={18} />
+          </button>
+
+          <button
+            type="button"
+            class="jv-icon"
+            classList={{ 'jv-icon-on': ultronStore.diagnosticsOpen() }}
+            aria-label="Diagnostics and Logs"
+            title="Diagnostics: real-time searchable redacted logs"
+            onClick={() => ultronStore.setDiagnosticsOpen(!ultronStore.diagnosticsOpen())}
+          >
+            <Terminal size={18} />
           </button>
 
           <button
@@ -1038,6 +1082,38 @@ export function VoiceHud() {
 
                     <dt>Uptime</dt>
                     <dd>{formatUptime(ultronStore.stats().uptime_s, ultronStore.wsConnected())}</dd>
+
+                    <dt>Network</dt>
+                    <dd>
+                      {ultronStore.stats().network?.online === false
+                        ? 'Offline'
+                        : ultronStore.stats().network?.rx_kbps != null
+                          ? `↓ ${ultronStore.stats().network!.rx_kbps} / ↑ ${ultronStore.stats().network!.tx_kbps ?? 0} KB/s`
+                          : ultronStore.wsConnected()
+                            ? 'Online'
+                            : 'Connecting…'}
+                    </dd>
+
+                    <dt>Battery</dt>
+                    <dd>
+                      {ultronStore.stats().device?.batteryPct != null
+                        ? `${Math.round(ultronStore.stats().device!.batteryPct!)}%${ultronStore.stats().device?.batteryPlugged ? ' ⚡' : ''}`
+                        : 'AC Power'}
+                    </dd>
+
+                    <dt>Mic / Wake</dt>
+                    <dd>
+                      {ultronStore.stats().microphone?.privacyPaused
+                        ? 'Privacy paused'
+                        : ultronStore.micOn()
+                          ? 'Active'
+                          : ultronStore.stats().microphone?.capturing
+                            ? `Standby (${ultronStore.stats().microphone?.clapMode || 'double'})`
+                            : 'Muted'}
+                    </dd>
+
+                    <dt>Tasks</dt>
+                    <dd>{ultronStore.stats().active_tasks ?? 0} active</dd>
                   </dl>
                 </div>
               </div>
@@ -1323,6 +1399,12 @@ export function VoiceHud() {
       </Show>
       <Show when={ultronStore.widgetsOpen()}>
         <WidgetForgeDrawer />
+      </Show>
+      <Show when={ultronStore.missionControlOpen()}>
+        <MissionControlDrawer />
+      </Show>
+      <Show when={ultronStore.diagnosticsOpen()}>
+        <DiagnosticsPanel />
       </Show>
       <Show when={ultronStore.activityOpen()}>
         <ActivityDrawer />
