@@ -400,8 +400,15 @@ class OfflineWakeWordDetector:
         return None
 
 
-def list_input_microphones() -> list[dict[str, Any]]:
-    """Return available physical input microphones without opening streams."""
+_MIC_CACHE: dict[str, Any] = {"at": 0.0, "devices": []}
+_MIC_CACHE_TTL_S = 15.0
+
+
+def list_input_microphones(*, force: bool = False) -> list[dict[str, Any]]:
+    """Return available physical input microphones without opening streams (cached 15s)."""
+    now = time.monotonic()
+    if not force and _MIC_CACHE["devices"] and (now - _MIC_CACHE["at"]) < _MIC_CACHE_TTL_S:
+        return list(_MIC_CACHE["devices"])
     devices: list[dict[str, Any]] = []
     try:
         import sounddevice as sd
@@ -425,7 +432,9 @@ def list_input_microphones() -> list[dict[str, Any]]:
                 )
     except Exception:
         pass
-    return devices
+    _MIC_CACHE["at"] = now
+    _MIC_CACHE["devices"] = devices
+    return list(devices)
 
 
 def play_activation_chime(data_dir: Path | None = None) -> bool:

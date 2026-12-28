@@ -735,15 +735,26 @@ def read_stats(
     }
     try:
         we = globals().get("WAKE_ENGINE")
-        ws = we.state() if we is not None else None
+        cfg = getattr(we, "_config", None) if we is not None else None
+        ws = (
+            {
+                "enabled": bool(cfg.enabled) if cfg is not None else False,
+                "capturing": bool(getattr(we, "_capturing", False)),
+                "privacyPaused": bool(cfg.privacy_paused) if cfg is not None else False,
+                "handoffMode": str(getattr(we, "_handoff_mode", "standby")),
+                "clapMode": str(cfg.clap_mode) if cfg is not None else "off",
+            }
+            if we is not None
+            else None
+        )
     except Exception:
         ws = None
     stats["microphone"] = {
-        "wakeEnabled": bool(ws and ws.get("enabled")),
-        "capturing": bool(ws and ws.get("capturing")),
-        "privacyPaused": bool(ws and ws.get("privacyPaused")),
-        "handoffMode": ws.get("handoffMode", "standby") if ws else "standby",
-        "clapMode": (ws.get("config") or {}).get("clap_mode", "double") if ws else "off",
+        "wakeEnabled": bool(ws and ws["enabled"]),
+        "capturing": bool(ws and ws["capturing"]),
+        "privacyPaused": bool(ws and ws["privacyPaused"]),
+        "handoffMode": ws["handoffMode"] if ws else "standby",
+        "clapMode": ws["clapMode"] if ws else "off",
     }
     active_tasks = 0
     try:
