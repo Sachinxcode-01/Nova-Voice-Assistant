@@ -22,7 +22,7 @@ OutFile "..\..\output\NovaVoiceAssistant-Setup-v2.3.0.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
 InstallDirRegKey HKCU "Software\${APP_NAME}" "InstallDir"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+SetCompressor zlib
 Unicode true
 
 !define MUI_ICON "..\..\assets\icon_nova.ico"
