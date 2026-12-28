@@ -4,15 +4,18 @@ import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -108,6 +111,7 @@ import com.nova.assistant.core.OrbState
 import com.nova.assistant.data.OrbEdition
 import com.nova.assistant.data.kNovaThemes
 import com.nova.assistant.safety.SafetyGuardrail
+import com.nova.assistant.safety.TouchGuardManager
 import com.nova.assistant.ui.components.NovaOrb
 import com.nova.assistant.ui.components.orbColorFor
 import com.nova.assistant.voice.NovaVoiceRuntime
@@ -191,6 +195,62 @@ class NovaForegroundService :
     private var layoutParams: WindowManager.LayoutParams? = null
     private var snapAnimator: ValueAnimator? = null
     private var prefs: SharedPreferences? = null
+    private var partialWakeLock: PowerManager.WakeLock? = null
+    private var screenReceiverRegistered = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    syncWakeLock()
+                    NovaVoiceRuntime.syncWakeState()
+                    if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_USER_PRESENT) {
+                        context?.let {
+                            TouchGuardManager.onInteraction(it, source = intent.action.orEmpty(), activePkg = "")
+                        }
+                    }
+                    updateNotificationText()
+                }
+            }
+        }
+    }
+
+    private fun syncWakeLock() {
+        val s = NovaVoiceRuntime.configStore.settings.value
+        val needLock = (s.wakeWordEnabled && s.lockScreenWakeEnabled) || s.touchGuardEnabled
+        if (needLock) {
+            try {
+                if (partialWakeLock == null) {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    partialWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nova:bg_wake_guard").apply {
+                        setReferenceCounted(false)
+                    }
+                }
+                if (partialWakeLock?.isHeld == false) {
+                    // Timed renewable cap prevents runaway battery drain if service crashes unexpectedly.
+                    partialWakeLock?.acquire(4 * 60 * 60 * 1000L)
+                }
+            } catch (_: Exception) {
+            }
+        } else {
+            releaseWakeLock()
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (partialWakeLock?.isHeld == true) partialWakeLock?.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateNotificationText() {
+        try {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            nm?.notify(NOTIF_ID, buildNotification())
+        } catch (_: Exception) {
+        }
+    }
 
     private val overlayStyle = MutableStateFlow(OverlayStyle())
     private val menuExpanded = MutableStateFlow(false)
@@ -202,8 +262,10 @@ class NovaForegroundService :
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "orbEdition" || key == "themeId") {
             overlayStyle.value = readOverlayStyle()
-        } else if (key == "wakeWordEnabled") {
+        } else if (key == "wakeWordEnabled" || key == "lockScreenWakeEnabled" || key == "touchGuardEnabled") {
+            syncWakeLock()
             NovaVoiceRuntime.syncWakeState()
+            updateNotificationText()
         }
     }
 
@@ -215,10 +277,21 @@ class NovaForegroundService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         NovaVoiceRuntime.ensureInit(applicationContext)
+        TouchGuardManager.init(applicationContext)
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
             it.registerOnSharedPreferenceChangeListener(prefsListener)
         }
         overlayStyle.value = readOverlayStyle()
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            registerReceiver(screenReceiver, filter)
+            screenReceiverRegistered = true
+        } catch (_: Exception) {
+        }
     }
 
     private fun readOverlayStyle(): OverlayStyle {
@@ -246,6 +319,7 @@ class NovaForegroundService :
             startForeground(NOTIF_ID, notification)
         }
 
+        syncWakeLock()
         NovaVoiceRuntime.setOverlayRunning(true)
         if (Settings.canDrawOverlays(this)) {
             showOverlayOrb()
@@ -268,9 +342,16 @@ class NovaForegroundService :
             Intent(this, NovaForegroundService::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val s = NovaVoiceRuntime.configStore.settings.value
+        val parts = buildList {
+            add("Floating orb")
+            if (s.wakeWordEnabled && s.lockScreenWakeEnabled) add("Lock-screen Hey Nova")
+            else if (s.wakeWordEnabled) add("Hey Nova")
+            if (s.touchGuardEnabled) add("Touch Guard ARMED")
+        }
         return NotificationCompat.Builder(this, NovaApp.FOREGROUND_CHANNEL_ID)
-            .setContentTitle("Nova Assistant Active")
-            .setContentText("Floating orb, tap voice & Hey Nova ready.")
+            .setContentTitle(if (s.touchGuardEnabled) "Nova Assistant • Touch Guard ARMED" else "Nova Assistant Active")
+            .setContentText(parts.joinToString(" • "))
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
@@ -1003,6 +1084,11 @@ class NovaForegroundService :
         snapAnimator = null
         prefs?.unregisterOnSharedPreferenceChangeListener(prefsListener)
         prefs = null
+        if (screenReceiverRegistered) {
+            try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
+            screenReceiverRegistered = false
+        }
+        releaseWakeLock()
         NovaVoiceRuntime.setOverlayRunning(false)
         serviceScope.cancel()
         dismissView?.let {

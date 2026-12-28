@@ -134,7 +134,7 @@ private fun PrivacyContent() {
     )
     DocSection(
         "3. Data Sent to External AI Providers & On-Device Processing",
-        "Voice audio, text prompts, camera photos, and screen captures leave your device only when you actively trigger Live Voice (Gemini 3.8 Live), Nova AI chat, Ask Screen / Vision analysis, or a tool call. Requests go directly to your configured provider (Google Gemini, OpenRouter, Groq) or your optional self-hosted Nova backend.\n\n" +
+        "Voice audio, text prompts, camera photos, and screen captures leave your device only when you actively trigger Live Voice (Gemini 3.1 Live), Nova AI chat, Ask Screen / Vision analysis, or a tool call. Requests go directly to your configured provider (Google Gemini, OpenRouter, Groq) or your optional self-hosted Nova backend.\n\n" +
             "• Emotion Engine runs on-device with zero extra API calls.\n" +
             "• \"Hey Nova\" Wake Word: if the optional ~36 MB Vosk offline model is downloaded, wake detection runs 100% locally with zero internet. Otherwise, short buffered speech snippets are sent to Gemini solely to check for \"Hey Nova\".",
     )
@@ -254,7 +254,7 @@ private fun AboutContent(
         "Nova AI for Android",
         "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})\n" +
             "Developer & Owner: Sachin K (@Sachinxcode-01)\n" +
-            "Standalone real-time voice, vision, and Android automation assistant powered by Gemini 3.8 Live (Leda voice) and Jetpack Compose — featuring 90+ native tools, WhatsApp voice/video calling, Floating Orb overlay, Routines Hub, on-device Emotion Engine, Owner Verification, and Help Nova SOS.",
+            "Standalone real-time voice, vision, and Android automation assistant powered by Gemini 3.1 Live (Leda voice) and Jetpack Compose — featuring 90+ native tools, WhatsApp voice/video calling, Floating Orb overlay, Routines Hub, on-device Emotion Engine, Owner Verification, and Help Nova SOS.",
     )
     ShadcnCard(contentPadding = PaddingValues(14.dp)) {
         Text("Source & Support", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)

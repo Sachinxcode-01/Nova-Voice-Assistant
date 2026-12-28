@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.nova.assistant.data.NovaHistoryStore
 import com.nova.assistant.data.OwnerVerificationStore
+import com.nova.assistant.safety.TouchGuardManager
 
 class NovaApp : Application() {
     companion object {
@@ -15,6 +16,7 @@ class NovaApp : Application() {
         super.onCreate()
         NovaHistoryStore.init(this)
         OwnerVerificationStore.init(this)
+        TouchGuardManager.init(this)
         val channel = NotificationChannel(
             FOREGROUND_CHANNEL_ID,
             "Nova Voice Assistant",

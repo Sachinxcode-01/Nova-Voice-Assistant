@@ -6,7 +6,10 @@ import android.media.AudioManager
 import android.os.BatteryManager
 import android.provider.AlarmClock
 import com.nova.assistant.actions.AndroidActionsController
+import com.nova.assistant.actions.CallAlarmController
 import com.nova.assistant.actions.ExtendedDeviceController
+import com.nova.assistant.actions.GalleryController
+import com.nova.assistant.apps.instagram.InstagramController
 import com.nova.assistant.apps.whatsapp.WhatsAppController
 import com.nova.assistant.camera.CameraControlHelper
 import com.nova.assistant.cricket.CricketUpdatesEngine
@@ -15,6 +18,8 @@ import com.nova.assistant.guide.NovaFeatureCatalog
 import com.nova.assistant.launcher.AppLauncher
 import com.nova.assistant.reminders.ReminderScheduler
 import com.nova.assistant.routines.NovaRoutineRunner
+import com.nova.assistant.safety.TouchGuardCommand
+import com.nova.assistant.safety.TouchGuardManager
 import com.nova.assistant.tools.WebIntelligenceTools
 
 /**
@@ -23,7 +28,35 @@ import com.nova.assistant.tools.WebIntelligenceTools
  */
 object OfflineCommandExecutor {
 
+    private val freeTextPrefixRegex = Regex(
+        """^(?:remind\s+me|reminder|note|save\s+note|whatsapp|message\s+on\s+whatsapp|send\s+whatsapp|add\s+to\s+cart)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val compoundSplitRegex = Regex("""\s+(?:and\s+then|then|and)\s+|\s*;\s*""", RegexOption.IGNORE_CASE)
+
+    /** Splits compound commands like "volume 80 and flashlight on" while preserving free-text commands. */
+    fun splitCompoundCommands(raw: String): List<String> {
+        val clean = raw.trim()
+        if (clean.isEmpty() || freeTextPrefixRegex.containsMatchIn(clean)) return listOf(clean)
+        val parts = compoundSplitRegex.split(clean).map { it.trim() }.filter { it.isNotEmpty() }
+        return if (parts.size in 2..6) parts else listOf(clean)
+    }
+
     suspend fun tryExecute(context: Context, rawInput: String): String? {
+        val parts = splitCompoundCommands(rawInput)
+        if (parts.size > 1) {
+            val replies = mutableListOf<String>()
+            for (part in parts) {
+                val r = tryExecuteSingle(context, part) ?: return null
+                replies.add(r)
+            }
+            return replies.joinToString(" | ")
+        }
+        return tryExecuteSingle(context, rawInput)
+    }
+
+    private suspend fun tryExecuteSingle(context: Context, rawInput: String): String? {
         val text = rawInput.trim()
         val low = text.lowercase()
         if (low.isEmpty()) return null
@@ -31,7 +64,19 @@ object OfflineCommandExecutor {
         val appCtx = context.applicationContext
         val actions = AndroidActionsController(appCtx)
         val ext = ExtendedDeviceController(appCtx)
+        val callAlarm = CallAlarmController(appCtx)
+        val instagram = InstagramController(appCtx)
+        val gallery = GalleryController(appCtx)
         val launcher = AppLauncher(appCtx)
+
+        // Touch Guard ("nova touch on karo", "touch guard off", "touch guard status")
+        TouchGuardManager.parseCommand(text)?.let { cmd ->
+            return when (cmd) {
+                TouchGuardCommand.ON -> TouchGuardManager.arm(appCtx) + " (offline)."
+                TouchGuardCommand.OFF -> TouchGuardManager.disarm(appCtx).second + " (offline)."
+                TouchGuardCommand.STATUS -> TouchGuardManager.statusSummary() + " (offline)."
+            }
+        }
 
         // Flashlight / Torch
         if (low.contains("flashlight") || low.contains("torch")) {
@@ -113,7 +158,76 @@ object OfflineCommandExecutor {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appCtx.startActivity(intent)
+            CallAlarmController.recordAlarm(h, min, "Nova Alarm")
             return "Alarm set for %02d:%02d (offline).".format(h, min)
+        }
+
+        // Call logs & Alarm list status
+        if (low.contains("call log") || low.contains("call history") || low.contains("recent calls") || low.contains("missed calls")) {
+            val filter = when {
+                low.contains("missed") -> "missed"
+                low.contains("incoming") -> "incoming"
+                low.contains("outgoing") -> "outgoing"
+                low.contains("rejected") -> "rejected"
+                else -> "all"
+            }
+            val res = callAlarm.getCallLogs(limit = 10, filter = filter)
+            return res.optString("message", res.optString("error")) + " (offline)."
+        }
+        if (low.contains("alarm list") || low.contains("alarm status") || low.contains("show alarms") || low.contains("list alarms") || low.contains("my alarms") || low.contains("next alarm")) {
+            val res = callAlarm.getAlarmListStatus(openClockApp = low.contains("open") || low.contains("show"))
+            return res.optString("message") + " (offline)."
+        }
+        if (low == "snooze alarm" || low == "snooze") return callAlarm.snoozeAlarm().second + " (offline)."
+        if (low == "dismiss alarm") return callAlarm.dismissAlarm().second + " (offline)."
+
+        // Instagram fast controls
+        when {
+            low in setOf("next reel", "scroll reel", "scroll reels") -> return instagram.scrollReel("up", 1).second + " (offline)."
+            low in setOf("previous reel", "prev reel") -> return instagram.scrollReel("down", 1).second + " (offline)."
+            low in setOf("save reel", "bookmark reel", "save this reel") -> return instagram.saveCurrentReel().second + " (offline)."
+            low in setOf("like reel", "like this reel") -> return instagram.likeCurrentReel().second + " (offline)."
+            low in setOf("view stories", "open stories", "instagram stories", "show stories") -> return instagram.viewStories().second + " (offline)."
+            low in setOf("instagram profile", "my instagram profile", "open instagram profile") -> return instagram.openProfile().second + " (offline)."
+            low in setOf("saved reels", "instagram saved", "open saved reels") -> return instagram.openSavedSection().second + " (offline)."
+        }
+        Regex("""^search\s+(.+?)\s+(?:on|in)\s+(?:instagram|insta)$""", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            return instagram.searchAccount(m.groupValues[1], openFirstResult = true).second + " (offline)."
+        }
+
+        // Gallery fast controls
+        when {
+            low in setOf("open gallery", "gallery", "open photos") -> return gallery.openGallery().second + " (offline)."
+            low in setOf("latest photo", "last photo", "recent photo") -> return gallery.perform("latest", kind = "images").optString("message") + " (offline)."
+            low in setOf("latest video", "last video", "recent video") -> return gallery.perform("videos").optString("message") + " (offline)."
+            low in setOf("screenshots", "latest screenshot", "show screenshots") -> return gallery.perform("screenshots").optString("message") + " (offline)."
+            low in setOf("gallery albums", "open albums", "photo albums") -> return gallery.perform("albums").optString("message") + " (offline)."
+            low in setOf("next photo", "next image") -> return gallery.perform("next").optString("message") + " (offline)."
+            low in setOf("previous photo", "prev photo", "previous image") -> return gallery.perform("prev").optString("message") + " (offline)."
+        }
+
+        // Spotify fast controls
+        when {
+            low in setOf("spotify liked", "liked songs", "open liked songs") -> return ext.spotifyControl("liked").second + " (offline)."
+            low in setOf("spotify library", "open spotify library") -> return ext.spotifyControl("library").second + " (offline)."
+            low in setOf("spotify playlists", "my playlists") -> return ext.spotifyControl("playlists").second + " (offline)."
+            low in setOf("spotify podcasts", "open podcasts") -> return ext.spotifyControl("podcasts").second + " (offline)."
+            low in setOf("spotify shuffle", "shuffle spotify") -> return ext.spotifyControl("shuffle").second + " (offline)."
+            low in setOf("spotify repeat", "repeat song") -> return ext.spotifyControl("repeat").second + " (offline)."
+            low in setOf("like song", "save song", "spotify like") -> return ext.spotifyControl("like").second + " (offline)."
+            low in setOf("spotify queue", "open queue") -> return ext.spotifyControl("queue").second + " (offline)."
+        }
+        Regex("""^(?:play|search)\s+(.+?)\s+(?:on|in)\s+spotify$""", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            val act = if (low.startsWith("play")) "play" else "search"
+            return ext.spotifyControl(act, m.groupValues[1].trim()).second + " (offline)."
+        }
+
+        // Flipkart & Amazon fast shopping shortcuts (search, cart, orders, wishlist, deals)
+        Regex("""^search\s+(.+?)\s+on\s+(flipkart|flipcard|amazon|jiomart|meesho|myntra)$""", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            return ext.shopSearch(m.groupValues[2], m.groupValues[1].trim()).second + " (offline)."
+        }
+        Regex("""^(?:open\s+)?(flipkart|flipcard|amazon|jiomart|meesho|myntra)\s+(cart|orders|wishlist|deals|account)$""", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            return ext.shopOpenSection(m.groupValues[1], m.groupValues[2]).second + " (offline)."
         }
 
         // Quick Notes

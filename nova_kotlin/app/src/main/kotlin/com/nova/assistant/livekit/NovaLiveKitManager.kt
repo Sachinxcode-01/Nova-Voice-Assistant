@@ -36,6 +36,8 @@ class NovaLiveKitManager(
     private var room: Room? = null
     private var eventsJob: Job? = null
 
+    fun isConnected(): Boolean = room != null
+
     suspend fun connect(url: String, token: String, enableMic: Boolean = true) {
         disconnect()
         val cleanUrl = url.trim()
@@ -45,8 +47,9 @@ class NovaLiveKitManager(
             return
         }
 
-        NovaStateHolder.setOrbState(OrbState.THINKING)
         NovaStateHolder.setConnection(false, "Connecting to LiveKit...")
+        NovaStateHolder.setOrbState(OrbState.THINKING)
+        android.util.Log.i("NovaLiveKit", "Connecting LiveKit room url=$cleanUrl")
 
         try {
             val lkRoom = LiveKit.create(appContext)
@@ -79,9 +82,10 @@ class NovaLiveKitManager(
     suspend fun disconnect() {
         eventsJob?.cancel()
         eventsJob = null
-        room?.disconnect()
-        room?.release()
+        val active = room
         room = null
+        try { active?.disconnect() } catch (_: Exception) {}
+        try { active?.release() } catch (_: Exception) {}
         NovaStateHolder.setMicEnabled(false)
         NovaStateHolder.setConnection(false, "Disconnected")
         NovaStateHolder.setOrbState(OrbState.IDLE)

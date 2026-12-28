@@ -12,6 +12,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
+import android.util.Log
 import com.nova.assistant.core.NovaStateHolder
 import com.nova.assistant.core.NovaSystemPrompt
 import com.nova.assistant.core.OrbState
@@ -30,9 +31,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -67,9 +73,10 @@ class GeminiLiveEngine(
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val toolExecutor = NovaToolExecutor(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val toolUiMutex = Mutex()
 
     private val client = OkHttpClient.Builder()
-        .pingInterval(0, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
@@ -96,6 +103,7 @@ class GeminiLiveEngine(
     private var prevAudioMode: Int = AudioManager.MODE_NORMAL
     @Volatile
     private var audioModeActive = false
+    private val audioModeLock = Any()
     @Volatile
     private var userSpokeSinceLastTurn = false
     @Volatile
@@ -119,6 +127,7 @@ class GeminiLiveEngine(
     @Volatile
     private var turnSpeechStartMs = 0L
     private var idleWatchdogJob: Job? = null
+    private var setupWatchdogJob: Job? = null
     private val recentUserLines = ArrayDeque<String>()
 
     private val quietPauseRegex = Regex(
@@ -127,17 +136,32 @@ class GeminiLiveEngine(
     )
 
     companion object {
+        private const val TAG = "GeminiLive"
         private const val IDLE_FIRST_MS = 45_000L
         private const val IDLE_REPEAT_MS = 90_000L
         private const val IDLE_NIGHT_FIRST_MS = 90_000L
         private const val IDLE_MAX_NORMAL = 2
         private const val IDLE_MAX_NIGHT = 1
         private const val IDLE_POLL_MS = 2_000L
+
+        /** Ordered valid Gemini Live API models (automatically skips bogus/legacy IDs). */
+        internal fun candidateLiveModels(requested: String): List<String> {
+            val cleaned = requested.trim().removePrefix("models/")
+            val validRequested = cleaned.takeIf { it.isNotBlank() && it != "gemini-3.8-live" }
+            return listOfNotNull(
+                validRequested,
+                "gemini-3.1-flash-live-preview",
+                "gemini-2.5-flash-native-audio-preview-12-2025",
+                "gemini-2.5-flash-native-audio-preview-09-2025",
+            ).distinct()
+        }
     }
 
     private var lastSettings: NovaAppSettings? = null
-    private var lastLiveModel: String = "gemini-3.8-live"
+    private var lastLiveModel: String = "gemini-3.1-flash-live-preview"
     private var reconnectAttempts = 0
+    private var liveModelIndex = 0
+    private var currentModelList: List<String> = listOf("gemini-3.1-flash-live-preview")
 
     private var audioRecord: AudioRecord? = null
     private var aec: AcousticEchoCanceler? = null
@@ -152,13 +176,15 @@ class GeminiLiveEngine(
 
     fun start(
         settings: NovaAppSettings,
-        liveModel: String = "gemini-3.8-live",
+        liveModel: String = "gemini-3.1-flash-live-preview",
         initialThreadId: String? = null,
     ) {
         stop(resetUserFlag = false, notifyCallback = false)
         userStopped = false
         lastSettings = settings
-        lastLiveModel = liveModel
+        currentModelList = candidateLiveModels(liveModel)
+        liveModelIndex = 0
+        lastLiveModel = currentModelList.first()
         reconnectAttempts = 0
         consecutiveAutoTurns = 0
         userSpokeSinceLastTurn = false
@@ -171,9 +197,19 @@ class GeminiLiveEngine(
         resetTurnAcousticCounters()
         synchronized(bufLock) { recentUserLines.clear() }
         activeThreadId = initialThreadId ?: NovaHistoryStore.startThread("voice", "Voice Chat")
+        running = true
+        NovaStateHolder.clearCaptions()
+        NovaStateHolder.setConnection(false, "Connecting...")
+        NovaStateHolder.setOrbState(OrbState.THINKING)
+        Log.i(TAG, "Starting Gemini Live session with candidates=$currentModelList")
         onSessionStateChanged?.invoke(true)
-        enterCommunicationAudioMode()
-        connectInternal(settings, liveModel, isReconnect = false)
+        // Run AudioManager IPC off the caller/main thread so tapping Orb never freezes the UI.
+        scope.launch {
+            enterCommunicationAudioMode()
+            if (running && !userStopped) {
+                connectInternal(settings, lastLiveModel, isReconnect = false)
+            }
+        }
     }
 
     private fun connectInternal(
@@ -183,6 +219,7 @@ class GeminiLiveEngine(
     ) {
         val apiKey = settings.googleApiKey.trim()
         if (apiKey.isEmpty()) {
+            Log.w(TAG, "Cannot start: Google API key is empty")
             NovaStateHolder.setConnection(false, "Add your Google API key in Settings")
             leaveCommunicationAudioMode()
             onSessionStateChanged?.invoke(false)
@@ -190,22 +227,34 @@ class GeminiLiveEngine(
         }
 
         NovaStateHolder.clearCaptions()
-        NovaStateHolder.setOrbState(OrbState.THINKING)
         NovaStateHolder.setConnection(false, if (isReconnect) "Reconnecting..." else "Connecting...")
+        NovaStateHolder.setOrbState(OrbState.THINKING)
         running = true
         setupComplete = false
+        Log.i(TAG, "Connecting model=$liveModel reconnect=$isReconnect")
 
         val url =
-            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=$apiKey"
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
         val request = Request.Builder().url(url).build()
 
         webSocket = client.newWebSocket(
             request,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (webSocket !== this@GeminiLiveEngine.webSocket) return
                     reconnectAttempts = 0
-                    val setupPayload = buildSetupPayload(settings, liveModel, isReconnect)
-                    webSocket.send(setupPayload.toString())
+                    val setupJson = try {
+                        buildSetupPayload(settings, liveModel, isReconnect).toString()
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed building setup payload", e)
+                        stop()
+                        NovaStateHolder.setConnection(false, "Setup error: ${e.message?.take(60)}")
+                        return
+                    }
+                    Log.i(TAG, "WebSocket opened HTTP ${response.code}, sending setup (${setupJson.length} chars) for $liveModel")
+                    val sent = webSocket.send(setupJson)
+                    Log.i(TAG, "Setup frame queued=$sent")
+                    scheduleSetupWatchdog(webSocket, settings, liveModel)
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -218,15 +267,20 @@ class GeminiLiveEngine(
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (!running || userStopped) return
+                    if (!running || userStopped || webSocket !== this@GeminiLiveEngine.webSocket) return
                     flushPendingTurnBuffers()
                     val saved = lastSettings
+                    val detail = listOfNotNull(
+                        response?.code?.let { "HTTP $it" },
+                        t.message?.take(80),
+                    ).joinToString(": ").ifBlank { "Network error" }
+                    Log.e(TAG, "WebSocket failure ($detail)", t)
                     if (saved != null && reconnectAttempts < 2) {
                         reconnectAttempts++
                         idleWatchdogJob?.cancel()
                         stopMic()
                         stopAudioTrack()
-                        NovaStateHolder.setConnection(false, "Reconnecting...")
+                        NovaStateHolder.setConnection(false, "Reconnecting ($detail)...")
                         thread(name = "nova-reconnect", isDaemon = true) {
                             Thread.sleep(1500)
                             if (!userStopped) {
@@ -235,14 +289,31 @@ class GeminiLiveEngine(
                         }
                     } else {
                         stop()
-                        NovaStateHolder.setConnection(false, "Tap orb to resume")
+                        NovaStateHolder.setConnection(false, "Voice error: $detail")
                     }
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (!running) return
+                    if (!running || webSocket !== this@GeminiLiveEngine.webSocket) return
+                    Log.w(TAG, "WebSocket closed code=$code setupComplete=$setupComplete model=$lastLiveModel reason=$reason")
+                    val saved = lastSettings
+                    // If Google rejects the model (1008/1003/1007) before setupComplete, fail over to the next valid live model.
+                    if (!setupComplete && !userStopped && saved != null && liveModelIndex + 1 < currentModelList.size) {
+                        liveModelIndex++
+                        lastLiveModel = currentModelList[liveModelIndex]
+                        NovaStateHolder.setConnection(false, "Trying $lastLiveModel...")
+                        thread(name = "nova-model-fallback", isDaemon = true) {
+                            Thread.sleep(250)
+                            if (!userStopped) {
+                                connectInternal(saved, lastLiveModel, isReconnect = false)
+                            }
+                        }
+                        return
+                    }
                     stop()
-                    NovaStateHolder.setConnection(false, "Tap orb to talk")
+                    val msg = if (reason.isNotBlank()) "Disconnected ($code): ${reason.take(90)}"
+                    else "Tap orb to talk"
+                    NovaStateHolder.setConnection(false, msg)
                 }
             },
         )
@@ -258,10 +329,14 @@ class GeminiLiveEngine(
         playbackEndAtMs = 0L
         idleWatchdogJob?.cancel()
         idleWatchdogJob = null
+        setupWatchdogJob?.cancel()
+        setupWatchdogJob = null
         resetTurnAcousticCounters()
         stopMic()
         stopAudioTrack()
-        leaveCommunicationAudioMode()
+        if (resetUserFlag) {
+            scope.launch { leaveCommunicationAudioMode() }
+        }
         try {
             webSocket?.close(1000, "User stopped")
         } catch (_: Exception) {
@@ -326,8 +401,8 @@ class GeminiLiveEngine(
                             .put("disabled", false)
                             .put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
                             .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                            .put("prefixPaddingMs", 120)
-                            .put("silenceDurationMs", 700),
+                            .put("prefixPaddingMs", 80)
+                            .put("silenceDurationMs", 450),
                     ),
                 )
                 .put("inputAudioTranscription", JSONObject())
@@ -348,17 +423,52 @@ class GeminiLiveEngine(
         )
     }
 
+    private fun scheduleSetupWatchdog(ws: WebSocket, settings: NovaAppSettings, model: String) {
+        setupWatchdogJob?.cancel()
+        setupWatchdogJob = scope.launch {
+            delay(10_000L)
+            if (!running || userStopped || setupComplete || ws !== webSocket) return@launch
+            Log.w(TAG, "Timed out waiting for setupComplete on model=$model")
+            if (liveModelIndex + 1 < currentModelList.size) {
+                liveModelIndex++
+                lastLiveModel = currentModelList[liveModelIndex]
+                try { ws.close(1000, "Setup timeout fallback") } catch (_: Exception) {}
+                NovaStateHolder.setConnection(false, "Trying $lastLiveModel...")
+                NovaStateHolder.setOrbState(OrbState.THINKING)
+                connectInternal(settings, lastLiveModel, isReconnect = false)
+            } else {
+                stop()
+                NovaStateHolder.setConnection(false, "Voice timeout: no response from Gemini Live")
+            }
+        }
+    }
+
     private fun handleServerMessage(raw: String) {
+        if (!setupComplete) {
+            Log.i(TAG, "Pre-setup frame (${raw.length} chars): ${raw.take(220)}")
+        }
         val json = try {
             JSONObject(raw)
         } catch (_: Exception) {
+            Log.w(TAG, "Non-JSON server frame: ${raw.take(120)}")
+            return
+        }
+
+        json.optJSONObject("error")?.let { errObj ->
+            val msg = errObj.optString("message").ifBlank { "Live API error" }.take(110)
+            Log.e(TAG, "Server error: $msg")
+            stop()
+            NovaStateHolder.setConnection(false, msg)
             return
         }
 
         if (json.has("setupComplete")) {
+            setupWatchdogJob?.cancel()
+            setupWatchdogJob = null
             setupComplete = true
             speaking = false
             playbackEndAtMs = 0L
+            Log.i(TAG, "Setup complete for model=$lastLiveModel")
             NovaStateHolder.setConnection(true, "Listening...")
             NovaStateHolder.setMicEnabled(true)
             NovaStateHolder.setOrbState(OrbState.LISTENING)
@@ -632,13 +742,28 @@ class GeminiLiveEngine(
         scope.launch {
             NovaStateHolder.setOrbState(OrbState.EXECUTING)
             val responses = JSONArray()
-            for (i in 0 until calls.length()) {
-                val call = calls.optJSONObject(i) ?: continue
-                val id = call.optString("id")
-                val name = call.optString("name")
-                val args = call.optJSONObject("args") ?: JSONObject()
+            val jobs = (0 until calls.length()).mapNotNull { i -> calls.optJSONObject(i) }
 
-                val res = toolExecutor.execute(id, name, args)
+            // Execute independent tools concurrently for instant multi-task speed; serialize UI tools.
+            val results = coroutineScope {
+                jobs.map { call ->
+                    async {
+                        val id = call.optString("id")
+                        val name = call.optString("name")
+                        val args = call.optJSONObject("args") ?: JSONObject()
+
+                        val res = if (NovaToolExecutor.isUiTool(name)) {
+                            toolUiMutex.withLock { toolExecutor.execute(id, name, args) }
+                        } else {
+                            toolExecutor.execute(id, name, args)
+                        }
+                        Triple(id, name, args to res)
+                    }
+                }.awaitAll()
+            }
+
+            for ((id, name, pair) in results) {
+                val (args, res) = pair
                 NovaStateHolder.pushToolLog(
                     ToolCallLog(
                         id = id,
@@ -688,49 +813,55 @@ class GeminiLiveEngine(
     }
 
     private fun enterCommunicationAudioMode() {
-        try {
-            if (!audioModeActive) {
-                prevAudioMode = audioManager.mode
-                audioModeActive = true
-            }
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            // Route Leda audio to the main LOUDSPEAKER (not quiet call earpiece) when no headset/BT is connected.
-            if (!hasHeadsetOrBtOutput()) {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    val speaker = audioManager.availableCommunicationDevices
-                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    if (speaker != null) {
-                        audioManager.setCommunicationDevice(speaker)
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = true
+        synchronized(audioModeLock) {
+            if (!running || userStopped) return
+            try {
+                if (!audioModeActive) {
+                    prevAudioMode = audioManager.mode
+                    audioModeActive = true
                 }
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                // Route Leda audio to the main LOUDSPEAKER (not quiet call earpiece) when no headset/BT is connected.
+                if (!hasHeadsetOrBtOutput()) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        val speaker = audioManager.availableCommunicationDevices
+                            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                        if (speaker != null) {
+                            audioManager.setCommunicationDevice(speaker)
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        audioManager.isSpeakerphoneOn = true
+                    }
+                }
+                // Gently ensure call stream isn't stuck at whisper level.
+                val maxCall = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL).coerceAtLeast(1)
+                val curCall = audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
+                val minComfortable = (maxCall * 0.80).toInt().coerceAtLeast(1)
+                if (curCall < minComfortable) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, minComfortable, 0)
+                }
+            } catch (_: Exception) {
             }
-            // Gently ensure call stream isn't stuck at whisper level.
-            val maxCall = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL).coerceAtLeast(1)
-            val curCall = audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
-            val minComfortable = (maxCall * 0.80).toInt().coerceAtLeast(1)
-            if (curCall < minComfortable) {
-                audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, minComfortable, 0)
-            }
-        } catch (_: Exception) {
         }
     }
 
     private fun leaveCommunicationAudioMode() {
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                audioManager.clearCommunicationDevice()
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.isSpeakerphoneOn = false
+        synchronized(audioModeLock) {
+            if (running && !userStopped) return
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = false
+                }
+                if (audioModeActive) {
+                    audioManager.mode = prevAudioMode
+                    audioModeActive = false
+                }
+            } catch (_: Exception) {
             }
-            if (audioModeActive) {
-                audioManager.mode = prevAudioMode
-                audioModeActive = false
-            }
-        } catch (_: Exception) {
         }
     }
 
@@ -1005,6 +1136,12 @@ class GeminiLiveEngine(
         put(decl("deep_link", "Open a URL, tel:, mailto:, or app deep link.", obj("uri" to str("URI to open")), listOf("uri")))
         put(decl("make_call", "Call a contact by name or phone number.", obj("target" to str("Contact name or number"), "direct" to boolParam("true to dial directly if permitted")), listOf("target")))
         put(decl("get_call_status", "Check who is currently calling or the last missed caller."))
+        put(decl("get_call_logs", "Read recent phone call logs (all, missed, incoming, outgoing, rejected), optionally filtered by contact name/number.", obj("limit" to intParam("Max calls (1-50)"), "filter" to str("all, missed, incoming, outgoing, or rejected"), "query" to str("Optional name or number filter"))))
+        put(decl("get_alarms_status", "Check next active system alarm, alarms set via Nova, and open reminders count; optionally open the Clock alarms list.", obj("open_clock_app" to boolParam("true to also open the Clock app alarms list"))))
+        put(decl("show_alarms", "Open the Android Clock alarms list."))
+        put(decl("show_timers", "Open the Android Clock timers list."))
+        put(decl("dismiss_alarm", "Dismiss the next or labeled alarm.", obj("label" to str("Optional alarm label"))))
+        put(decl("snooze_alarm", "Snooze the currently ringing alarm."))
         put(decl("answer_call", "Pick up / answer the currently ringing incoming call."))
         put(decl("reject_call", "Reject the ringing call, optionally sending a quick SMS/message reply.", obj("reply_message" to str("Optional message to send after rejecting"))))
         put(decl("call_action", "Control an active phone call: speaker on/off/toggle, mute/unmute, record, open dialpad, press DTMF digit, or end call.", obj("action" to str("speaker_on, speaker_off, speaker_toggle, mute, unmute, mute_toggle, record, dialpad, press_digit, end_call"), "digit" to str("Optional digit 0-9, *, # for press_digit")), listOf("action")))
@@ -1017,7 +1154,9 @@ class GeminiLiveEngine(
         put(decl("send_whatsapp_message", "Search contact or normalize number, fill message, and automatically send on WhatsApp.", obj("target" to str("Contact name or phone number"), "message" to str("Message text"), "auto_send" to boolParam("true to tap Send automatically")), listOf("message")))
         put(decl("send_whatsapp_media", "Attach the latest photo or video and open WhatsApp to send.", obj("kind" to str("image or video"), "caption" to str("Optional caption"))))
         put(decl("youtube_search", "Search and open videos or songs on YouTube.", obj("query" to str("Video or song query")), listOf("query")))
-        put(decl("instagram_open", "Open Instagram home, reels, dm, explore, or a username profile.", obj("target" to str("home, reels, dm, explore, or username"))))
+        put(decl("instagram_open", "Open Instagram home, reels, stories, dm, explore, profile, saved, activity, or a username profile.", obj("target" to str("home, reels, stories, dm, explore, profile, saved, activity, or username"))))
+        put(decl("instagram_control", "Full Instagram controller: scroll reels (up/down with count), save/bookmark reel, like reel, view stories, open profile, open saved reels, search account, dm, explore, back.", obj("action" to str("open, reels, scroll_reel, prev_reel, save_reel, like_reel, view_stories, profile, saved, search_account, dm, explore, activity, back"), "target" to str("Optional @username or search query"), "count" to intParam("Optional number of reels to scroll (1-15)")), listOf("action")))
+        put(decl("gallery_control", "Full Gallery / Photos controller: open, albums, videos, screenshots, latest, search, list, next, prev, favorite, share, delete (requires confirmation).", obj("action" to str("open, albums, videos, screenshots, latest, search, list, next, prev, favorite, share, delete"), "query" to str("Optional filename or album filter"), "kind" to str("all, images, or videos"), "limit" to intParam("Max items (1-30)")), listOf("action")))
         put(decl("media_control", "Control audio/video players (Spotify, YouTube Music, VLC, etc.).", obj("action" to str("play, pause, playpause, next, prev, stop, mute, volup, voldown")), listOf("action")))
         put(decl("play_media_url", "Play an audio or video stream/URL in a media player.", obj("url" to str("Media URL"), "kind" to str("audio or video")), listOf("url")))
         put(decl("send_sms", "Compose an SMS to a contact or number.", obj("target" to str("Contact name or number"), "body" to str("SMS body")), listOf("target", "body")))
@@ -1064,7 +1203,7 @@ class GeminiLiveEngine(
         put(decl("get_ui_tree", "Inspect the current screen's interactive UI nodes."))
         put(decl("capture_screen", "Capture a 720p screenshot of the current screen for visual understanding."))
         put(decl("analyze_screen", "Capture and analyze the current screen using Vision AI (supports gemini, openrouter, or groq).", obj("prompt" to str("Question about the screen"), "provider" to str("Optional: auto, gemini, openrouter, or groq"))))
-        put(decl("spotify_control", "Control Spotify: search/play a song or artist, or play/pause/next/prev/mute.", obj("action" to str("open, search, play, pause, playpause, next, prev, stop, mute"), "query" to str("Song, artist, or playlist to search"))))
+        put(decl("spotify_control", "Full Spotify controller: open, home, library, liked, playlists, podcasts, albums, artists, search, play (searches & taps play), pause, playpause, next, prev, stop, mute, volup, voldown, like/save song, shuffle, repeat, queue, now_playing, lyrics, or play_uri.", obj("action" to str("Action name"), "query" to str("Optional song, artist, playlist, podcast, or spotify: URI"))))
         put(decl("snapchat_open", "Open Snapchat camera, chat, stories, spotlight, map, or a username.", obj("target" to str("camera, chat, stories, spotlight, map, or username"))))
         put(decl("youtube_open", "Open YouTube home, shorts, subscriptions, history, library, or search.", obj("target" to str("home, shorts, subscriptions, history, library, or query"))))
         put(decl("open_gallery", "Open Photos / Gallery app."))
@@ -1087,7 +1226,36 @@ class GeminiLiveEngine(
         put(decl("shop_add_to_cart", "Search product and attempt to tap Add to Cart / Add to Bag.", obj("store" to str("flipkart, amazon, jiomart, meesho, or myntra"), "query" to str("Product query")), listOf("store")))
         put(decl("shop_open_cart", "Open shopping cart on Flipkart, Amazon, JioMart, Meesho, or Myntra.", obj("store" to str("Store name")), listOf("store")))
         put(decl("shop_open_orders", "Open order history on Flipkart, Amazon, JioMart, Meesho, or Myntra.", obj("store" to str("Store name")), listOf("store")))
-        put(decl("shop_proceed_to_order", "Tap Proceed to Buy / Checkout / Place Order (ALWAYS requires SafetyGuardrail confirmation).", obj("store" to str("Store name")), listOf("store")))
+        put(decl("shop_open_section", "Open wishlist, deals, account, cart, or orders on Flipkart, Amazon, JioMart, Meesho, or Myntra.", obj("store" to str("Store name"), "section" to str("wishlist, deals, account, cart, or orders")), listOf("store", "section")))
+        put(decl("shop_compare_search", "Search a product on Amazon and generate a Flipkart comparison link.", obj("query" to str("Product query")), listOf("query")))
+        put(decl("shop_batch_add_to_cart", "Search multiple products sequentially on Flipkart, Amazon, etc. and attempt to add each to cart.", obj("store" to str("flipkart, amazon, jiomart, meesho, or myntra"), "query" to str("Comma-separated product list")), listOf("store", "query")))
+        put(decl("shop_proceed_to_order", "Open cart and tap Proceed to Buy / Checkout / Place Order (ALWAYS requires SafetyGuardrail confirmation).", obj("store" to str("Store name")), listOf("store")))
+        put(
+            decl(
+                "run_multi_task",
+                "Execute multiple Nova tools in one fast call (independent tasks run in parallel; UI tasks stay serialized).",
+                obj(
+                    "tasks" to JSONObject()
+                        .put("type", "ARRAY")
+                        .put("description", "List of {tool, args} objects")
+                        .put(
+                            "items",
+                            JSONObject()
+                                .put("type", "OBJECT")
+                                .put(
+                                    "properties",
+                                    obj(
+                                        "tool" to str("Tool name to execute"),
+                                        "args" to JSONObject().put("type", "OBJECT").put("description", "Optional tool arguments"),
+                                    ),
+                                )
+                                .put("required", JSONArray().put("tool")),
+                        ),
+                    "parallel" to boolParam("true to run independent tasks concurrently (default true)"),
+                ),
+                listOf("tasks"),
+            ),
+        )
         put(decl("tap_element", "Tap an interactive UI node by its integer ID from get_ui_tree.", obj("id" to intParam("Node ID")), listOf("id")))
         put(decl("type_text", "Input text into an editable node by ID.", obj("id" to intParam("Node ID"), "text" to str("Text to type"), "submit" to boolParam("Press Enter after typing")), listOf("id", "text")))
         put(decl("swipe_screen", "Swipe the screen up, down, left, or right.", obj("direction" to str("up, down, left, or right")), listOf("direction")))
@@ -1095,6 +1263,7 @@ class GeminiLiveEngine(
         put(decl("confirm_action", "Confirm a pending SafetyGuardrail action after explicit user approval."))
         put(decl("deny_action", "Deny a pending SafetyGuardrail action."))
         put(decl("check_speaker_status", "Check whether the current speaker is verified as the owner, a known user/guest, or unknown."))
+        put(decl("touch_guard_control", "Turn Touch Guard intruder photo protection on/off/status/test/clear (e.g. 'nova touch on karo', 'touch guard band karo').", obj("action" to str("on, off, status, test, or clear")), listOf("action")))
     }
 
     private fun decl(

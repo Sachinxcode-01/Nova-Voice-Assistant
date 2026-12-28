@@ -97,6 +97,7 @@ import com.nova.assistant.BuildConfig
 import com.nova.assistant.ai.NovaAiClient
 import com.nova.assistant.core.NovaStateHolder
 import com.nova.assistant.core.NovaSystemPrompt
+import com.nova.assistant.core.OrbState
 import com.nova.assistant.data.NovaAppSettings
 import com.nova.assistant.data.NovaConfigStore
 import com.nova.assistant.data.NovaHistoryStore
@@ -120,6 +121,7 @@ import com.nova.assistant.ui.openui.OpenUiParser
 import com.nova.assistant.ui.profile.HelpMaxCard
 import com.nova.assistant.ui.profile.RealtimeFaceAuthDialog
 import com.nova.assistant.ui.profile.SpeakerVerificationPill
+import com.nova.assistant.ui.profile.TouchGuardCard
 import com.nova.assistant.ui.profile.UserVerificationCard
 import com.nova.assistant.ui.profile.VerifiedPresenceBanner
 import com.nova.assistant.ui.routines.RoutinesScreen
@@ -215,7 +217,7 @@ fun MainScreen(
             autoConnectAttempted = false
             return@LaunchedEffect
         }
-        if (autoConnectAttempted || liveUi.isConnected) return@LaunchedEffect
+        if (autoConnectAttempted || liveUi.isConnected || geminiLiveEngine.isRunning()) return@LaunchedEffect
         val canConnect = settings.backendUrl.isNotBlank() || LiveKitTokenGenerator.hasBuiltInCredentials()
         if (!canConnect) return@LaunchedEffect
         autoConnectAttempted = true
@@ -328,6 +330,7 @@ fun MainScreen(
                         settings = settings,
                         accent = accent,
                         geminiLiveEngine = geminiLiveEngine,
+                        liveKitManager = liveKitManager,
                         onOpenSettings = { selectedTab = 3 },
                         onOpenPermissions = onOpenPermissions,
                         onOpenHistory = { showHistory = true },
@@ -457,6 +460,7 @@ private fun CleanVoiceHomeTab(
     settings: NovaAppSettings,
     accent: Color,
     geminiLiveEngine: GeminiLiveEngine,
+    liveKitManager: NovaLiveKitManager,
     onOpenSettings: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -464,17 +468,21 @@ private fun CleanVoiceHomeTab(
     onOpenGuide: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val ui by NovaStateHolder.state.collectAsState()
     val hasKey = settings.googleApiKey.isNotBlank()
     var showFaceAuth by remember { mutableStateOf(false) }
 
     fun toggleVoice() {
-        if (geminiLiveEngine.isRunning()) {
-            geminiLiveEngine.stop()
-        } else if (!hasKey) {
-            onOpenSettings()
-        } else {
-            geminiLiveEngine.start(
+        when {
+            geminiLiveEngine.isRunning() -> geminiLiveEngine.stop()
+            liveKitManager.isConnected() -> scope.launch { liveKitManager.disconnect() }
+            ui.isConnected -> scope.launch {
+                liveKitManager.disconnect()
+                geminiLiveEngine.stop()
+            }
+            !hasKey -> onOpenSettings()
+            else -> geminiLiveEngine.start(
                 settings = settings,
                 liveModel = settings.liveModel,
             )
@@ -636,13 +644,35 @@ private fun CleanVoiceHomeTab(
             }
 
             if (ui.lastUserTranscript.isBlank() && ui.lastTranscript.isBlank()) {
+                val msg = ui.connectionMessage.trim()
+                val showCustomMsg = msg.isNotBlank() &&
+                    msg != "Tap orb to talk" &&
+                    msg != "Disconnected" &&
+                    msg != "Listening..."
+                val isErrorMsg = showCustomMsg && (
+                    msg.contains("error", ignoreCase = true) ||
+                        msg.contains("fail", ignoreCase = true) ||
+                        msg.contains("invalid", ignoreCase = true) ||
+                        msg.contains("disconnect", ignoreCase = true) ||
+                        msg.contains("permission", ignoreCase = true) ||
+                        msg.contains("api key", ignoreCase = true)
+                    )
                 Text(
-                    text = if (!hasKey) "Add your Google API key in Settings"
-                    else if (ui.isConnected) "Listening — speak anytime"
-                    else if (settings.wakeWordEnabled) "Say \"Hey Nova\" or tap the orb"
-                    else "Tap the orb to start talking",
+                    text = when {
+                        !hasKey -> "Add your Google API key in Settings"
+                        ui.isConnected && liveKitManager.isConnected() -> "LiveKit room connected — tap End Voice"
+                        ui.isConnected -> "Listening — speak anytime"
+                        showCustomMsg -> msg
+                        settings.wakeWordEnabled -> "Say \"Hey Nova\" or tap the orb"
+                        else -> "Tap the orb to start talking"
+                    },
                     fontSize = 13.sp,
-                    color = if (!hasKey) ShadcnTokens.Warning else ShadcnTokens.MutedForeground,
+                    color = when {
+                        !hasKey || isErrorMsg -> ShadcnTokens.Warning
+                        ui.orbState == OrbState.THINKING -> accent
+                        else -> ShadcnTokens.MutedForeground
+                    },
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.padding(bottom = 18.dp),
                 )
             }
@@ -653,10 +683,19 @@ private fun CleanVoiceHomeTab(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(bottom = 8.dp),
             ) {
+                val isConnecting = !ui.isConnected && ui.orbState == OrbState.THINKING
                 ShadcnButton(
-                    text = if (ui.isConnected) "End Voice" else "Start Voice",
-                    icon = if (ui.isConnected) Icons.Outlined.Stop else Icons.Outlined.Mic,
-                    variant = if (ui.isConnected) ShadcnButtonVariant.Destructive else ShadcnButtonVariant.Primary,
+                    text = when {
+                        ui.isConnected -> "End Voice"
+                        isConnecting -> "Cancel"
+                        else -> "Start Voice"
+                    },
+                    icon = if (ui.isConnected || isConnecting) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                    variant = when {
+                        ui.isConnected -> ShadcnButtonVariant.Destructive
+                        isConnecting -> ShadcnButtonVariant.Outline
+                        else -> ShadcnButtonVariant.Primary
+                    },
                     heightDp = 48,
                     onClick = { toggleVoice() },
                     modifier = Modifier.width(164.dp),
@@ -681,7 +720,10 @@ private fun CleanVoiceHomeTab(
             onDismiss = { showFaceAuth = false },
             onStartVoiceAfterVerify = {
                 if (!geminiLiveEngine.isRunning() && hasKey) {
-                    geminiLiveEngine.start(settings = settings, liveModel = settings.liveModel)
+                    scope.launch {
+                        if (liveKitManager.isConnected()) liveKitManager.disconnect()
+                        geminiLiveEngine.start(settings = settings, liveModel = settings.liveModel)
+                    }
                 }
             },
         )
@@ -1066,6 +1108,11 @@ private fun SettingsTab(
                     isVoiceRunning = isVoiceRunning,
                     onShowToast = onShowToast,
                 )
+                TouchGuardCard(
+                    configStore = configStore,
+                    settings = settings,
+                    onShowToast = onShowToast,
+                )
                 ShadcnCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ShadcnSectionHeader(title = "Profile", description = "Personalize how Nova greets and addresses you.", showDivider = true)
@@ -1119,7 +1166,21 @@ private fun SettingsTab(
                             title = "\"Hey Nova\" Wake Word",
                             description = "Works in foreground and with the floating orb over other apps.",
                             checked = settings.wakeWordEnabled,
-                            onCheckedChange = { v -> configStore.update { it.copy(wakeWordEnabled = v) } },
+                            onCheckedChange = { v ->
+                                configStore.update { it.copy(wakeWordEnabled = v) }
+                                if (v) NovaVoiceRuntime.ensureBackgroundServiceIfNeeded(context)
+                                NovaVoiceRuntime.syncWakeState()
+                            },
+                        )
+                        ShadcnToggleRow(
+                            title = "Wake on Lock Screen",
+                            description = "Keep \"Hey Nova\" active when screen is locked/off (uses foreground service + WakeLock).",
+                            checked = settings.lockScreenWakeEnabled,
+                            onCheckedChange = { v ->
+                                configStore.update { it.copy(lockScreenWakeEnabled = v) }
+                                if (v && settings.wakeWordEnabled) NovaVoiceRuntime.ensureBackgroundServiceIfNeeded(context)
+                                NovaVoiceRuntime.syncWakeState()
+                            },
                         )
                         val modelState by OfflineWakeModelManager.state.collectAsState()
                         LaunchedEffect(Unit) { OfflineWakeModelManager.refreshState(context) }
@@ -1278,8 +1339,8 @@ private fun SettingsTab(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
-                                "gemini-3.8-live" to "Gemini 3.8 Live",
                                 "gemini-3.1-flash-live-preview" to "Gemini 3.1 Live",
+                                "gemini-2.5-flash-native-audio-preview-12-2025" to "Gemini 2.5 Audio",
                             ).forEach { (id, label) ->
                                 ShadcnButton(
                                     text = label,

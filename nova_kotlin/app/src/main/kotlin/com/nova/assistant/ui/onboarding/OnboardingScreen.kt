@@ -350,7 +350,7 @@ private fun CapabilitiesPage(
         Triple(
             Icons.Outlined.GraphicEq,
             "\"Hey Nova\" Wake Word & Live Voice",
-            "Steady 16 kHz wake detection (optional ~36 MB offline Vosk model) plus Gemini 3.8 Live audio in the Leda voice with echo cancellation & barge-in.",
+            "Steady 16 kHz wake detection (optional ~36 MB offline Vosk model) plus Gemini 3.1 Live audio in the Leda voice with echo cancellation & barge-in.",
         ),
         Triple(
             Icons.Outlined.Call,
@@ -837,13 +837,13 @@ private fun FinishPage(
     ) {
         Text("Ready to launch", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Add your Google AI Studio key for Gemini 3.8 Live voice & chat. Offline commands work even without a key.",
+            "Add your Google AI Studio key for Gemini 3.1 Live voice & chat. Offline commands work even without a key.",
             style = MaterialTheme.typography.bodySmall,
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ShadcnStatTile(label = "Permissions", value = "$grantedCount/6", subtext = "Core & OS", modifier = Modifier.weight(1f))
-            ShadcnStatTile(label = "Model", value = "3.8", subtext = "Gemini Live", modifier = Modifier.weight(1f))
+            ShadcnStatTile(label = "Model", value = "3.1", subtext = "Gemini Live", modifier = Modifier.weight(1f))
             ShadcnStatTile(label = "Features", value = "${NovaFeatureCatalog.features.size}", subtext = "Built-in", modifier = Modifier.weight(1f))
         }
 

@@ -19,6 +19,7 @@ data class NovaPermissionsSnapshot(
     val overlay: Boolean,
     val accessibility: Boolean,
     val notificationListener: Boolean,
+    val callLog: Boolean = false,
 ) {
     val allCoreGranted: Boolean
         get() = microphone && overlay
@@ -63,6 +64,11 @@ object PermissionChecker {
         ).orEmpty()
         val notifListener = nlSetting.contains(nlComponent) || NovaNotificationService.instance != null
 
+        val callLog = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CALL_LOG,
+        ) == PackageManager.PERMISSION_GRANTED
+
         return NovaPermissionsSnapshot(
             microphone = mic,
             camera = cam,
@@ -70,6 +76,7 @@ object PermissionChecker {
             overlay = overlay,
             accessibility = accessibility,
             notificationListener = notifListener,
+            callLog = callLog,
         )
     }
 

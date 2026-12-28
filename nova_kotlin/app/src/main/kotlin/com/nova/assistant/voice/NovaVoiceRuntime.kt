@@ -1,16 +1,22 @@
 package com.nova.assistant.voice
 
+import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import com.nova.assistant.MainActivity
 import com.nova.assistant.ai.NovaAiClient
 import com.nova.assistant.data.NovaConfigStore
 import com.nova.assistant.permissions.PermissionChecker
+import com.nova.assistant.service.NovaForegroundService
 
 /**
  * Process-wide coordinator sharing a single GeminiLiveEngine, WakeWordListener,
  * NovaConfigStore, and NovaAiClient between MainActivity and NovaForegroundService.
  *
- * Allows "Hey Nova" wake-word listening and one-tap voice toggle to work seamlessly
- * in the background whenever the floating orb foreground service is active.
+ * Keeps "Hey Nova" wake-word listening active over other apps AND on the lock screen
+ * when NovaForegroundService is running (using offline Vosk when installed, or cloud
+ * verification when a Google API key is configured).
  */
 object NovaVoiceRuntime {
     @Volatile
@@ -57,7 +63,7 @@ object NovaVoiceRuntime {
                     if (active) {
                         wakeWordListener.pauseForVoiceSession()
                     } else if (shouldWakeListenNow()) {
-                        wakeWordListener.resumeAfterVoiceSession(delayMs = 3_000L)
+                        wakeWordListener.resumeAfterVoiceSession(delayMs = 2_200L)
                     }
                 },
                 settingsProvider = { configStore.settings.value },
@@ -69,14 +75,60 @@ object NovaVoiceRuntime {
                 modelProvider = { configStore.settings.value.geminiModel },
                 offlineModelPathProvider = { OfflineWakeModelManager.getReadyModelPath(ctx) },
                 canStartNow = { shouldWakeListenNow() },
-                onWakeDetected = {
-                    val s = configStore.settings.value
-                    if (s.googleApiKey.isNotBlank() && !geminiLiveEngine.isRunning()) {
-                        geminiLiveEngine.start(settings = s, liveModel = s.liveModel)
-                    }
-                },
+                onWakeDetected = { handleWakeTriggered(ctx) },
             )
             initialized = true
+        }
+    }
+
+    private fun handleWakeTriggered(ctx: Context) {
+        val s = configStore.settings.value
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val screenOff = pm?.isInteractive == false
+        val locked = km?.isKeyguardLocked == true
+
+        // Wake the screen and surface Nova cleanly over the lock screen when triggered while locked/off.
+        if (screenOff || locked) {
+            wakeScreenAndLaunchNova(ctx, autoStartVoice = s.googleApiKey.isNotBlank())
+        }
+
+        if (s.googleApiKey.isNotBlank() && !geminiLiveEngine.isRunning()) {
+            geminiLiveEngine.start(settings = s, liveModel = s.liveModel)
+        } else if (s.googleApiKey.isBlank()) {
+            // WakeWordListener paused itself before invoking this callback; resume cleanly when no live session starts.
+            com.nova.assistant.core.NovaStateHolder.setConnection(false, "Add your Google API key in Settings")
+            wakeWordListener.resumeAfterVoiceSession(delayMs = 2_500L)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun wakeScreenAndLaunchNova(ctx: Context, autoStartVoice: Boolean = true) {
+        try {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null && !pm.isInteractive) {
+                val wl = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                        PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                        PowerManager.ON_AFTER_RELEASE,
+                    "nova:lock_wake_screen",
+                )
+                wl.acquire(3_500L)
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val intent = Intent(ctx, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                )
+                putExtra(MainActivity.EXTRA_AUTO_START_VOICE, autoStartVoice)
+                putExtra(MainActivity.EXTRA_WAKE_FROM_LOCK, true)
+            }
+            ctx.startActivity(intent)
+        } catch (_: Exception) {
         }
     }
 
@@ -85,15 +137,30 @@ object NovaVoiceRuntime {
         return PermissionChecker.snapshot(ctx).microphone
     }
 
+    private fun hasWakeEngine(): Boolean {
+        val ctx = appContext ?: return false
+        val hasOffline = !OfflineWakeModelManager.getReadyModelPath(ctx).isNullOrBlank()
+        val hasKey = configStore.settings.value.googleApiKey.isNotBlank()
+        return hasOffline || hasKey
+    }
+
     fun shouldWakeListenNow(): Boolean {
         if (!initialized) return false
         val s = configStore.settings.value
-        val activeSurface = (isMainInForeground && isMainRoute) || isOverlayRunning
+        val activeSurface = (isMainInForeground && isMainRoute) ||
+            (isOverlayRunning && (s.lockScreenWakeEnabled || !isScreenLocked()))
         return activeSurface &&
             s.wakeWordEnabled &&
             hasMicPermission() &&
-            s.googleApiKey.isNotBlank() &&
+            hasWakeEngine() &&
             !geminiLiveEngine.isRunning()
+    }
+
+    fun isScreenLocked(): Boolean {
+        val ctx = appContext ?: return false
+        val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return km.isKeyguardLocked || (pm?.isInteractive == false)
     }
 
     fun setMainState(inForeground: Boolean, onMainRoute: Boolean = isMainRoute) {
@@ -109,13 +176,25 @@ object NovaVoiceRuntime {
 
     fun syncWakeState() {
         if (!initialized) return
-        val activeSurface = (isMainInForeground && isMainRoute) || isOverlayRunning
         val s = configStore.settings.value
-        wakeWordListener.setForeground(activeSurface)
-        if (activeSurface && s.wakeWordEnabled && hasMicPermission() && s.googleApiKey.isNotBlank()) {
+        val canListen = shouldWakeListenNow()
+        wakeWordListener.setForeground(canListen)
+        if (canListen) {
             if (!geminiLiveEngine.isRunning()) wakeWordListener.start()
-        } else {
+        } else if (!s.wakeWordEnabled || !hasMicPermission() || !hasWakeEngine() || (!isMainInForeground && !isOverlayRunning)) {
             wakeWordListener.stop()
+        }
+    }
+
+    /** Ensures the foreground service runs when lock-screen wake word or Touch Guard is enabled. */
+    fun ensureBackgroundServiceIfNeeded(context: Context) {
+        ensureInit(context)
+        val s = configStore.settings.value
+        if ((s.wakeWordEnabled && s.lockScreenWakeEnabled) || s.touchGuardEnabled) {
+            try {
+                NovaForegroundService.start(context)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -135,8 +214,8 @@ object NovaVoiceRuntime {
 
     fun restartWakeWordIfActive() {
         if (!initialized) return
+        wakeWordListener.stop()
         if (shouldWakeListenNow()) {
-            wakeWordListener.stop()
             wakeWordListener.start()
         }
     }

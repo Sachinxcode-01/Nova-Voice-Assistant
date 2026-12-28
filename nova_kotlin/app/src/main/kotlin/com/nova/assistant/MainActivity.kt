@@ -44,6 +44,7 @@ private enum class AppRoute { SPLASH, ONBOARDING, MAIN }
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_AUTO_START_VOICE = "com.nova.assistant.AUTO_START_VOICE"
+        const val EXTRA_WAKE_FROM_LOCK = "com.nova.assistant.WAKE_FROM_LOCK"
         const val EXTRA_OPEN_ROUTINES = "com.nova.assistant.OPEN_ROUTINES"
         const val EXTRA_OPEN_CRICKET = "com.nova.assistant.OPEN_CRICKET"
     }
@@ -56,6 +57,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (intent?.getBooleanExtra(EXTRA_WAKE_FROM_LOCK, false) == true) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            intent.removeExtra(EXTRA_WAKE_FROM_LOCK)
+        }
         pendingAutoStartVoice = intent?.getBooleanExtra(EXTRA_AUTO_START_VOICE, false) == true
         pendingOpenRoutines = intent?.getBooleanExtra(EXTRA_OPEN_ROUTINES, false) == true
         pendingOpenCricket = intent?.getBooleanExtra(EXTRA_OPEN_CRICKET, false) == true
@@ -89,11 +95,14 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Keep shared wake-word listener synced with route, Settings toggle & permission state.
-                LaunchedEffect(route, settings.wakeWordEnabled, permissions.microphone, settings.googleApiKey) {
+                LaunchedEffect(route, settings.wakeWordEnabled, settings.lockScreenWakeEnabled, settings.touchGuardEnabled, permissions.microphone, settings.googleApiKey) {
                     NovaVoiceRuntime.setMainState(
                         inForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
                         onMainRoute = route == AppRoute.MAIN,
                     )
+                    if (route == AppRoute.MAIN) {
+                        NovaVoiceRuntime.ensureBackgroundServiceIfNeeded(applicationContext)
+                    }
                 }
 
                 // Update foreground state cleanly; background wake stays active when the floating orb runs.
@@ -164,6 +173,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_WAKE_FROM_LOCK, false)) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            intent.removeExtra(EXTRA_WAKE_FROM_LOCK)
+        }
         if (intent.getBooleanExtra(EXTRA_AUTO_START_VOICE, false)) {
             pendingAutoStartVoice = true
             intent.removeExtra(EXTRA_AUTO_START_VOICE)

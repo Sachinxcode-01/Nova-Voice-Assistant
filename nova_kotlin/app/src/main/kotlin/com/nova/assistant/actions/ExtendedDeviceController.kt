@@ -24,18 +24,101 @@ import java.net.URLEncoder
 class ExtendedDeviceController(private val context: Context) {
     private val actions = AndroidActionsController(context)
 
-    // --- Spotify ---
-    fun spotifyControl(action: String, query: String = ""): Pair<Boolean, String> {
-        val cleanAct = action.trim().lowercase()
+    // --- Spotify (all features) ---
+    suspend fun spotifyControl(action: String, query: String = ""): Pair<Boolean, String> {
+        val cleanAct = action.trim().lowercase().replace(" ", "_").replace("-", "_")
         val cleanQ = query.trim()
-        if (cleanQ.isNotEmpty() || cleanAct == "search") {
-            val uri = "spotify:search:${URLEncoder.encode(cleanQ, "UTF-8")}"
-            val web = "https://open.spotify.com/search/${URLEncoder.encode(cleanQ, "UTF-8")}"
-            return launchPreferred(uri, "com.spotify.music", web, "Spotify search: $cleanQ")
+
+        // Direct spotify: URI playback (track/album/playlist/artist).
+        if (cleanQ.startsWith("spotify:") || cleanAct == "play_uri") {
+            val uri = cleanQ.ifBlank { "spotify:home" }
+            return launchPreferred(uri, "com.spotify.music", "https://open.spotify.com/", "Spotify: $uri")
         }
-        if (cleanAct in setOf("open", "home", "")) {
-            return launchPackageOrFallback("com.spotify.music", "https://open.spotify.com/", "Spotify")
+
+        // Direct Spotify sections.
+        when (cleanAct) {
+            "open", "home", "" -> if (cleanQ.isEmpty()) {
+                return launchPackageOrFallback("com.spotify.music", "https://open.spotify.com/", "Spotify")
+            }
+            "library", "your_library" -> return launchPreferred("spotify:collection", "com.spotify.music", "https://open.spotify.com/collection", "Spotify Library")
+            "liked", "liked_songs", "favorites", "favourites" -> return launchPreferred("spotify:collection:tracks", "com.spotify.music", "https://open.spotify.com/collection/tracks", "Spotify Liked Songs")
+            "playlists", "playlist" -> if (cleanQ.isEmpty()) {
+                return launchPreferred("spotify:collection:playlists", "com.spotify.music", "https://open.spotify.com/collection/playlists", "Spotify Playlists")
+            }
+            "podcasts", "podcast", "shows" -> return launchPreferred("spotify:collection:podcasts", "com.spotify.music", "https://open.spotify.com/genre/podcasts-web", "Spotify Podcasts")
+            "albums", "album" -> if (cleanQ.isEmpty()) {
+                return launchPreferred("spotify:collection:albums", "com.spotify.music", "https://open.spotify.com/collection/albums", "Spotify Albums")
+            }
+            "artists", "artist" -> if (cleanQ.isEmpty()) {
+                return launchPreferred("spotify:collection:artists", "com.spotify.music", "https://open.spotify.com/collection/artists", "Spotify Artists")
+            }
+            "like", "save", "add_to_liked", "heart" -> {
+                val svc = NovaAccessibilityService.instance
+                    ?: return false to "Enable Accessibility Service to like songs on Spotify."
+                val hit = svc.clickMatchingAny(listOf("add to liked songs", "add to your library", "save", "like", "heart"))
+                return hit.first to if (hit.first) "Liked song on Spotify (${hit.second})" else "Open Now Playing in Spotify so Nova can tap Like."
+            }
+            "shuffle" -> {
+                val svc = NovaAccessibilityService.instance
+                    ?: return false to "Enable Accessibility Service to toggle Shuffle on Spotify."
+                val hit = svc.clickMatchingAny(listOf("shuffle"))
+                return hit.first to if (hit.first) "Toggled Shuffle on Spotify" else "Shuffle button not visible — open Now Playing."
+            }
+            "repeat", "loop" -> {
+                val svc = NovaAccessibilityService.instance
+                    ?: return false to "Enable Accessibility Service to toggle Repeat on Spotify."
+                val hit = svc.clickMatchingAny(listOf("repeat"))
+                return hit.first to if (hit.first) "Toggled Repeat on Spotify" else "Repeat button not visible — open Now Playing."
+            }
+            "queue", "open_queue" -> {
+                val svc = NovaAccessibilityService.instance
+                    ?: return false to "Enable Accessibility Service to open Spotify Queue."
+                val hit = svc.clickMatchingAny(listOf("queue", "open queue"))
+                return hit.first to if (hit.first) "Opened Spotify Queue" else "Queue button not visible — open Now Playing."
+            }
+            "now_playing", "player", "expand" -> {
+                val svc = NovaAccessibilityService.instance
+                    ?: return launchPackageOrFallback("com.spotify.music", "https://open.spotify.com/", "Spotify")
+                val hit = svc.clickMatchingAny(listOf("now playing", "open player"))
+                return if (hit.first) true to "Opened Now Playing" else {
+                    val dm = svc.resources.displayMetrics
+                    svc.tapCoordinates(dm.widthPixels * 0.4f, dm.heightPixels * 0.86f)
+                    true to "Opened Spotify Now Playing bar"
+                }
+            }
+            "lyrics" -> {
+                val svc = NovaAccessibilityService.instance
+                    ?: return false to "Enable Accessibility Service to open Spotify lyrics."
+                svc.swipe("up")
+                delay(350L)
+                val hit = svc.clickMatchingAny(listOf("lyrics", "show lyrics"))
+                return true to if (hit.first) "Opened Spotify lyrics" else "Scrolled for Spotify lyrics"
+            }
+            "seek_forward", "forward" -> return actions.mediaControl("next")
+            "seek_back", "rewind", "back" -> return actions.mediaControl("prev")
         }
+
+        // Search or Play by query (song / artist / playlist / podcast).
+        if (cleanQ.isNotEmpty() || cleanAct == "search" || cleanAct == "play_song") {
+            val uri = "spotify:search:${enc(cleanQ)}"
+            val web = "https://open.spotify.com/search/${enc(cleanQ)}"
+            val launched = launchPreferred(uri, "com.spotify.music", web, "Spotify search: $cleanQ")
+            if (launched.first && cleanAct in setOf("play", "play_song", "play_query", "play_music")) {
+                val svc = NovaAccessibilityService.instance
+                if (svc != null && cleanQ.isNotEmpty()) {
+                    delay(1700L)
+                    val playBtn = svc.clickMatchingAny(listOf("play $cleanQ", "play"))
+                    if (playBtn.first) return true to "Playing '$cleanQ' on Spotify"
+                    val firstWord = cleanQ.split(' ').firstOrNull { it.length >= 3 }.orEmpty()
+                    if (firstWord.isNotEmpty()) {
+                        val hit = svc.clickMatchingAny(listOf(cleanQ, firstWord))
+                        if (hit.first) return true to "Opened & playing '${hit.second}' on Spotify"
+                    }
+                }
+            }
+            return launched
+        }
+
         return actions.mediaControl(cleanAct)
     }
 
@@ -68,36 +151,7 @@ class ExtendedDeviceController(private val context: Context) {
     }
 
     // --- Gallery ---
-    fun openGallery(): Pair<Boolean, String> {
-        val pkgs = listOf(
-            "com.google.android.apps.photos",
-            "com.sec.android.gallery3d",
-            "com.miui.gallery",
-            "com.oneplus.gallery",
-            "com.coloros.gallery3d",
-            "com.vivo.gallery",
-        )
-        for (pkg in pkgs) {
-            context.packageManager.getLaunchIntentForPackage(pkg)?.let { intent ->
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    context.startActivity(intent)
-                    return true to "Opened Gallery"
-                } catch (_: Exception) {
-                }
-            }
-        }
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                type = "image/*"
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            true to "Opened Photos chooser"
-        } catch (e: Exception) {
-            false to "No gallery app found: ${e.message}"
-        }
-    }
+    fun openGallery(): Pair<Boolean, String> = GalleryController(context).openGallery()
 
     // --- LinkedIn ---
     fun linkedinOpen(target: String = "home"): Pair<Boolean, String> {
@@ -546,55 +600,80 @@ class ExtendedDeviceController(private val context: Context) {
     }
 
     // --- E-Commerce Suite (Flipkart, Amazon, JioMart, Meesho, Myntra) ---
-    private data class StoreSpec(val pkg: String, val searchFmt: String, val cartUrl: String, val ordersUrl: String, val label: String)
+    internal data class StoreSpec(
+        val pkg: String,
+        val searchFmt: String,
+        val cartUrl: String,
+        val ordersUrl: String,
+        val wishlistUrl: String,
+        val dealsUrl: String,
+        val accountUrl: String,
+        val label: String,
+    )
 
-    private fun storeSpec(store: String): StoreSpec = when (store.trim().lowercase().replace(" ", "")) {
-        "flipkart", "fk" -> StoreSpec(
-            "com.flipkart.android",
-            "https://www.flipkart.com/search?q=%s",
-            "https://www.flipkart.com/viewcart",
-            "https://www.flipkart.com/account/orders",
-            "Flipkart",
+    internal fun storeSpec(store: String): StoreSpec = when (store.trim().lowercase().replace(" ", "")) {
+        "flipkart", "fk", "flipcard" -> StoreSpec(
+            pkg = "com.flipkart.android",
+            searchFmt = "https://www.flipkart.com/search?q=%s",
+            cartUrl = "https://www.flipkart.com/viewcart",
+            ordersUrl = "https://www.flipkart.com/account/orders",
+            wishlistUrl = "https://www.flipkart.com/wishlist",
+            dealsUrl = "https://www.flipkart.com/offers-store",
+            accountUrl = "https://www.flipkart.com/account",
+            label = "Flipkart",
         )
         "jio", "jiomart", "jio_mart" -> StoreSpec(
-            "com.jpl.jiomart",
-            "https://www.jiomart.com/search/%s",
-            "https://www.jiomart.com/checkout/cart",
-            "https://www.jiomart.com/customer/orderhistory",
-            "JioMart",
+            pkg = "com.jpl.jiomart",
+            searchFmt = "https://www.jiomart.com/search/%s",
+            cartUrl = "https://www.jiomart.com/checkout/cart",
+            ordersUrl = "https://www.jiomart.com/customer/orderhistory",
+            wishlistUrl = "https://www.jiomart.com/customer/wishlist",
+            dealsUrl = "https://www.jiomart.com/sections/offers",
+            accountUrl = "https://www.jiomart.com/customer/account",
+            label = "JioMart",
         )
         "meesho" -> StoreSpec(
-            "com.meesho.supply",
-            "https://www.meesho.com/search?q=%s",
-            "https://www.meesho.com/cart",
-            "https://www.meesho.com/orders",
-            "Meesho",
+            pkg = "com.meesho.supply",
+            searchFmt = "https://www.meesho.com/search?q=%s",
+            cartUrl = "https://www.meesho.com/cart",
+            ordersUrl = "https://www.meesho.com/orders",
+            wishlistUrl = "https://www.meesho.com/wishlist",
+            dealsUrl = "https://www.meesho.com/",
+            accountUrl = "https://www.meesho.com/account",
+            label = "Meesho",
         )
         "myntra" -> StoreSpec(
-            "com.myntra.android",
-            "https://www.myntra.com/%s",
-            "https://www.myntra.com/checkout/cart",
-            "https://www.myntra.com/my/orders",
-            "Myntra",
+            pkg = "com.myntra.android",
+            searchFmt = "https://www.myntra.com/%s",
+            cartUrl = "https://www.myntra.com/checkout/cart",
+            ordersUrl = "https://www.myntra.com/my/orders",
+            wishlistUrl = "https://www.myntra.com/wishlist",
+            dealsUrl = "https://www.myntra.com/offers",
+            accountUrl = "https://www.myntra.com/my/profile",
+            label = "Myntra",
         )
         else -> StoreSpec(
-            "in.amazon.mShop.android.shopping",
-            "https://www.amazon.in/s?k=%s",
-            "https://www.amazon.in/gp/cart/view.html",
-            "https://www.amazon.in/gp/css/order-history",
-            "Amazon",
+            pkg = "in.amazon.mShop.android.shopping",
+            searchFmt = "https://www.amazon.in/s?k=%s",
+            cartUrl = "https://www.amazon.in/gp/cart/view.html",
+            ordersUrl = "https://www.amazon.in/gp/css/order-history",
+            wishlistUrl = "https://www.amazon.in/hz/wishlist/ls",
+            dealsUrl = "https://www.amazon.in/deals",
+            accountUrl = "https://www.amazon.in/gp/css/homepage.html",
+            label = "Amazon",
         )
     }
 
     fun shopSearch(store: String, query: String): Pair<Boolean, String> {
         val spec = storeSpec(store)
+        val clean = query.trim()
         val encoded = if (spec.label == "Myntra") {
-            URLEncoder.encode(query.trim().lowercase().replace(Regex("\\s+"), "-"), "UTF-8")
+            URLEncoder.encode(clean.lowercase().replace(Regex("\\s+"), "-"), "UTF-8")
         } else {
-            enc(query.trim())
+            enc(clean)
         }
         val url = spec.searchFmt.format(encoded)
-        return launchPreferred(url, spec.pkg, url, "${spec.label} search: $query")
+        return launchPreferred(url, spec.pkg, url, "${spec.label} search: $clean")
     }
 
     fun shopOpenCart(store: String): Pair<Boolean, String> {
@@ -607,37 +686,125 @@ class ExtendedDeviceController(private val context: Context) {
         return launchPreferred(spec.ordersUrl, spec.pkg, spec.ordersUrl, "Opened ${spec.label} Orders")
     }
 
+    fun shopOpenSection(store: String, section: String): Pair<Boolean, String> {
+        val spec = storeSpec(store)
+        val (url, label) = when (section.trim().lowercase().replace(" ", "_")) {
+            "wishlist", "saved", "favorites" -> spec.wishlistUrl to "Wishlist"
+            "deals", "offers", "sale" -> spec.dealsUrl to "Deals & Offers"
+            "account", "profile" -> spec.accountUrl to "Account"
+            "cart", "bag" -> spec.cartUrl to "Cart"
+            "orders", "track", "track_order", "order_history" -> spec.ordersUrl to "Orders"
+            else -> spec.accountUrl to section.ifBlank { "Home" }
+        }
+        return launchPreferred(url, spec.pkg, url, "Opened ${spec.label} $label")
+    }
+
+    fun shopCompareSearch(query: String): JSONObject {
+        val clean = query.trim()
+        val amazonUrl = storeSpec("amazon").searchFmt.format(enc(clean))
+        val flipkartUrl = storeSpec("flipkart").searchFmt.format(enc(clean))
+        val launched = shopSearch("amazon", clean)
+        return JSONObject()
+            .put("ok", launched.first)
+            .put("query", clean)
+            .put("amazon_url", amazonUrl)
+            .put("flipkart_url", flipkartUrl)
+            .put("message", "Opened Amazon search for '$clean' and prepared Flipkart comparison link.")
+    }
+
     suspend fun shopAddToCartAssist(store: String, query: String = ""): Pair<Boolean, String> {
+        val spec = storeSpec(store)
         val svc = NovaAccessibilityService.instance
             ?: return false to "Enable Accessibility Service to tap 'Add to Cart' automatically."
-        if (query.isNotBlank()) {
-            shopSearch(store, query)
-            delay(2200L)
+        val cleanQ = query.trim()
+        if (cleanQ.isNotBlank()) {
+            shopSearch(store, cleanQ)
+            waitForPackage(svc, spec.pkg, 2600L)
+            delay(1400L)
         }
-        val added = svc.clickMatchingAny(listOf("add to cart", "add to bag", "add item", "add"))
-        if (added.first) return true to "Tapped '${added.second}' in ${storeSpec(store).label}"
-        // Try tapping the first matching product title word so user lands on product page.
-        if (query.isNotBlank()) {
-            val words = query.split(' ').filter { it.length >= 3 }
+
+        // Direct Add-to-Cart button check (works on both product page & search cards).
+        val addKeywords = listOf("add to cart", "add to bag", "add item", "add")
+        val added = svc.clickMatchingAny(addKeywords)
+        if (added.first) return true to "Added '$cleanQ' to ${spec.label} cart (${added.second})"
+
+        // Open first matching product card if still on search results.
+        if (cleanQ.isNotBlank()) {
+            val words = cleanQ.split(' ').filter { it.length >= 3 }
             if (words.isNotEmpty()) {
                 val item = svc.clickMatchingAny(words)
                 if (item.first) {
-                    delay(1800L)
-                    val secondTry = svc.clickMatchingAny(listOf("add to cart", "add to bag"))
-                    if (secondTry.first) return true to "Added '${item.second}' to cart"
-                    return true to "Opened product page '${item.second}' — say 'add to cart' or select size/variant."
+                    delay(1700L)
+                    val tryTop = svc.clickMatchingAny(addKeywords)
+                    if (tryTop.first) return true to "Added '${item.second}' to ${spec.label} cart"
+                    // Many product pages place "Add to Cart" one swipe below the fold.
+                    svc.swipe("up")
+                    delay(650L)
+                    val tryScrolled = svc.clickMatchingAny(addKeywords)
+                    if (tryScrolled.first) return true to "Added '${item.second}' to ${spec.label} cart"
+                    return true to "Opened '${item.second}' on ${spec.label} — select variant/size, then say 'add to cart'."
                 }
             }
         }
-        return false to "Opened ${storeSpec(store).label} — pick your exact item/size, then say 'add to cart'."
+        // Final scroll check on an already-open product page.
+        svc.swipe("up")
+        delay(550L)
+        val lastTry = svc.clickMatchingAny(addKeywords)
+        if (lastTry.first) return true to "Tapped '${lastTry.second}' in ${spec.label}"
+        return false to "Opened ${spec.label} — pick your exact item/size, then say 'add to cart'."
     }
 
-    fun shopProceedToOrderClick(store: String): Pair<Boolean, String> {
+    /** Searches multiple products sequentially and attempts to add each one to the cart. */
+    suspend fun shopBatchAddToCart(store: String, queries: List<String>): JSONObject {
+        val spec = storeSpec(store)
+        val cleanItems = queries.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
+        if (cleanItems.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "Provide at least one product name.")
+        }
+        val results = JSONArray()
+        var addedCount = 0
+        for (item in cleanItems) {
+            val (ok, msg) = shopAddToCartAssist(store, item)
+            if (ok) addedCount++
+            results.put(JSONObject().put("query", item).put("ok", ok).put("message", msg))
+            delay(500L)
+        }
+        return JSONObject()
+            .put("ok", addedCount > 0)
+            .put("store", spec.label)
+            .put("requested", cleanItems.size)
+            .put("processed", addedCount)
+            .put("items", results)
+            .put("message", "Processed $addedCount/${cleanItems.size} item(s) on ${spec.label}.")
+    }
+
+    suspend fun shopProceedToOrderClick(store: String, openCartFirst: Boolean = true): Pair<Boolean, String> {
+        val spec = storeSpec(store)
         val svc = NovaAccessibilityService.instance
             ?: return false to "Enable Accessibility Service to proceed to checkout."
-        val hit = svc.clickMatchingAny(listOf("proceed to buy", "proceed to checkout", "checkout", "buy now", "place order"))
-        return if (hit.first) true to "Tapped '${hit.second}' in ${storeSpec(store).label}"
-        else false to "No checkout button visible — open your cart first."
+        val checkoutKeywords = listOf("proceed to buy", "proceed to checkout", "place order", "checkout", "continue", "buy now")
+        val direct = svc.clickMatchingAny(checkoutKeywords)
+        if (direct.first) return true to "Tapped '${direct.second}' in ${spec.label}"
+        if (openCartFirst) {
+            shopOpenCart(store)
+            waitForPackage(svc, spec.pkg, 2400L)
+            delay(1300L)
+            val afterCart = svc.clickMatchingAny(checkoutKeywords)
+            if (afterCart.first) return true to "Opened ${spec.label} cart and tapped '${afterCart.second}'"
+            svc.swipe("up")
+            delay(500L)
+            val afterScroll = svc.clickMatchingAny(checkoutKeywords)
+            if (afterScroll.first) return true to "Opened ${spec.label} cart and tapped '${afterScroll.second}'"
+        }
+        return false to "No checkout button visible — open your ${spec.label} cart to review items first."
+    }
+
+    private suspend fun waitForPackage(svc: NovaAccessibilityService, pkg: String, timeoutMs: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (svc.activePackageName() == pkg) return
+            delay(180L)
+        }
     }
 
     // --- Helpers ---

@@ -57,7 +57,7 @@ data class NovaAppSettings(
     val themeId: String = "arc",
     val preferredProvider: String = "gemini", // gemini | openrouter | groq
     val geminiModel: String = "gemini-3.1-flash-lite",
-    val liveModel: String = "gemini-3.8-live",
+    val liveModel: String = "gemini-3.1-flash-live-preview",
     val voiceName: String = "Leda",
     val openRouterModel: String = "google/gemini-2.5-flash",
     val groqModel: String = "llama-3.3-70b-versatile",
@@ -66,6 +66,12 @@ data class NovaAppSettings(
     val idleCheckInEnabled: Boolean = true,
     val banterLevel: String = "balanced", // off | subtle | balanced | playful
     val wakeWordEnabled: Boolean = false,
+    val lockScreenWakeEnabled: Boolean = true,
+    val touchGuardEnabled: Boolean = false,
+    val touchGuardCooldownSec: Int = 15,
+    val touchGuardSpeakWarning: Boolean = true,
+    val touchGuardLockOnIntruder: Boolean = false,
+    val touchGuardRequireOwnerToDisarm: Boolean = true,
     val smartNotifReadEnabled: Boolean = false,
     val smartNotifHeadphonesOnly: Boolean = true,
     val callAssistantEnabled: Boolean = true,
@@ -151,8 +157,8 @@ class NovaConfigStore(context: Context) {
         preferredProvider = prefs.getString("preferredProvider", "gemini") ?: "gemini",
         geminiModel = (prefs.getString("geminiModel", "gemini-3.1-flash-lite") ?: "gemini-3.1-flash-lite")
             .let { if (it.startsWith("gemini-2.") || it == "gemini-3.6-flash") "gemini-3.1-flash-lite" else it },
-        liveModel = (prefs.getString("liveModel", "gemini-3.8-live") ?: "gemini-3.8-live")
-            .let { if (it.startsWith("gemini-2.5-")) "gemini-3.8-live" else it },
+        liveModel = (prefs.getString("liveModel", "gemini-3.1-flash-live-preview") ?: "gemini-3.1-flash-live-preview")
+            .let { if (it.isBlank() || it == "gemini-3.8-live" || it.startsWith("gemini-2.0-")) "gemini-3.1-flash-live-preview" else it },
         voiceName = "Leda",
         openRouterModel = prefs.getString("openRouterModel", "google/gemini-2.5-flash")
             ?: "google/gemini-2.5-flash",
@@ -163,6 +169,12 @@ class NovaConfigStore(context: Context) {
         idleCheckInEnabled = prefs.getBoolean("idleCheckInEnabled", true),
         banterLevel = prefs.getString("banterLevel", "balanced") ?: "balanced",
         wakeWordEnabled = prefs.getBoolean("wakeWordEnabled", false),
+        lockScreenWakeEnabled = prefs.getBoolean("lockScreenWakeEnabled", true),
+        touchGuardEnabled = prefs.getBoolean("touchGuardEnabled", false),
+        touchGuardCooldownSec = prefs.getInt("touchGuardCooldownSec", 15).coerceIn(5, 120),
+        touchGuardSpeakWarning = prefs.getBoolean("touchGuardSpeakWarning", true),
+        touchGuardLockOnIntruder = prefs.getBoolean("touchGuardLockOnIntruder", false),
+        touchGuardRequireOwnerToDisarm = prefs.getBoolean("touchGuardRequireOwnerToDisarm", true),
         smartNotifReadEnabled = prefs.getBoolean("smartNotifReadEnabled", false),
         smartNotifHeadphonesOnly = prefs.getBoolean("smartNotifHeadphonesOnly", true),
         callAssistantEnabled = prefs.getBoolean("callAssistantEnabled", true),
@@ -219,6 +231,12 @@ class NovaConfigStore(context: Context) {
             .putBoolean("idleCheckInEnabled", s.idleCheckInEnabled)
             .putString("banterLevel", s.banterLevel)
             .putBoolean("wakeWordEnabled", s.wakeWordEnabled)
+            .putBoolean("lockScreenWakeEnabled", s.lockScreenWakeEnabled)
+            .putBoolean("touchGuardEnabled", s.touchGuardEnabled)
+            .putInt("touchGuardCooldownSec", s.touchGuardCooldownSec.coerceIn(5, 120))
+            .putBoolean("touchGuardSpeakWarning", s.touchGuardSpeakWarning)
+            .putBoolean("touchGuardLockOnIntruder", s.touchGuardLockOnIntruder)
+            .putBoolean("touchGuardRequireOwnerToDisarm", s.touchGuardRequireOwnerToDisarm)
             .putBoolean("smartNotifReadEnabled", s.smartNotifReadEnabled)
             .putBoolean("smartNotifHeadphonesOnly", s.smartNotifHeadphonesOnly)
             .putBoolean("callAssistantEnabled", s.callAssistantEnabled)

@@ -9,9 +9,17 @@ import android.os.BatteryManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import com.nova.assistant.actions.AndroidActionsController
+import com.nova.assistant.actions.CallAlarmController
 import com.nova.assistant.actions.ExtendedDeviceController
+import com.nova.assistant.actions.GalleryController
 import com.nova.assistant.ai.NovaAiClient
+import com.nova.assistant.apps.instagram.InstagramController
 import com.nova.assistant.apps.whatsapp.WhatsAppController
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.nova.assistant.calls.NovaCallTracker
 import com.nova.assistant.camera.CameraControlHelper
 import com.nova.assistant.core.NovaSystemPrompt
@@ -28,6 +36,7 @@ import com.nova.assistant.notifications.NovaSmartReader
 import com.nova.assistant.reminders.ReminderScheduler
 import com.nova.assistant.routines.NovaRoutineRunner
 import com.nova.assistant.safety.SafetyGuardrail
+import com.nova.assistant.safety.TouchGuardManager
 import com.nova.assistant.service.NovaAccessibilityService
 import com.nova.assistant.service.NovaNotificationService
 import org.json.JSONArray
@@ -42,9 +51,47 @@ class NovaToolExecutor(private val context: Context) {
     private val appLauncher = AppLauncher(context.applicationContext)
     private val actions = AndroidActionsController(context.applicationContext)
     private val whatsApp = WhatsAppController(context.applicationContext)
+    private val instagram = InstagramController(context.applicationContext)
+    private val gallery = GalleryController(context.applicationContext)
+    private val callAlarm = CallAlarmController(context.applicationContext)
     private val ext = ExtendedDeviceController(context.applicationContext)
     private val aiClient = NovaAiClient()
     private val configStore = NovaConfigStore(context.applicationContext)
+    private val uiMutex = Mutex()
+
+    companion object {
+        private val uiTools = setOf(
+            "instagram_control",
+            "instagram_open",
+            "gallery_control",
+            "open_gallery",
+            "shop_search",
+            "shop_add_to_cart",
+            "shop_batch_add_to_cart",
+            "shop_open_cart",
+            "shop_open_orders",
+            "shop_open_section",
+            "shop_proceed_to_order",
+            "whatsapp_open",
+            "whatsapp_search",
+            "send_whatsapp_message",
+            "whatsapp_voice_call",
+            "whatsapp_video_call",
+            "tap_node",
+            "tap_element",
+            "tap_coordinates",
+            "swipe",
+            "swipe_screen",
+            "input_text",
+            "type_text",
+            "click_screen_text",
+            "global_action",
+            "screen_recorder_control",
+            "take_photo",
+        )
+
+        fun isUiTool(name: String): Boolean = name.trim().lowercase() in uiTools
+    }
 
     suspend fun execute(callId: String, name: String, args: JSONObject): JSONObject {
         val result = try {
@@ -76,6 +123,35 @@ class NovaToolExecutor(private val context: Context) {
                     target = args.optString("target").ifBlank { args.optString("number") },
                     direct = args.optBoolean("direct", false),
                 )
+                "get_call_logs" -> {
+                    ownerGateReason(requireStrict = false)?.let { reason ->
+                        return wrapResult(callId, name, JSONObject().put("ok", false).put("blocked", true).put("error", reason))
+                    }
+                    callAlarm.getCallLogs(
+                        limit = args.optInt("limit", 15),
+                        filter = args.optString("filter", "all"),
+                        query = args.optString("query"),
+                    )
+                }
+                "get_alarms_status" -> callAlarm.getAlarmListStatus(
+                    openClockApp = args.optBoolean("open_clock_app", false),
+                )
+                "show_alarms" -> {
+                    val (ok, msg) = callAlarm.showAlarms()
+                    JSONObject().put("ok", ok).put("message", msg)
+                }
+                "show_timers" -> {
+                    val (ok, msg) = callAlarm.showTimers()
+                    JSONObject().put("ok", ok).put("message", msg)
+                }
+                "dismiss_alarm" -> {
+                    val (ok, msg) = callAlarm.dismissAlarm(args.optString("label"))
+                    JSONObject().put("ok", ok).put("message", msg)
+                }
+                "snooze_alarm" -> {
+                    val (ok, msg) = callAlarm.snoozeAlarm()
+                    JSONObject().put("ok", ok).put("message", msg)
+                }
                 "get_call_status" -> {
                     val inc = NovaCallTracker.incomingCall.value
                     val active = NovaCallTracker.inCallState.value
@@ -201,8 +277,39 @@ class NovaToolExecutor(private val context: Context) {
                     JSONObject().put("ok", ok).put("message", msg)
                 }
                 "instagram_open" -> {
-                    val (ok, msg) = actions.instagramOpen(args.optString("target", "home"))
+                    val (ok, msg) = instagram.open(args.optString("target", "home"))
                     JSONObject().put("ok", ok).put("message", msg)
+                }
+                "instagram_control" -> {
+                    val (ok, msg) = instagram.perform(
+                        action = args.optString("action", "open"),
+                        target = args.optString("target"),
+                        count = args.optInt("count", 1),
+                    )
+                    JSONObject().put("ok", ok).put("message", msg)
+                }
+                "gallery_control" -> {
+                    val action = args.optString("action", "open")
+                    if (action.trim().lowercase() == "delete") {
+                        val allowed = SafetyGuardrail.requireApprovalIfSensitive(
+                            action = "Delete gallery item",
+                            packageName = "com.google.android.apps.photos",
+                            targetText = "delete current photo or video",
+                        )
+                        if (!allowed) {
+                            return wrapResult(
+                                callId,
+                                name,
+                                JSONObject().put("ok", false).put("blocked", true).put("error", "User denied gallery delete"),
+                            )
+                        }
+                    }
+                    gallery.perform(
+                        action = action,
+                        query = args.optString("query"),
+                        kind = args.optString("kind", "all"),
+                        limit = args.optInt("limit", 10),
+                    )
                 }
                 "media_control" -> {
                     val (ok, msg) = actions.mediaControl(args.optString("action", "playpause"))
@@ -358,6 +465,28 @@ class NovaToolExecutor(private val context: Context) {
                     val (ok, msg) = ext.shopOpenOrders(args.optString("store", "amazon"))
                     JSONObject().put("ok", ok).put("message", msg)
                 }
+                "shop_open_section" -> {
+                    val (ok, msg) = ext.shopOpenSection(
+                        args.optString("store", "amazon"),
+                        args.optString("section", "cart"),
+                    )
+                    JSONObject().put("ok", ok).put("message", msg)
+                }
+                "shop_compare_search" -> ext.shopCompareSearch(args.optString("query"))
+                "shop_batch_add_to_cart" -> {
+                    val rawList = mutableListOf<String>()
+                    args.optJSONArray("queries")?.let { arr ->
+                        for (i in 0 until arr.length()) rawList.add(arr.optString(i))
+                    }
+                    if (rawList.isEmpty()) {
+                        args.optString("query").split(',', ';').forEach { rawList.add(it) }
+                    }
+                    ext.shopBatchAddToCart(args.optString("store", "amazon"), rawList)
+                }
+                "run_multi_task" -> runMultiTask(
+                    tasks = args.optJSONArray("tasks") ?: JSONArray(),
+                    parallel = args.optBoolean("parallel", true),
+                )
                 "shop_proceed_to_order" -> {
                     ownerGateReason()?.let { reason ->
                         return wrapResult(callId, name, JSONObject().put("ok", false).put("blocked", true).put("error", reason))
@@ -568,6 +697,49 @@ class NovaToolExecutor(private val context: Context) {
                         .put("strict_owner_mode", configStore.settings.value.strictOwnerMode)
                         .put("enrolled_users", snap.profiles.size)
                 }
+                "touch_guard_control" -> {
+                    val action = args.optString("action", "status").trim().lowercase()
+                    when (action) {
+                        "on", "enable", "arm", "activate" -> {
+                            val msg = TouchGuardManager.arm(context)
+                            JSONObject()
+                                .put("ok", true)
+                                .put("armed", true)
+                                .put("message", msg)
+                                .put("status", TouchGuardManager.statusSummary())
+                        }
+                        "off", "disable", "disarm", "stop" -> {
+                            val (ok, msg) = TouchGuardManager.disarm(context, bypassOwnerCheck = false)
+                            JSONObject()
+                                .put("ok", ok)
+                                .put("armed", TouchGuardManager.snapshot.value.armed)
+                                .put("message", msg)
+                        }
+                        "test", "snap", "capture" -> {
+                            val triggered = TouchGuardManager.onInteraction(
+                                context = context,
+                                source = "voice_test",
+                                activePkg = context.packageName,
+                                forceCapture = true,
+                            )
+                            JSONObject()
+                                .put("ok", triggered)
+                                .put("message", if (triggered) "Touch Guard test photo capture started." else "Touch Guard capture skipped (capture already in progress).")
+                                .put("status", TouchGuardManager.statusSummary())
+                        }
+                        "clear" -> {
+                            TouchGuardManager.clearAllIncidents()
+                            JSONObject()
+                                .put("ok", true)
+                                .put("message", "All Touch Guard intruder snapshots cleared.")
+                        }
+                        else -> JSONObject()
+                            .put("ok", true)
+                            .put("armed", TouchGuardManager.snapshot.value.armed)
+                            .put("status", TouchGuardManager.statusSummary())
+                            .put("incident_count", TouchGuardManager.snapshot.value.incidents.size)
+                    }
+                }
                 else -> JSONObject()
                     .put("ok", false)
                     .put("error", "Unknown Android tool: $name")
@@ -699,15 +871,76 @@ class NovaToolExecutor(private val context: Context) {
             .put("charging", bm.isCharging)
     }
 
+    private suspend fun runMultiTask(tasks: JSONArray, parallel: Boolean): JSONObject {
+        val count = tasks.length().coerceAtMost(10)
+        if (count == 0) {
+            return JSONObject().put("ok", false).put("error", "Provide at least one task in 'tasks'.")
+        }
+        val items = (0 until count).mapNotNull { i ->
+            val obj = tasks.optJSONObject(i) ?: return@mapNotNull null
+            val toolName = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
+            if (toolName.isEmpty() || toolName == "run_multi_task") return@mapNotNull null
+            toolName to (obj.optJSONObject("args") ?: JSONObject())
+        }
+        if (items.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "No valid tasks found.")
+        }
+
+        val outList: List<JSONObject> = if (parallel) {
+            coroutineScope {
+                items.mapIndexed { idx, (toolName, toolArgs) ->
+                    async {
+                        val subId = "multi_${idx}_$toolName"
+                        val wrapped = if (isUiTool(toolName)) {
+                            uiMutex.withLock { execute(subId, toolName, toolArgs) }
+                        } else {
+                            execute(subId, toolName, toolArgs)
+                        }
+                        JSONObject()
+                            .put("tool", toolName)
+                            .put("ok", wrapped.optBoolean("ok", false))
+                            .put("result", wrapped.optJSONObject("result") ?: JSONObject())
+                    }
+                }.awaitAll()
+            }
+        } else {
+            items.mapIndexed { idx, (toolName, toolArgs) ->
+                val subId = "multi_${idx}_$toolName"
+                val wrapped = execute(subId, toolName, toolArgs)
+                JSONObject()
+                    .put("tool", toolName)
+                    .put("ok", wrapped.optBoolean("ok", false))
+                    .put("result", wrapped.optJSONObject("result") ?: JSONObject())
+            }
+        }
+
+        val okCount = outList.count { it.optBoolean("ok", false) }
+        val resultsArr = JSONArray().apply { outList.forEach(::put) }
+        return JSONObject()
+            .put("ok", okCount > 0)
+            .put("succeeded", okCount)
+            .put("total", outList.size)
+            .put("results", resultsArr)
+            .put("message", "Completed $okCount/${outList.size} tasks.")
+    }
+
     private fun setAlarm(hour: Int, minute: Int, label: String): JSONObject {
+        val h = hour.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59)
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-            putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
-            putExtra(AlarmClock.EXTRA_MINUTES, minute.coerceIn(0, 59))
+            putExtra(AlarmClock.EXTRA_HOUR, h)
+            putExtra(AlarmClock.EXTRA_MINUTES, m)
             putExtra(AlarmClock.EXTRA_MESSAGE, label)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        return JSONObject().put("ok", true).put("hour", hour).put("minute", minute)
+        CallAlarmController.recordAlarm(h, m, label)
+        return JSONObject()
+            .put("ok", true)
+            .put("hour", h)
+            .put("minute", m)
+            .put("time", CallAlarmController.formatAlarmTime(h, m))
+            .put("label", label)
     }
 
     private fun setTimer(seconds: Int, label: String): JSONObject {

@@ -13,6 +13,7 @@ import com.nova.assistant.core.NovaStateHolder
 import com.nova.assistant.core.OrbState
 import com.nova.assistant.core.ToolCallLog
 import com.nova.assistant.safety.SafetyGuardrail
+import com.nova.assistant.safety.TouchGuardManager
 import com.nova.assistant.vision.ScreenCaptureHelper
 
 /**
@@ -64,7 +65,23 @@ class NovaAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Window trees are extracted on-demand to stay battery & token efficient.
+        if (event == null) return
+        val t = event.eventType
+        if (t == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            t == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+            t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            val pkg = event.packageName?.toString().orEmpty()
+            TouchGuardManager.onInteraction(
+                context = applicationContext,
+                source = when (t) {
+                    AccessibilityEvent.TYPE_VIEW_CLICKED -> "tap"
+                    AccessibilityEvent.TYPE_VIEW_SCROLLED -> "scroll"
+                    else -> "window"
+                },
+                activePkg = pkg,
+            )
+        }
     }
 
     override fun onInterrupt() {
