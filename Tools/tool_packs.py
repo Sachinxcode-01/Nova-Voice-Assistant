@@ -68,6 +68,8 @@ _PACK_RULES: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
             "calculate_expression",
             "convert_unit",
             "convert_currency",
+            "weekly_review",
+            "run_env_doctor",
         },
     ),
     (

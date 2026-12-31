@@ -52,7 +52,7 @@ _OTP_RE = re.compile(
 _CARD_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 
 _ENV_SECRET_MARKERS = ("KEY", "TOKEN", "PASSWORD", "SECRET", "_ICS")
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 _RECENT_SAID: deque[tuple[float, str]] = deque(maxlen=40)
 
 

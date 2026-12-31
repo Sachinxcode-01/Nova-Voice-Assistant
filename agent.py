@@ -628,6 +628,8 @@ from Tools.quick_calc import (
     convert_currency,
     convert_unit,
 )
+from Tools.weekly_review import weekly_review
+from Tools.env_doctor import run_env_doctor
 from Tools.google_maps_tool import (
     check_upcoming_commute_alerts,
     emit_map_event,
@@ -1346,6 +1348,8 @@ class UltimateAdvancedNova(Agent):
             calculate_expression,
             convert_unit,
             convert_currency,
+            weekly_review,
+            run_env_doctor,
             # Google Maps, 3D preview, live routes & phone handoff
             search_places,
             preview_place_3d,

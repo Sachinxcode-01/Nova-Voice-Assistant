@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Built by Sachin**  
-A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 3.1 Flash Live Realtime, Hybrid Screen & Camera Vision, Emotion & Presence Intelligence, Local Hybrid RAG, Cross‑Device Continuity, and **433 Windows automation tools** — running with a Chrome/Browser UI (7 WebGL2 orb editions) synchronized with a live diagnostic console.
+A production‑ready Windows real‑time voice, vision, and desktop automation AI assistant powered by LiveKit Agents, Google Gemini 3.1 Flash Live Realtime, Hybrid Screen & Camera Vision, Emotion & Presence Intelligence, Local Hybrid RAG, Cross‑Device Continuity, and **512 Windows automation tools** — running with a Chrome/Browser UI (7 WebGL2 orb editions) synchronized with a live diagnostic console.
 
 ---
 
@@ -70,11 +70,14 @@ A production‑ready Windows real‑time voice, vision, and desktop automation A
 - **Singing Engine & Audio Studio (`singing_engine.py`, `Tools/audio_studio.py`, `Tools/sing_song.py`):** local/Spotify/YouTube discovery, time‑synced `.lrc` lyrics + live karaoke overlay, AI song covers (audio‑separator + RVC v2) & custom lyrics (ACE‑Step 1.5 / Bark fallback), SHA‑256 song cache, real‑time regional translator, meeting summarizer, story/PDF narrator, and procedural offline focus soundscapes (rain, brown noise, café hum, soft pad)
 - **Companion, Routines & Banter (`Tools/companion_tools.py`, `Tools/roast_friend.py`):** mood‑aware check‑ins, voice macros/routines, interactive language/interview coach, and situational, opt‑out‑respecting friend roasting with anti‑repetition memory
 
-### 7. 433 Desktop, Developer, Document & Security Tools (`Tools/`)
+### 7. 512 Desktop, Developer, Document & Security Tools (`Tools/`)
 - **Windows, UIA & Power Control:** open apps/websites, list/focus/resize windows, mouse/keyboard/UIA hooks, smooth scrolling, volume/brightness/system status/weather, power actions, OCR text click/find, clipboard history, IDE error watcher, reminder history, morning brief & calendar
 - **Developer Mode & VS Code Suite:** one‑command `turn_on_developer_mode`, 75+ VS Code editor/Git/terminal/debug/refactor tools, AI code fixer, multi‑file code generator & runner, HTML/CSS/JS website builder
 - **Complete PDF Suite (31+ tools, `Tools/pdf_suite.py`):** iLovePDF‑style local tools — merge, split, compress, Office↔PDF, edit, sign, watermark, rotate, HTML/scan→PDF, unlock/protect, organize, PDF/A, repair, page numbers, OCR, compare, redact, crop, forms, summarize, translate, PDF→Markdown, plus Excel automation
 - **Video & Audio Converter Suite (`Tools/media_suite.py`, `Tools/youtube_videos.py`):** FFmpeg video/audio conversion, GIF, compress, trim, merge, mute/replace/mix audio, frame extraction, slideshows, resize/rotate/speed, subtitles, media info, batch convert, and YouTube download/info
+- **GitHub Profile & Dev Standup (`Tools/github_profile.py`, `Tools/standup.py`):** daily commit-streak tracking & reminders (GraphQL 365-day calendar with public-events fallback), top-language learning suggestions, recent activity summaries, pending PR/issue alerts (with background watcher), PR diff & CI check summaries, preview-first `safety_gate`-guarded issue drafts, offline SVG contribution-heatmap widget, morning-brief integration, and Yesterday/Today/Blockers daily standups
+- **Advanced Vision (`Tools/camera_analysis.py`, `Tools/screen_analyzer.py`):** webcam `deep_object_analysis` (identity, care instructions, usage tips, safety notes), `analyze_screen_code` (bugs, optimizations, refactoring), `understand_screen_context` (element relationships & read-only automation plans), `pin_analysis_as_widget`, and `execute_screen_step` (preview + `safety_gate` confirmation)
+- **Productivity & Personal Vaults:** Focus/Pomodoro coach (`Tools/focus_timer.py` + countdown widget), expense & safe CSV logger (`Tools/expense_tracker.py`), daily habit streaks + 7-day grid widget (`Tools/habit_streak.py`), secret-blocking snippet vault (`Tools/snippet_vault.py`), read-later bookmarks (`Tools/bookmark_vault.py`), mood voice journal (`Tools/voice_journal.py`), AST-safe quick calc/unit/FX converter (`Tools/quick_calc.py`), weekly review dashboard (`Tools/weekly_review.py`), and env/health doctor (`Tools/env_doctor.py`)
 - **Media, Messaging & Security:** Spotify, **ByTune** (15 controls), VLC, Discord, Telegram, Loggy3 recording, WhatsApp messaging/media, Gmail IMAP/SMTP (read & draft‑confirm), Playwright browser control, PC maintenance (app usage, temp clean, startup apps, health check), and strictly scoped **security recon** (`recon_scope`, `recon_scan`, `recon_report`)
 
 ---
@@ -96,6 +99,7 @@ In the Windows app, open **Settings → API Keys & Integrations** to save keys s
 | **Optional** | `GMAIL_ID` + `APP_PASS` *(or `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD`)* | Read unread mail & draft-confirm send via Gmail — **use a Google App Password**, never your main Gmail password |
 | **Optional** | `GOOGLE_CALENDAR_ICS` | Private Google Calendar `.ics` feed (supports recurring events) |
 | **Optional** | `DEEPSEEK_API_KEY`, `ZAI_API_KEY`, `MINIMAX_API_KEY`, `ATLASCLOUD_API_KEY` | Additional text/reasoning failover providers |
+| **Optional** | `GITHUB_USERNAME`, `GITHUB_TOKEN` | GitHub profile analysis, full-year GraphQL streaks, PR/CI summaries & watcher alerts |
 | **Optional** | `BYTUNE_EXE_PATH` | Override path to `ByTune.exe` if installed outside standard folders |
 
 ---
@@ -119,7 +123,7 @@ In the Windows app, open **Settings → API Keys & Integrations** to save keys s
 
 ```text
 .
-├── agent.py                     # LiveKit Agents worker (433 tools, Gemini 3.1 Live, event bridge)
+├── agent.py                     # LiveKit Agents worker (512 tools, Gemini 3.1 Live, event bridge)
 ├── prompts.py                   # Humanlike prompt builder, emotion/presence/night-mode injection
 ├── instant_router.py            # Fast local shortcut router for common voice intents
 ├── safety_gate.py               # Global Esc×2 abort, 4 safety modes, confirmation & OTP gate
@@ -214,7 +218,7 @@ End users only need to run `NovaVoiceAssistant-Setup.exe`, complete the first‑
 | **AI / Voice** | LiveKit Agents, Google Gemini 3.1 Flash Live (`gemini-3.1-flash-live-preview`), OpenRouter Vision, Ollama (local fallback), Tesseract OCR, FastEmbed ONNX + LanceDB (Local RAG), WeSpeaker ResNet34 (Voice ID) |
 | **Frontend** | SolidJS 1.9+, Tailwind CSS v4, Vite 6, Three.js 0.175 + 7 WebGL2 orb editions, lucide-solid icons |
 | **Backend** | Python, aiohttp, PyInstaller, Inno Setup 6, Windows DPAPI, SQLite (`nova.db`) |
-| **Desktop Automation** | 433 tools in `Tools/` (pyautogui, pygetwindow, UIA, win32com, mss, pytesseract, PyMuPDF, FFmpeg, Playwright, httpx) |
+| **Desktop Automation** | 512 tools in `Tools/` (pyautogui, pygetwindow, UIA, win32com, mss, pytesseract, PyMuPDF, FFmpeg, Playwright, httpx) |
 | **Media** | WebRTC, Web Audio API, MediaRecorder, Opus/VP8 audio codecs |
 | **Packaging** | PyInstaller (one‑folder exe), Inno Setup 6 (installer), `nova.spec` build spec |
 
