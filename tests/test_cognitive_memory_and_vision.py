@@ -86,6 +86,71 @@ class TestCognitiveMemory(unittest.TestCase):
         self.assertGreaterEqual(counts["edges"], 1)
 
 
+    def test_recall_past_conversation_active_turns_and_dates(self) -> None:
+        import json
+        from datetime import datetime, timedelta
+
+        from Tools import episodic_memory as ep_mod
+        from Tools import nova_store
+
+        mem_file = self.tmp / "memory.json"
+        day_two_ago = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+        day_five_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+        mem_file.write_text(
+            json.dumps(
+                {
+                    "turns": [
+                        {
+                            "role": "user",
+                            "content": "Let's finalize the database migration plan",
+                            "timestamp": f"{day_two_ago}T18:10:00",
+                        },
+                        {
+                            "role": "assistant",
+                            "content": "Sure, step one is backing up nova.db",
+                            "timestamp": f"{day_two_ago}T18:10:05",
+                        },
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        nova_store.archive_memory_turns(
+            [
+                {
+                    "role": "user",
+                    "content": "Archived note about Docker compose",
+                    "timestamp": f"{day_five_ago}T10:00:00",
+                }
+            ]
+        )
+        ep_mod.episodic_memory.log_episode("Old Sprint", "Wrapped sprint review", now=(datetime.now() - timedelta(days=5)).timestamp())
+
+        prev_mem = os.environ.get("NOVA_MEMORY_PATH")
+        os.environ["NOVA_MEMORY_PATH"] = str(mem_file)
+        try:
+            # Active memory.json turn is now searchable by keyword and relative date.
+            hit_kw = asyncio.run(memory_bank.recall_past_conversation(query="migration"))
+            self.assertIn("database migration plan", hit_kw)
+
+            hit_rel = asyncio.run(memory_bank.recall_past_conversation(date="two days ago"))
+            self.assertIn("database migration plan", hit_rel)
+
+            # Archived turn and episode searchable by exact date.
+            hit_arch = asyncio.run(memory_bank.recall_past_conversation(date=day_five_ago))
+            self.assertIn("Docker compose", hit_arch)
+            self.assertIn("Old Sprint", hit_arch)
+
+            # Missing date returns a direct statement.
+            miss = asyncio.run(memory_bank.recall_past_conversation(date="2025-01-02"))
+            self.assertIn("No saved conversation records found for 2025-01-02", miss)
+        finally:
+            if prev_mem is None:
+                os.environ.pop("NOVA_MEMORY_PATH", None)
+            else:
+                os.environ["NOVA_MEMORY_PATH"] = prev_mem
+
+
 class TestVisionCacheAndWorkspaceMemory(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())

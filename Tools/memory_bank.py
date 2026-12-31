@@ -19,7 +19,7 @@ import os
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from livekit.agents import function_tool
@@ -566,9 +566,86 @@ def import_memory_bundle(bundle_b64: str, passphrase: str) -> dict[str, int]:
     return {"facts": imported_facts, "edges": imported_edges}
 
 
+_WORD_NUMS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+}
+
+
+def _resolve_date_prefix(raw_date: str, today: datetime | None = None) -> str:
+    """Normalize a date string ('YYYY-MM-DD', 'yesterday', 'two days ago', etc.) to YYYY-MM-DD."""
+    s = re.sub(r"\s+", " ", (raw_date or "").strip().lower())
+    if not s:
+        return ""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return s
+    m_dmy = re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})", s)
+    if m_dmy:
+        d, mo, y = int(m_dmy.group(1)), int(m_dmy.group(2)), int(m_dmy.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            return f"{y:04d}-{mo:02d}-{d:02d}"
+    base = today or datetime.now()
+    if s == "today":
+        return base.strftime("%Y-%m-%d")
+    if s == "yesterday":
+        return (base - timedelta(days=1)).strftime("%Y-%m-%d")
+    m_ago = re.fullmatch(r"(\d+|one|two|three|four|five|six|seven)\s+days?\s+ago", s)
+    if m_ago:
+        tok = m_ago.group(1)
+        days = int(tok) if tok.isdigit() else _WORD_NUMS[tok]
+        return (base - timedelta(days=days)).strftime("%Y-%m-%d")
+    return ""
+
+
+def _search_active_memory_turns(
+    query: str = "",
+    date_prefix: str = "",
+    limit: int = 8,
+    memory_path: str | None = None,
+) -> list[dict[str, str]]:
+    """Search active turns in memory.json (newest first), which memory_archive does not hold yet."""
+    try:
+        from prompts import _read_store
+
+        turns = _read_store(memory_path).get("turns", [])
+    except Exception:
+        return []
+    if not isinstance(turns, list):
+        return []
+    q_low = (query or "").strip().lower()
+    dp = (date_prefix or "").strip()
+    hits: list[dict[str, str]] = []
+    for t in reversed(turns):
+        if not isinstance(t, dict):
+            continue
+        role = str(t.get("role") or "")
+        if role not in ("user", "assistant"):
+            continue
+        content = str(t.get("content") or "").strip()
+        ts = str(t.get("timestamp") or "")
+        if not content:
+            continue
+        if q_low and q_low not in content.lower():
+            continue
+        if dp and not ts.startswith(dp):
+            continue
+        hits.append({"role": role, "content": content, "timestamp": ts})
+        if len(hits) >= limit:
+            break
+    return hits
+
+
 @function_tool()
-async def recall_past_conversation(query: str, limit: int = 8) -> str:
-    """Search archived older conversations and episodic story threads by keyword."""
+async def recall_past_conversation(query: str = "", limit: int = 8, date: str = "") -> str:
+    """Search recent active memory.json turns, archived older chats, and episodic stories by keyword and/or date.
+
+    `date` accepts YYYY-MM-DD, DD/MM/YYYY, 'today', 'yesterday', or 'two days ago'.
+    """
     from Tools.episodic_memory import episodic_memory
     from Tools.nova_store import search_memory_archive
     from Tools.voice_id import guest_guard_message, is_guest_blocked
@@ -576,14 +653,35 @@ async def recall_past_conversation(query: str, limit: int = 8) -> str:
     if is_guest_blocked():
         return guest_guard_message("past conversation memory")
     needle = re.sub(r"\s+", " ", (query or "")).strip()
-    if not needle:
-        return "Tell me a keyword or topic to look up from our past chats."
+    date_prefix = _resolve_date_prefix(date)
+    if date.strip() and not date_prefix:
+        return f"I couldn't understand the date '{date.strip()}'. Use YYYY-MM-DD, 'yesterday', or '2 days ago'."
+    if not needle and not date_prefix:
+        return "Tell me a keyword, topic, or date (e.g. 'yesterday', '2 days ago', or '2026-12-29') to look up."
 
     capped = max(1, min(int(limit or 8), 20))
-    episodes = episodic_memory.search_episodes(needle, limit=min(5, capped))
-    archived = search_memory_archive(needle, limit=capped)
-    if not episodes and not archived:
-        return f"I didn't find anything about '{needle}' in our older chats or story threads."
+    episodes = episodic_memory.search_episodes(needle, limit=min(5, capped), date_prefix=date_prefix)
+    active = _search_active_memory_turns(needle, date_prefix=date_prefix, limit=capped)
+    archived = search_memory_archive(needle, limit=capped, date_prefix=date_prefix)
+
+    # Deduplicate overlapping active/archive turns while preserving newest-first order.
+    seen: set[tuple[str, str, str]] = set()
+    turns: list[dict[str, str]] = []
+    for hit in active + archived:
+        key = (hit["role"], hit.get("timestamp", "")[:19], hit["content"][:120])
+        if key in seen:
+            continue
+        seen.add(key)
+        turns.append(hit)
+        if len(turns) >= capped:
+            break
+
+    if not episodes and not turns:
+        if date_prefix and needle:
+            return f"No saved conversation records found for '{needle}' on {date_prefix}."
+        if date_prefix:
+            return f"No saved conversation records found for {date_prefix}."
+        return f"No saved conversation records found for '{needle}'."
 
     lines: list[str] = []
     if episodes:
@@ -592,9 +690,9 @@ async def recall_past_conversation(query: str, limit: int = 8) -> str:
             lines.append(
                 f"- ({ep['date_str']}, {ep['status']}) {ep['topic']}: {ep['summary']}"
             )
-    if archived:
-        lines.append("Older chat mentions:")
-        for hit in archived:
+    if turns:
+        lines.append("Saved chat turns:")
+        for hit in turns:
             who = "You" if hit["role"] == "user" else "Nova"
             when = hit["timestamp"][:10] if hit.get("timestamp") else "earlier"
             lines.append(f"- ({when}) {who}: {hit['content'][:180]}")

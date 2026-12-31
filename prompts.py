@@ -655,7 +655,7 @@ def build_agent_instruction(
             else None
         )
         human_ctx = _hc.build_human_context(
-            is_greeting=bool(greeting_context),
+            is_greeting=False,
             mood=_h_mood,
             intensity=_h_int,
             emotion_engine_obj=emotion_engine_obj,

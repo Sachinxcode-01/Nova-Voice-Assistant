@@ -262,18 +262,33 @@ def archive_memory_turns(turns: list[dict[str, Any]]) -> int:
     return len(rows)
 
 
-def search_memory_archive(query: str, limit: int = 10) -> list[dict[str, str]]:
-    """Search archived older conversation turns by keyword (newest first)."""
+def search_memory_archive(
+    query: str = "",
+    limit: int = 10,
+    date_prefix: str = "",
+) -> list[dict[str, str]]:
+    """Search archived older conversation turns by keyword and/or YYYY-MM-DD date (newest first)."""
     needle = (query or "").strip()
-    if not needle:
+    dp = (date_prefix or "").strip()
+    if not needle and not dp:
         return []
     capped = max(1, min(int(limit or 10), 50))
+    clauses: list[str] = []
+    params: list[Any] = []
+    if needle:
+        clauses.append("content LIKE ?")
+        params.append(f"%{needle}%")
+    if dp:
+        clauses.append("ts LIKE ?")
+        params.append(f"{dp}%")
+    sql = (
+        "SELECT role, content, ts FROM memory_archive WHERE "
+        + " AND ".join(clauses)
+        + " ORDER BY id DESC LIMIT ?"
+    )
+    params.append(capped)
     with _LOCK, contextlib.closing(connect()) as con:
-        rows = con.execute(
-            "SELECT role, content, ts FROM memory_archive "
-            "WHERE content LIKE ? ORDER BY id DESC LIMIT ?",
-            (f"%{needle}%", capped),
-        ).fetchall()
+        rows = con.execute(sql, tuple(params)).fetchall()
     return [
         {"role": str(r[0]), "content": str(r[1]), "timestamp": str(r[2])}
         for r in rows

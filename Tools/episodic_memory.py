@@ -163,20 +163,35 @@ class EpisodicMemory:
             )
             return bool(cur.rowcount and cur.rowcount > 0)
 
-    def search_episodes(self, query: str, limit: int = 5) -> list[dict[str, str]]:
-        """Search episodic story threads (open and resolved) by keyword."""
+    def search_episodes(
+        self,
+        query: str = "",
+        limit: int = 5,
+        date_prefix: str = "",
+    ) -> list[dict[str, str]]:
+        """Search episodic story threads (open and resolved) by keyword and/or YYYY-MM-DD date."""
         needle = _normalize_topic(query).lower()
-        if not needle:
+        dp = (date_prefix or "").strip()
+        if not needle and not dp:
             return []
         _ensure_table()
         capped = max(1, min(int(limit or 5), 20))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if needle:
+            clauses.append("(LOWER(topic) LIKE ? OR LOWER(summary) LIKE ?)")
+            params.extend((f"%{needle}%", f"%{needle}%"))
+        if dp:
+            clauses.append("date_str LIKE ?")
+            params.append(f"{dp}%")
+        sql = (
+            "SELECT date_str, status, topic, summary FROM episodic_stories WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY created_at DESC LIMIT ?"
+        )
+        params.append(capped)
         with _LOCK, contextlib.closing(connect()) as con:
-            rows = con.execute(
-                "SELECT date_str, status, topic, summary FROM episodic_stories "
-                "WHERE LOWER(topic) LIKE ? OR LOWER(summary) LIKE ? "
-                "ORDER BY created_at DESC LIMIT ?",
-                (f"%{needle}%", f"%{needle}%", capped),
-            ).fetchall()
+            rows = con.execute(sql, tuple(params)).fetchall()
         return [
             {
                 "date_str": str(r[0]),
