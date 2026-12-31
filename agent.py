@@ -380,12 +380,14 @@ from Tools.create_folder import (
     open_path_in_explorer,
     rename_item,
 )
-from Tools.camera_analysis import camera_analysis
+from Tools.camera_analysis import camera_analysis, deep_object_analysis
 from Tools.screen_analyzer import (
     analyze_screen,
+    analyze_screen_code,
     read_screen_text,
     describe_screen,
     check_for_errors,
+    understand_screen_context,
     list_available_models,
     switch_vision_model,
     set_capture_region,
@@ -1009,14 +1011,17 @@ class UltimateAdvancedNova(Agent):
             create_here,
             # Vision & screen intelligence
             analyze_screen,
+            analyze_screen_code,
             read_screen_text,
             describe_screen,
             check_for_errors,
+            understand_screen_context,
             list_available_models,
             switch_vision_model,
             set_capture_region,
             clear_capture_region,
             camera_analysis,
+            deep_object_analysis,
             verify_user_claim,
             analyze_local_image,
             extract_text_from_image,

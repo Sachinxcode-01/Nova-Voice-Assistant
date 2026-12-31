@@ -27,6 +27,15 @@ _PACK_RULES: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
     ("antigravity", lambda n: n.startswith("antigravity_")),
     ("github", lambda n: n.startswith("github_")),
     (
+        "vision",
+        lambda n: n
+        in {
+            "deep_object_analysis",
+            "analyze_screen_code",
+            "understand_screen_context",
+        },
+    ),
+    (
         "excel",
         lambda n: n
         in {

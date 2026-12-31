@@ -971,6 +971,37 @@ async def camera_analysis(query: str) -> str:
     return await _analyzer.run_with_ui(query)
 
 
+def _build_deep_object_prompt(focus: str = "") -> str:
+    extra = (focus or "").strip()[:240]
+    focus_line = f"User focus: {extra}\n" if extra else ""
+    return (
+        "Analyze the main object(s) physically visible in this webcam photo beyond simple identification.\n"
+        f"{focus_line}"
+        "Respond concisely with these sections:\n"
+        "1. Identity & Context — what it is, likely material/category/condition if clearly visible, and typical use case. "
+        "Explicitly state uncertainty if fine labels, model numbers, or small defects are unreadable.\n"
+        "2. Care & Maintenance — practical cleaning, storage, handling, or upkeep instructions.\n"
+        "3. Usage Tips — 2-3 helpful tips or common mistakes to avoid.\n"
+        "4. Safety Notes — only if relevant (electronics, sharp tools, chemicals, food, plants, medicine); never fabricate specs."
+    )
+
+
+@function_tool()
+async def deep_object_analysis(focus: str = "") -> str:
+    """
+    Capture a webcam photo and perform deep object analysis: identity, context,
+    care/maintenance instructions, usage tips, and relevant safety notes.
+    ONLY call when the user explicitly asks to inspect a physical object via webcam.
+
+    Args:
+        focus: Optional question or aspect to focus on (e.g. 'how to clean it', 'is this plant healthy').
+    """
+    from Tools.human_core import human_core
+
+    human_core.on_tool_start("deep_object_analysis", {"focus": focus})
+    return await _analyzer.run_with_ui(_build_deep_object_prompt(focus))
+
+
 @function_tool()
 async def list_available_models() -> str:
     """List all models available in local Ollama installation."""

@@ -1324,6 +1324,81 @@ async def check_for_errors() -> str:
     )
 
 
+_CODE_GOAL_INSTRUCTIONS: Dict[str, str] = {
+    "bugs": "Prioritize syntax errors, runtime bugs, off-by-one/null issues, and exact fixes.",
+    "optimize": "Prioritize time/space complexity improvements, redundant work, and cleaner idioms.",
+    "explain": "Briefly explain what the visible code does, its data flow, and any subtle gotchas.",
+    "refactor": "Suggest minimal structural improvements for readability and maintainability.",
+    "review": "Cover both active bugs/errors and the highest-impact optimizations or refactorings.",
+}
+
+
+def _build_code_assistant_prompt(goal: str = "review") -> str:
+    raw = (goal or "review").strip().lower()
+    mode = raw if raw in _CODE_GOAL_INSTRUCTIONS else "review"
+    extra = (
+        ""
+        if raw in _CODE_GOAL_INSTRUCTIONS or not raw
+        else f"Additional user goal: {goal.strip()[:200]}\n"
+    )
+    return (
+        "Act as a senior code reviewer inspecting the code visible on this screen.\n"
+        f"Mode: {mode}. {_CODE_GOAL_INSTRUCTIONS[mode]}\n"
+        f"{extra}"
+        "Respond concisely with:\n"
+        "1. Scope — language, file/tab name if visible, and note explicitly if lines are truncated or scrolled off-screen.\n"
+        "2. Bugs / Errors — quote exact visible line(s) for any real bugs or compiler/linter squiggles; distinguish code diffs from active crashes.\n"
+        "3. Optimizations & Fixes — numbered high-value improvements with short drop-in snippets and 1-line rationale each.\n"
+        "Do NOT invent unseen imports, functions, or surrounding context."
+    )
+
+
+def _build_screen_context_prompt(task: str = "") -> str:
+    extra = (task or "").strip()[:240]
+    task_line = f"User goal: {extra}\n" if extra else ""
+    return (
+        "Analyze the spatial and functional relationships between elements visible on this screen "
+        "to support smarter automation (read-only analysis — do not claim actions were executed).\n"
+        f"{task_line}"
+        "Respond concisely with:\n"
+        "1. Layout & Active Context — active window, secondary panes/tabs/dialogs/terminals, and current state.\n"
+        "2. Element Relationships — how visible elements connect (e.g., terminal error -> editor line, form field -> validation message, source -> destination pane).\n"
+        "3. Suggested Next Steps — short ordered automation plan naming the target app/UI control and why. "
+        "Flag any irreversible actions (delete, send, pay, push) as requiring user confirmation.\n"
+        "If nothing relevant to the user goal is visible, state that clearly."
+    )
+
+
+@function_tool()
+async def analyze_screen_code(goal: str = "review") -> str:
+    """
+    Analyze code currently open on screen to spot bugs/errors, suggest optimizations,
+    and provide concise drop-in fixes.
+
+    Args:
+        goal: Focus mode ('review', 'bugs', 'optimize', 'explain', 'refactor') or a short custom goal.
+    """
+    from Tools.human_core import human_core
+
+    human_core.on_tool_start("analyze_screen_code", {"goal": goal})
+    return await _analyzer.run(_build_code_assistant_prompt(goal))
+
+
+@function_tool()
+async def understand_screen_context(task: str = "") -> str:
+    """
+    Interpret how different elements, panes, and windows on screen relate to each other
+    and propose a read-only next-step automation plan.
+
+    Args:
+        task: Optional user objective to tailor the element relationships and next steps.
+    """
+    from Tools.human_core import human_core
+
+    human_core.on_tool_start("understand_screen_context", {"task": task})
+    return await _analyzer.run(_build_screen_context_prompt(task))
+
+
 @function_tool()
 async def list_available_models() -> str:
     """List available screen vision engines (OpenRouter, Gemini Vision, local Ollama)."""
