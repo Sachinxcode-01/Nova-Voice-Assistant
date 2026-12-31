@@ -22,7 +22,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from Tools.nova_store import kv_get, kv_set
 
@@ -31,7 +31,7 @@ _PERSIST_TTL_S = 2700.0  # 45 min emotional memory window before full decay
 _VOICE_TONE_TTL_S = 18.0  # Acoustic voice tone stays fresh for one turn window
 
 # Positive/negative valence scores used to compute trajectory & room continuity.
-_VALENCE: Dict[str, float] = {
+_VALENCE: dict[str, float] = {
     "excited": 1.0,
     "happy": 0.8,
     "proud": 0.85,
@@ -64,7 +64,7 @@ _CRISIS_RE = re.compile(
     r"marna\s+chaht\w*|jeena\s+nahi|zindagi\s+khatam|"
     r"saayabeku|badukabeda)\b|"
     r"(?:मरना\s*चाहता|मरना\s*चाहती|जीना\s*नहीं|आत्महत्या|ಸಾಯಬೇಕು|ಆತ್ಮಹತ್ಯೆ))",
-    re.I,
+    re.IGNORECASE,
 )
 
 _HONESTY_RE = re.compile(
@@ -76,11 +76,11 @@ _HONESTY_RE = re.compile(
     r"nijavaagi\s+heli|nija\s+heli|sathya\s+helu|thappu\s+maadidna)\b|"
     r"(?:सच\s*बता|सच\s*बोल|ईमानदारी\s*से|गलत\s*हूँ\s*क्या|"
     r"ನಿಜ\s*ಹೇಳಿ|ಸತ್ಯ\s*ಹೇಳಿ|ತಪ್ಪು\s*ಮಾಡಿದ್ನಾ))",
-    re.I,
+    re.IGNORECASE,
 )
 
 # Maps moods to the core human voice stance requested across conversations.
-_MOOD_PILLAR: Dict[str, str] = {
+_MOOD_PILLAR: dict[str, str] = {
     "heartbreak": "comforting",
     "sad": "comforting",
     "lonely": "comforting",
@@ -97,7 +97,7 @@ _MOOD_PILLAR: Dict[str, str] = {
     "playful": "celebration",
 }
 
-_PILLAR_GUIDANCE: Dict[str, str] = {
+_PILLAR_GUIDANCE: dict[str, str] = {
     "empathy": "Empathy — reflect what they feel genuinely in a warm, attentive voice before giving advice.",
     "comforting": "Comforting — soften your voice, slow down, leave calm pauses, and stay reassuringly present without clichés.",
     "celebration": "Celebration — bring genuine smiling warmth and lively clarity; celebrate their win and effort like a real friend.",
@@ -106,7 +106,7 @@ _PILLAR_GUIDANCE: Dict[str, str] = {
 }
 
 # Each entry: (mood, base_weight, compiled_regex).
-_EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
+_EMOTION_PATTERNS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
     (
         "heartbreak",
         1.0,
@@ -116,7 +116,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"dil\s+toot|dhoka|dhokha|chod\s+ke\s+chali|chhod\s+ke\s+chala|"
             r"hrudaya\s+odedu)\b|"
             r"(?:दिल\s*टूट|धोखा|ब्रेकअप|ಹೃದಯ\s*ಒಡೆ|ಬ್ರೇಕಪ್))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -133,7 +133,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"bejar\s+agtide|thumba\s+bejaar|kasta\s+aagtide|manasilla|manasige\s+kasta|sari\s+illa)\b|"
             r"(?:उदास|दुखी|दुःख|रो\s*रहा|रो\s*रही|बुरा\s*लग|मूड\s*ऑफ|हार\s*गया|"
             r"ಬೇಜಾರು|ದುಃಖ|ಅಳುತ್ತಿದ್ದೀನಿ|ಮನಸ್ಸಿಗೆ\s*ಕಷ್ಟ|ಚೆನ್ನಾಗಿಲ್ಲ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -146,7 +146,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"obba(?:ne|le)|ontitana|yaaru\s+illa)\b|"
             r"(?:अकेला|अकेली|अकेलापन|तन्हा|कोई\s*नहीं|याद\s*आ\s*रही|"
             r"ಒಬ್ಬನೇ|ಒಬ್ಬಳೇ|ಒಂಟಿತನ|ಯಾರೂ\s*ಇಲ್ಲ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -159,7 +159,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"dar\s+lag|ghabrahat|ghabra\s+rah|chinta|fatt\s+rahi|dil\s+dhadak\s+raha|tension\s+ho|"
             r"bhaya|bhayavagutte|bhaya\s+aagtide|gabarike)\b|"
             r"(?:डर\s*लग|घबराहट|घबरा\s*रहा|चिंता|टेंशन|ಭಯ|ಗಾಬರಿ|ಚಿಂತೆ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -174,7 +174,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"kopa|kopavagutte|thale\s+ketta|tala\s+ketide|sari\s+agalla|saaku\s+appa)\b|"
             r"(?:गुस्सा|दिमाग\s*खराब|बकवास|चिढ़|परेशान\s*हो\s*गया|"
             r"ಕೋಪ|ತಲೆ\s*ಕೆಟ್ಟಿದೆ|ಸಾಕು\s*ಪ್ಪಾ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -190,7 +190,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"sustu|sustagide|thale\s+novu|tala\s+novu|nidde\s+bar|nidde\s+bartilla|tumba\s+kelasa)\b|"
             r"(?:थक\s*गया|थक\s*गई|बहुत\s*थक|परेशान|सिर\s*दर्द|तनाव|नींद|"
             r"ಸುಸ್ತು|ತಲೆನೋವು|ಒತ್ತಡ|ನಿದ್ದೆ\s*ಬರ್ತಿಲ್ಲ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -204,7 +204,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"maza\s+aa\s+gaya|kamaal\s+ho\s+gaya|bhai\s+jeet\s+gaye|khushi\s+se|"
             r"super\s+kushi|khushi\s+agide|sakkath|benki|mast\s+news)\b|"
             r"(?:मज़ा\s*आ\s*गया|कमाल\s*हो\s*गया|जीत\s*गए|बहुत\s*खुशी|ಸಖತ್|ಬೆಂಕಿ|ತುಂಬಾ\s*ಖುಷಿ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -217,7 +217,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"kar\s+dikha|kar\s+liya|pass\s+ho\s+gaya|pass\s+ho\s+gayi|himmat|josh|"
             r"maadi\s+mugisde|pass\s+aade|dhairya)\b|"
             r"(?:कर\s*दिखाया|पास\s*हो\s*गया|हिम्मत|जोश|ಮಾಡಿ\s*ಮುಗಿಸಿದೆ|ಪಾಸ್\s*ಆದೆ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -230,7 +230,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"khush|badiya|badhiya|bahut\s+accha|achha\s+lag|accha\s+lag|mast\s+mood|"
             r"kushi|khushi|chennagide|chennagiddini|khushiyagide)\b|"
             r"(?:खुश|बढ़िया|बहुत\s*अच्छा|अच्छा\s*लग|मस्त|ಖುಷಿ|ಚೆನ್ನಾಗಿದೆ|ಸಂತೋಷ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -242,7 +242,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"mazaak|mazak|hasi|hasaa|chutkula|troll|masti|"
             r"tamase|nagis|jok\w*|kalai)\b|"
             r"(?:मज़ाक|मस्ती|हंसी|जोक|चुटकुला|ತಮಾಷೆ|ನಗು|ಜೋಕ್))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -256,7 +256,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"tu\s+best\s+hai|tum\s+best\s+ho|"
             r"dhanyavada|tumba\s+thanks|olle\s+dost|neeve\s+best)\b|"
             r"(?:शुक्रिया|धन्यवाद|प्यारा|अच्छा\s*दोस्त|ಧನ್ಯವಾದ|ತುಂಬಾ\s*ಥ್ಯಾಂಕ್ಸ್))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -268,7 +268,7 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
             r"samajh\s+nahi|palle\s+nahi\s+pad|sir\s+ke\s+upar\s+se|confuse\s+ho|pata\s+nahi\s+kya|"
             r"artha\s+agti\s*illa|artha\s+agalla|yenu\s+artha\s+aagtilla|gottagti\s*illa|gondala)\b|"
             r"(?:समझ\s*नहीं|पता\s*नहीं\s*क्या|कन्फ्यूज़|ಅರ್ಥ\s*ಆಗ್ತಿಲ್ಲ|ಗೊತ್ತಾಗ್ತಿಲ್ಲ|ಗೊಂದಲ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
 )
@@ -276,11 +276,11 @@ _EMOTION_PATTERNS: Tuple[Tuple[str, float, re.Pattern[str]], ...] = (
 _NEGATION_RE = re.compile(
     r"(?:\b(?:not|never|no\s+longer|don'?t\s+feel|didn'?t\s+feel|isn'?t|aren'?t|ain'?t|"
     r"not\s+even|nahi|nahin|mat|illa)\b|नहीं|ಇಲ್ಲ)",
-    re.I,
+    re.IGNORECASE,
 )
 
 # Maps UI VoiceToneAnalyzer moods onto our unified taxonomy.
-_VOICE_MOOD_MAP: Dict[str, str] = {
+_VOICE_MOOD_MAP: dict[str, str] = {
     "neutral": "neutral",
     "calm": "calm",
     "happy": "happy",
@@ -302,14 +302,14 @@ _MASKING_RE = re.compile(
     r"sab\s+theek\s+hai|main\s+theek\s+hoon|kuch\s+nahi|chalta\s+hai|"
     r"parvaag?illa|yenu\s+illa|naan\s+sari)\b|"
     r"(?:सब\s*ठीक\s*है|मैं\s*ठीक\s*हूँ|कुछ\s*नहीं|परवागिल्ला|ಏನೂ\s*ಇಲ್ಲ|ಪರ್ವಾಗಿಲ್ಲ))",
-    re.I,
+    re.IGNORECASE,
 )
 
 _HESITATION_RE = re.compile(
     r"(?:\.{2,}|…|(?:^|[\s,])(?:uh+|um+|er+|hmm+|well+|i\s+guess|i\s+suppose|"
     r"maybe|sort\s+of|kind\s+of|i\s+don'?t\s+know|not\s+sure\s+if|"
     r"pata\s+nahi|shayed|bas\s+aise\s+hi|gottilla|eno\s+heli)\b)",
-    re.I,
+    re.IGNORECASE,
 )
 
 _SARCASM_RE = re.compile(
@@ -317,18 +317,18 @@ _SARCASM_RE = re.compile(
     r"yeah\s+right|sure,?\s+whatever|love\s+that\s+for\s+me|just\s+what\s+i\s+needed|"
     r"thanks\s+for\s+nothing|brilliant,?\s+another|awesome,?\s+another|fantastic,?\s+another|"
     r"wah,?\s+kya\s+baat\s+hai|bahut\s+badhiya\s+(?:hua|gaya)|super\s+kelsa\s+madide)\b)",
-    re.I,
+    re.IGNORECASE,
 )
 
 _SARCASM_NEG_CONTEXT_RE = re.compile(
     r"\b(?:error|bug|crash\w*|fail\w*|broke\w*|broken|late|stuck|lost|again|another|mess\w*|wrong|ruined|worst|dead|down)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 _ELONGATED_RE = re.compile(r"([a-zA-Z])\1{2,}")
 
 # Dynamic speech pacing directives hooked directly into Gemini Live delivery.
-DYNAMIC_PACING_RULES: Dict[str, str] = {
+DYNAMIC_PACING_RULES: dict[str, str] = {
     "excited": "bright, warm, energetic tone — still unhurried, clear, and never rushed",
     "proud": "warm, bright, confident, unhurried pace with genuine buoyant energy",
     "happy": "lightly upbeat, warm, relaxed natural pace — never rapid-fire",
@@ -347,7 +347,7 @@ DYNAMIC_PACING_RULES: Dict[str, str] = {
 }
 
 # Voice delivery and empathy guidance per mood (NEVER spoken aloud as tags).
-EMOTION_PROFILES: Dict[str, Dict[str, str]] = {
+EMOTION_PROFILES: dict[str, dict[str, str]] = {
     "heartbreak": {
         "voice": "very soft, hushed, gentle, close, noticeably slower with unhurried comforting pauses",
         "style": "Be deeply tender and present. Acknowledge the pain plainly before anything else — no silver linings, no rushing to fix it, no clichés. Let them feel heard; softly offer company or ask if they want to talk or hear a comforting song.",
@@ -442,7 +442,7 @@ class EmotionSnapshot:
     acoustic_hint: str = ""
     crisis: bool = False
     honesty_requested: bool = False
-    undertones: Tuple[str, ...] = ()
+    undertones: tuple[str, ...] = ()
     transition_note: str = ""
     care_offer_due: bool = False
     updated_at: float = field(default_factory=time.time)
@@ -452,7 +452,7 @@ class EmotionSnapshot:
             return "honesty"
         return _MOOD_PILLAR.get(self.mood, "")
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "mood": self.mood,
             "intensity": self.intensity,
@@ -470,7 +470,7 @@ class EmotionSnapshot:
             "updated_at": round(self.updated_at, 2),
         }
 
-    def signature(self) -> Tuple[str, str, str, bool, bool, bool, Tuple[str, ...], bool]:
+    def signature(self) -> tuple[str, str, str, bool, bool, bool, tuple[str, ...], bool]:
         return (
             self.mood,
             self.intensity,
@@ -483,7 +483,7 @@ class EmotionSnapshot:
         )
 
 
-def _is_late_night(hour: Optional[int] = None) -> bool:
+def _is_late_night(hour: int | None = None) -> bool:
     h = datetime.now().hour if hour is None else int(hour)
     return 0 <= h < 5
 
@@ -526,15 +526,16 @@ def is_negated_around(
     """Shared negation window check across English, Hindi/Hinglish, and Kannada."""
     before = text[max(0, match_start - 18) : match_start]
     after = text[match_end : min(len(text), match_end + 14)]
-    if _NEGATION_RE.search(before):
-        if not re.search(r"\b(?:only|just)\s*$", before.strip(), re.I):
-            return True
+    if _NEGATION_RE.search(before) and not re.search(
+        r"\b(?:only|just)\s*$", before.strip(), re.IGNORECASE
+    ):
+        return True
     after_pat = (
         rf"^\s*(?:nahi|nahin|mat|illa|{extra_after}|नहीं|ಇಲ್ಲ)\b"
         if extra_after
         else r"^\s*(?:nahi|nahin|mat|illa|नहीं|ಇಲ್ಲ)\b"
     )
-    if re.match(after_pat, after, re.I):
+    if re.match(after_pat, after, re.IGNORECASE):
         return True
     return False
 
@@ -554,12 +555,12 @@ def detect_undertone(
     voice_conf: float = 0.0,
     pitch_var: float = 0.0,
     prev_mood: str = "neutral",
-) -> Tuple[str, ...]:
+) -> tuple[str, ...]:
     """Detect non-literal verbal undertones: suppressed feelings, hesitation, sarcasm."""
     raw = " ".join((text or "").split()).strip()
     if not raw:
         return ()
-    cues: List[str] = []
+    cues: list[str] = []
     heavy_voice = voice_mood in _NEGATIVE_MOODS and voice_conf >= 0.45
     flat_voice = 0.0 < pitch_var < 1.3
     prev_neg = prev_mood in _NEGATIVE_MOODS
@@ -588,7 +589,7 @@ def _compute_transition_note(prev_mood: str, curr_mood: str) -> str:
     return ""
 
 
-def detect_text_emotion(text: str) -> Tuple[str, float, bool]:
+def detect_text_emotion(text: str) -> tuple[str, float, bool]:
     """Return (mood, confidence_score, crisis_flag) for a single text utterance."""
     raw = " ".join((text or "").split()).strip()
     if not raw or len(raw) < 2:
@@ -634,7 +635,7 @@ def detect_text_emotion(text: str) -> Tuple[str, float, bool]:
     return best_mood, best_score, False
 
 
-def _compute_trajectory(history: List[Tuple[float, str, float]]) -> str:
+def _compute_trajectory(history: list[tuple[float, str, float]]) -> str:
     """Compare recent turns against the latest mood to describe the emotional arc."""
     if len(history) < 2:
         return "steady"
@@ -659,7 +660,7 @@ def _describe_acoustic_hint(rms: float, duration_s: float) -> str:
     """Translate raw mic loudness/duration into a subtle vocal cue (never a guessy mood)."""
     if rms <= 0.0:
         return ""
-    parts: List[str] = []
+    parts: list[str] = []
     if rms < 0.04:
         parts.append("speaking softly/quietly — soften your volume and pace to match")
     elif rms >= 0.16:
@@ -675,13 +676,13 @@ class EmotionEngine:
     def __init__(self, persist: bool = True) -> None:
         self._persist = persist
         self._lock = threading.Lock()
-        self._history: deque[Tuple[float, str, float]] = deque(maxlen=8)
-        self._last_voice_tone: Optional[Dict[str, Any]] = None
+        self._history: deque[tuple[float, str, float]] = deque(maxlen=8)
+        self._last_voice_tone: dict[str, Any] | None = None
         self._last_acoustic_hint: str = ""
         self._last_text_key: str = ""
         self._last_text_at: float = 0.0
         self._neg_streak_turns: int = 0
-        self._neg_since: Optional[float] = None
+        self._neg_since: float | None = None
         self._last_care_offer_at: float = -1e9
         self._current = EmotionSnapshot(late_night=_is_late_night())
         if persist:
@@ -735,8 +736,8 @@ class EmotionEngine:
         pitch_hz: float = 0.0,
         speech_rate: float = 0.0,
         pitch_var: float = 0.0,
-        now: Optional[float] = None,
-    ) -> Tuple[EmotionSnapshot, bool]:
+        now: float | None = None,
+    ) -> tuple[EmotionSnapshot, bool]:
         """Update acoustic voice-tone cue from UI VoiceToneAnalyzer.
 
         `confidence` and `energy` accept either 0..1 floats or 0..100 percentages.
@@ -760,7 +761,7 @@ class EmotionEngine:
                 "pitch_var": pvar,
                 "at": ts,
             }
-            hints: List[str] = []
+            hints: list[str] = []
             if 0 < energy_norm < 0.22:
                 hints.append("quiet/soft voice — lower your energy and soften your delivery")
             elif energy_norm >= 0.72:
@@ -804,7 +805,7 @@ class EmotionEngine:
         self,
         rms: float,
         duration_s: float = 0.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> None:
         """Record lightweight raw PCM mic energy/duration hint (never invents a mood)."""
         hint = _describe_acoustic_hint(float(rms or 0.0), float(duration_s or 0.0))
@@ -814,12 +815,19 @@ class EmotionEngine:
             if now is not None and hint:
                 self._current.updated_at = float(now)
 
+    def has_recent_voice_tone(self, max_age_s: float = 10.0, now: float | None = None) -> bool:
+        """True if a live voice-tone observation arrived within `max_age_s`."""
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            vt = self._last_voice_tone
+            return bool(vt is not None and (ts - float(vt.get("at") or 0.0)) <= max_age_s)
+
     def observe_text(
         self,
         text: str,
-        now: Optional[float] = None,
-        hour: Optional[int] = None,
-    ) -> Tuple[EmotionSnapshot, bool]:
+        now: float | None = None,
+        hour: int | None = None,
+    ) -> tuple[EmotionSnapshot, bool]:
         """Fuse verbal emotion detection with any fresh voice-tone signal.
 
         Returns `(snapshot, changed)` where `changed` indicates whether Nova's
@@ -864,10 +872,14 @@ class EmotionEngine:
                     # Voice tone agrees with words — boost confidence!
                     conf = min(1.0, conf + vt_conf * 0.25)
                     source = "fused"
-                elif vt_fresh and vt_mood in ("stressed", "anxious", "sad", "tired", "frustrated") and text_mood in ("happy", "calm"):
+                elif (
+                    vt_fresh
+                    and vt_mood in ("stressed", "anxious", "sad", "tired", "frustrated")
+                    and text_mood in ("happy", "calm")
+                    and vt_conf >= 0.68
+                ):
                     # Words sound polite/okay, voice sounds heavy — soften subtly toward concern.
-                    if vt_conf >= 0.68:
-                        mood, conf, source = vt_mood, max(0.55, vt_conf), "fused"
+                    mood, conf, source = vt_mood, max(0.55, vt_conf), "fused"
             elif "suppressed" in undertones and vt_fresh and vt_mood in _NEGATIVE_MOODS:
                 mood, conf, source = vt_mood, max(0.55, vt_conf), "fused"
             elif "suppressed" in undertones and prev_mood in _NEGATIVE_MOODS and prev_age < 240.0:
@@ -1038,3 +1050,159 @@ class EmotionEngine:
                 "friend, family member, or a local crisis helpline right away."
             )
         return "\n".join(lines)
+
+
+class AudioProsodyEstimator:
+    """Backend NumPy prosody analyzer mirroring `nova_ui/src/lib/voiceTone.ts`.
+
+    Estimates pitch (Hz), pitch variability (semitones), speech rate (peaks/s),
+    energy, and mood from raw PCM frames when no UI VoiceToneAnalyzer is active.
+    """
+
+    def __init__(self, window_s: float = 2.8, max_frames: int = 40) -> None:
+        self._window_s = window_s
+        self._frames: deque[tuple[float, float, float, float, float]] = deque(maxlen=max_frames)
+        self._last_speech_at: float = 0.0
+
+    def reset(self) -> None:
+        self._frames.clear()
+        self._last_speech_at = 0.0
+
+    @staticmethod
+    def estimate_pitch(samples: Any, sample_rate: int) -> tuple[float, float]:
+        """Normalized autocorrelation pitch estimator returning `(pitch_hz, clarity)`."""
+        import numpy as np
+
+        arr = np.asarray(samples, dtype=np.float32)
+        n = min(arr.size, 2048)
+        if n < 256 or sample_rate <= 0:
+            return 0.0, 0.0
+        seg = arr[:n]
+        seg = seg - float(np.mean(seg))
+        rms = float(np.sqrt(np.mean(seg * seg)))
+        if rms < 0.006:
+            return 0.0, 0.0
+        min_lag = max(2, int(sample_rate / 420))
+        max_lag = min(int(sample_rate / 70), (n // 2) - 1)
+        if max_lag <= min_lag:
+            return 0.0, 0.0
+
+        # FFT autocorrelation is ~10x faster than Python lag loops on 16k/48k PCM.
+        fft_size = 1 << (2 * n - 1).bit_length()
+        spec = np.fft.rfft(seg, n=fft_size)
+        ac = np.fft.irfft(spec * np.conj(spec), n=fft_size)[: max_lag + 1]
+        energy0 = float(ac[0])
+        if energy0 <= 1e-9:
+            return 0.0, 0.0
+        corr = ac[min_lag : max_lag + 1] / energy0
+        max_corr = float(np.max(corr))
+        if max_corr < 0.28:
+            return 0.0, max(0.0, max_corr)
+
+        strong = max_corr * 0.88
+        best_lag = 0
+        for idx in range(1, corr.size - 1):
+            v = float(corr[idx])
+            if v >= strong and v >= float(corr[idx - 1]) and v >= float(corr[idx + 1]):
+                best_lag = idx + min_lag
+                break
+        if best_lag == 0:
+            best_lag = int(np.argmax(corr)) + min_lag
+        return float(sample_rate) / max(1, best_lag), min(1.0, max_corr)
+
+    def push(
+        self,
+        samples: Any,
+        sample_rate: int,
+        now: float | None = None,
+    ) -> dict[str, Any] | None:
+        """Push one normalized float32 (-1..1) PCM frame; return mood telemetry dict or None."""
+        import numpy as np
+
+        ts = time.time() if now is None else float(now)
+        arr = np.asarray(samples, dtype=np.float32)
+        if arr.size == 0:
+            return None
+        rms = float(np.sqrt(np.mean(arr * arr)))
+        speaking = rms > 0.011
+        if speaking:
+            self._last_speech_at = ts
+        signs = np.signbit(arr)
+        zcr = float(np.count_nonzero(signs[1:] != signs[:-1])) / max(1, arr.size)
+        pitch_hz, clarity = self.estimate_pitch(arr, sample_rate) if speaking else (0.0, 0.0)
+        self._frames.append((ts, rms, pitch_hz, clarity, zcr))
+        cutoff = ts - self._window_s
+        while self._frames and self._frames[0][0] < cutoff:
+            self._frames.popleft()
+        if not speaking and ts - self._last_speech_at > 0.9:
+            return None
+
+        active = [f for f in self._frames if f[1] > 0.011]
+        if len(active) < 3:
+            return None
+
+        avg_rms = sum(f[1] for f in active) / len(active)
+        energy = max(0.0, min(1.0, avg_rms / 0.085))
+        zcr_n = max(0.0, min(1.0, (sum(f[4] for f in active) / len(active)) / 0.12))
+        voiced = [f for f in active if 65.0 < f[2] < 460.0 and f[3] > 0.3]
+        med_pitch = float(np.median([f[2] for f in voiced])) if len(voiced) >= 2 else 0.0
+        pitch_var = 0.0
+        if med_pitch > 0.0:
+            semi = 12.0 * np.log2(np.asarray([f[2] for f in voiced], dtype=np.float32) / med_pitch)
+            pitch_var = float(np.std(semi))
+
+        peaks = 0
+        last_peak = 0.0
+        for f in active:
+            if f[1] > avg_rms * 1.1 and f[0] - last_peak > 0.13:
+                peaks += 1
+                last_peak = f[0]
+        span = max(0.8, active[-1][0] - active[0][0])
+        rate = peaks / span
+
+        high_e, low_e = energy > 0.55, energy < 0.28
+        med_e = 0.28 <= energy <= 0.55
+        high_p = med_pitch > 175.0
+        low_p = 0.0 < med_pitch < 120.0
+        wide_v = pitch_var > 2.4
+        flat_v = med_pitch > 0.0 and pitch_var < 1.3
+        fast_r, slow_r = rate > 4.4, rate < 2.6
+        med_r = 2.6 <= rate <= 4.4
+
+        mood = "neutral"
+        if high_e and zcr_n > 0.5 and (wide_v or fast_r or pitch_var > 1.6):
+            mood = "angry"
+        elif med_e and fast_r and zcr_n > 0.4 and pitch_var > 1.6:
+            mood = "frustrated"
+        elif high_e and (high_p or wide_v) and fast_r:
+            mood = "excited"
+        elif energy > 0.34 and (high_p or wide_v):
+            mood = "happy"
+        elif energy > 0.36 and fast_r and zcr_n > 0.42:
+            mood = "stressed"
+        elif low_e and slow_r and flat_v and (energy < 0.2 or pitch_var < 0.9):
+            mood = "tired"
+        elif low_e and (low_p or slow_r) and flat_v:
+            mood = "sad"
+        elif low_e and flat_v:
+            mood = "calm"
+        elif wide_v and energy < 0.5 and rate < 4.2:
+            mood = "confused"
+        elif high_e and med_pitch > 200.0 and zcr_n > 0.6 and energy > 0.6:
+            mood = "surprised"
+        elif med_e and med_r and pitch_var > 2.0 and zcr_n > 0.3:
+            mood = "anxious"
+
+        voice_share = len(voiced) / len(active)
+        conf = 0.38 + voice_share * 0.24 + min(0.2, abs(energy - 0.42) * 0.6)
+        if mood == "neutral":
+            conf -= 0.12
+        conf = max(0.2, min(0.93, conf))
+        return {
+            "mood": mood,
+            "confidence": conf,
+            "energy": energy,
+            "pitch_hz": med_pitch,
+            "pitch_var": pitch_var,
+            "speech_rate": rate,
+        }

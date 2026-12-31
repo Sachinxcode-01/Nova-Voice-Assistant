@@ -11,8 +11,9 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import Any, Callable, Optional
+from typing import Any
 
 from livekit.agents import function_tool
 
@@ -63,12 +64,12 @@ def _topics_similar(a: str, b: str) -> bool:
     return overlap >= 2 or (overlap / min(len(aw), len(bw))) >= 0.6
 
 
-def _extract_json_object(raw: str) -> Optional[dict[str, Any]]:
+def _extract_json_object(raw: str) -> dict[str, Any] | None:
     text = (raw or "").strip()
     if not text:
         return None
     # Strip markdown code fences if the model wrapped its JSON reply.
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I).strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
     start = text.find("{")
     end = text.rfind("}")
     if start < 0 or end <= start:
@@ -86,7 +87,7 @@ class EpisodicMemory:
     def __init__(
         self,
         *,
-        llm_fn: Optional[Callable[[list[dict[str, Any]]], str]] = None,
+        llm_fn: Callable[[list[dict[str, Any]]], str] | None = None,
     ) -> None:
         self._llm_fn = llm_fn
 
@@ -96,7 +97,7 @@ class EpisodicMemory:
         summary: str,
         status: str = "open",
         *,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> int:
         """Insert a new episode or update a matching open episode from the last 48h."""
         try:
@@ -207,7 +208,7 @@ class EpisodicMemory:
         days: int = _DEFAULT_DAYS,
         limit: int = _DEFAULT_LIMIT,
         *,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> str:
         """Return compact episodic memory prompt block, or '' if no recent stories exist."""
         try:
@@ -241,8 +242,8 @@ class EpisodicMemory:
         self,
         conversation_turns: list[dict[str, Any]],
         *,
-        now: Optional[float] = None,
-    ) -> Optional[int]:
+        now: float | None = None,
+    ) -> int | None:
         """Extract 1 concise episode from session turns using the fast text router."""
         if not isinstance(conversation_turns, list):
             return None

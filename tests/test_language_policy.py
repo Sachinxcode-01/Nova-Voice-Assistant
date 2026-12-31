@@ -38,7 +38,30 @@ class TestLanguagePolicy(unittest.TestCase):
         self.assertIn("ज़्यादा", instr)
         self.assertIn("बढ़िया", instr)
         self.assertIn("schwa-drop", instr)
+        self.assertIn("गिटहब", instr)
         self.assertIn("set_user_preference", instr)
+
+    def test_compact_mode_gates_specialist_prompt_blocks(self) -> None:
+        prev_compact = os.environ.get("NOVA_COMPACT_TOOLS")
+        prev_packs = os.environ.get("NOVA_TOOL_PACKS")
+        os.environ["NOVA_COMPACT_TOOLS"] = "1"
+        os.environ.pop("NOVA_TOOL_PACKS", None)
+        try:
+            compact_instr = prompts.build_agent_instruction("")
+            self.assertNotIn("E-Commerce & Shopping Co-Pilot", compact_instr)
+            self.assertNotIn("Local RAG Document & Codebase Search", compact_instr)
+            self.assertNotIn("MAPS, ROUTES & NAVIGATION:", compact_instr)
+            self.assertNotIn("SINGING & MOOD SONGS:", compact_instr)
+            self.assertIn("run_packed_tool", compact_instr)
+        finally:
+            if prev_compact is None:
+                os.environ.pop("NOVA_COMPACT_TOOLS", None)
+            else:
+                os.environ["NOVA_COMPACT_TOOLS"] = prev_compact
+            if prev_packs is None:
+                os.environ.pop("NOVA_TOOL_PACKS", None)
+            else:
+                os.environ["NOVA_TOOL_PACKS"] = prev_packs
 
     def test_kannada_configured_default(self) -> None:
         os.environ["LAN"] = "Kannada"

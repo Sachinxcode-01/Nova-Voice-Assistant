@@ -5,16 +5,15 @@ Sirf naam bolo — poore system mein dhundhke khol dega.
 Files, folders, dono support. Fuzzy matching, smart ranking.
 """
 
+import asyncio
 import os
 import re
-import asyncio
-import aiohttp
 import subprocess
-from pathlib import Path
 from difflib import SequenceMatcher
+from pathlib import Path
 
+import aiohttp
 from livekit.agents import function_tool
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  TRANSLATION  (same as your other tools)
@@ -313,9 +312,8 @@ def _walk(
                     pass
                 else:
                     # Apply extension filter
-                    if allowed_ext and item.is_file():
-                        if item.suffix.lower() not in allowed_ext:
-                            score = 0
+                    if allowed_ext and item.is_file() and item.suffix.lower() not in allowed_ext:
+                        score = 0
                     if score > 0:
                         results.append((score, item))
 

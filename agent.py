@@ -10,7 +10,7 @@ import time
 import warnings
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -72,7 +72,7 @@ _INSTANT_STOP_RE = re.compile(
     r"(?:stop(?:\s+(?:it|now|please|that))?(?:[.,\s]+stop(?:\s+(?:it|now|please|that))?)*|"
     r"shut\s+up|be\s+quiet|cancel(?:\s+that)?|wait(?:\s+a\s+(?:second|moment))?|"
     r"ruko|ruk\s+jao|chup|bas|band\s+karo)[\s.!?,]*$",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -140,6 +140,7 @@ except ImportError as _imp_err:
 # =========================
 # PROMPTS
 # =========================
+import instant_router
 from prompts import (
     build_agent_instruction,
     build_session_instruction,
@@ -148,644 +149,8 @@ from prompts import (
     sanitize_spoken_reply,
     set_speaking_pace_value,
 )
-import instant_router
-from safety_gate import safety_gate, handle_voice_reply as safety_voice_reply
-from Tools.context_aware import (
-    context_engine,
-    get_suggestions,
-    normalize_app_name,
-    predict_next,
-    record_command,
-)
-from Tools.emotion_engine import EmotionEngine
-from Tools.human_presence import (
-    detect_correction,
-    detect_repair_needed,
-    human_presence,
-    is_day_recap_request,
-    is_resume_command,
-)
-from Tools.thinking_filler import stop_thinking_filler
-from Tools.night_mode import night_mode, parse_night_mode_command
-from Tools.proactive_observer import (
-    proactive_nudge_status,
-    set_proactive_nudges,
-)
-from Tools.episodic_memory import (
-    episodic_memory,
-    mark_story_resolved,
-    remember_story_thread,
-)
-from Tools.proactive_presence import is_proactive_enabled, proactive_presence
-from Tools.shared_memory import shared_memory
-from Tools.sound_cues import play_cue
-from Tools.ui_sounds import play_ui_sound
-from win32_polling import get_active_window_info
-from Tools.offline_voice import (
-    is_offline_fallback_enabled,
-    offline_voice_engine,
-)
-from Tools.voice_enhancer import enhance
-
-# =========================
-# TOOLS (ALL)
-# =========================
-from Tools.manage_windows import manage_window, list_windows
-from Tools.search_web import is_foreign_stt_noise, search_web
-from Tools.send_whatsapp_message import send_whatsapp_message
-from Tools.send_email import (
-    check_email,
-    confirm_pending_draft,
-    draft_email,
-    has_pending_draft,
-    send_email,
-)
-from Tools.system_power_action import system_power_action
-from Tools.type_user_message_auto import type_user_message_auto
-from Tools.write_in_notepad import write_in_notepad
-from Tools.desktop_control import (
-    desktop_control,
-    press_element,
-    type_element,
-    click_at,
-    move_cursor,
-    drag_mouse,
-    type_text,
-    inspect_active_window,
-    get_cursor_and_displays,
-    foreground_window_title,
-)
-from Tools.scroll_content import scroll_content
-from Tools.code_handler import fix_code_error
-from Tools.file_searching import find_and_open, list_folder
-from Tools.press_key import press_key, use_smart_clipboard
-from Tools.open_app import open_app
-from Tools.developer_mode import turn_on_developer_mode
-from Tools.scan_system_for_viruses import scan_system_for_viruses
-from Tools.time_volume_bright import (
-    calculate_date_difference,
-    control_screen_brightness,
-    control_system_volume,
-    get_current_volume,
-    get_system_status,
-    get_time_info,
-    get_weather,
-    get_system_info_deep,
-    record_user_utterance_for_time_guard,
-)
-from Tools.group_speaker import (
-    change_boss_name,
-    clear_mic_audio,
-    get_active_speaker,
-    get_friends_voices_dir,
-    get_recent_mic_audio,
-    identify_group_speaker,
-    manage_friend_voice,
-    push_live_mic_pcm,
-    update_active_speaker,
-)
-from Tools.multi_task import (
-    cancel_task_plan,
-    execute_multi_task,
-    plan_and_run_goal,
-    task_status,
-)
-from Tools.orchestrator import list_specialist_agents, orchestrate_goal
-from Tools.generate_ai_image import generate_ai_image
-from Tools.code_generator import generate_and_type_code, run_file_in_vscode
-from Tools.news_provider import get_top_news
-from Tools.live_cricket import (
-    get_live_cricket_scores,
-    get_live_match_summary,
-    watch_cricket_match,
-)
-from Tools.youtube_videos import download_youtube, get_youtube_info, play_media
-from Tools.video_summarizer import summarize_video
-from Tools.universal_summarizer import summarize_file
-from Tools.live_audio_hub import listen_live_audio, talk_to_ai_live
-from Tools.system_settings import control_system_setting
-from Tools.reminder import (
-    cancel_reminder,
-    pop_due_reminders,
-    record_reminder_history,
-    set_reminder,
-    view_reminder_history,
-    view_reminders,
-)
-from Tools.schedule_task import (
-    schedule_task,
-    view_scheduled_tasks,
-    cancel_scheduled_task,
-)
-from Tools.screen_short import screen_short
-from Tools.pdf_reader import solve_pdf_questions
-from Tools.send_media_whatsapp import send_media_to_whatsapp
-from Tools.excel_data_entery import (
-    create_excel_file,
-    open_excel_file,
-    save_excel_changes,
-    save_as_excel,
-    enter_data,
-    enter_row,
-    enter_column,
-    enter_table,
-    go_to_cell,
-    move_cell,
-    switch_sheet,
-    select_range,
-    select_entire,
-    delete_cell_data,
-    clipboard_action,
-    undo_redo,
-    find_and_replace,
-    format_cells,
-    auto_fit_columns,
-    add_border,
-    insert_formula,
-    calculate_and_write_sum,
-    sort_data,
-    toggle_filter,
-    insert_row_or_column,
-    delete_row_or_column,
-    freeze_panes,
-)
-from Tools.word_to_pdf import (
-    word_to_pdf,
-    image_to_pdf,
-    excel_to_pdf,
-    ppt_to_pdf,
-    convert_image_format,
-    test_converters,
-)
-from Tools.pdf_suite import (
-    merge_pdfs,
-    split_pdf,
-    compress_pdf,
-    pdf_to_word,
-    pdf_to_powerpoint,
-    pdf_to_excel,
-    office_to_pdf,
-    edit_pdf,
-    pdf_to_jpg,
-    images_to_pdf,
-    sign_pdf,
-    watermark_pdf,
-    rotate_pdf,
-    html_to_pdf,
-    unlock_pdf,
-    protect_pdf,
-    organize_pdf,
-    pdf_to_pdfa,
-    repair_pdf,
-    add_page_numbers,
-    scan_to_pdf,
-    ocr_pdf,
-    compare_pdf,
-    redact_pdf,
-    crop_pdf,
-    pdf_forms,
-    summarize_pdf,
-    translate_pdf,
-    pdf_to_markdown,
-)
-from Tools.media_suite import (
-    video_to_audio,
-    convert_video,
-    convert_audio,
-    video_to_gif,
-    compress_video,
-    trim_media,
-    merge_media,
-    edit_video_audio,
-    extract_video_frames,
-    images_to_video,
-    transform_video,
-    add_subtitles,
-    get_media_info,
-    batch_convert_media,
-)
-from Tools.click_on_text import (
-    click_on_screen_text,
-    find_all_text_on_screen,
-    verify_ocr_setup,
-)
-from Tools.create_folder import (
-    create_here,
-    create_batch,
-    delete_item,
-    move_item,
-    search_files,
-    open_common_folder,
-    open_folder,
-    open_path_in_explorer,
-    rename_item,
-)
-from Tools.camera_analysis import camera_analysis, deep_object_analysis
-from Tools.screen_analyzer import (
-    analyze_screen,
-    analyze_screen_code,
-    execute_screen_step,
-    pin_analysis_as_widget,
-    read_screen_text,
-    describe_screen,
-    check_for_errors,
-    understand_screen_context,
-    list_available_models,
-    switch_vision_model,
-    set_capture_region,
-    clear_capture_region,
-)
-from Tools.image_analysis import (
-    analyze_local_image,
-    extract_text_from_image,
-    describe_image_for_accessibility,
-    identify_objects_in_image,
-)
-from Tools.spotify import (
-    open_spotify,
-    spotify_next,
-    spotify_previous,
-    spotify_play_song,
-    spotify_play_liked,
-    spotify_pause,
-    spotify_search_play_quick,
-)
-from Tools.bytune import (
-    open_bytune,
-    bytune_play,
-    bytune_pause,
-    bytune_next,
-    bytune_previous,
-    bytune_play_song,
-    bytune_play_liked,
-    bytune_search_play_quick,
-    bytune_is_liked,
-    bytune_like_song,
-    bytune_lyrics,
-    bytune_toggle_shuffle,
-    bytune_toggle_repeat,
-    bytune_open_queue,
-    bytune_mute,
-    bytune_seek,
-)
-from Tools.vlc import (
-    open_vlc,
-    vlc_play,
-    vlc_pause,
-    vlc_next,
-    vlc_previous,
-    vlc_volume_up,
-    vlc_volume_down,
-    vlc_fullscreen,
-    vlc_stop,
-)
-from Tools.discord import (
-    open_discord,
-    discord_mute,
-    discord_deafen,
-    discord_push_to_talk,
-    discord_toggle_screen_share,
-)
-from Tools.loggy3 import (
-    open_loggy3,
-    loggy3_start,
-    loggy3_stop,
-    loggy3_open_sessions,
-    loggy3_open_account,
-)
-from Tools.telegram import (
-    open_telegram,
-    telegram_search,
-    telegram_send_message,
-    telegram_open_saved_messages,
-    telegram_open_archived,
-    telegram_navigate_next,
-    telegram_navigate_prev,
-    telegram_reply_message,
-    telegram_edit_last_message,
-    telegram_attach_file,
-    telegram_mute_chat,
-    telegram_new_chat,
-)
-from Tools.set_wallpaper import set_wallpaper
-from Tools.user_choice import (
-    add_user_instruction,
-    set_user_preference,
-    update_instruction_usage,
-    generate_instructions_report,
-    get_current_preferences,
-    clear_all_preferences,
-    deactivate_instruction,
-)
-from Tools.student_progeess import (
-    add_flashcard,
-    generate_mock_quiz,
-    generate_progress_report,
-    add_topic_note,
-    get_all_students,
-    get_due_flashcards,
-    get_student_progress_summary,
-    get_weak_topics_and_study_plan,
-    review_flashcard,
-    track_topic,
-    mark_topic_complete,
-)
-from Tools.webScrping import web_scraper
-from Tools.vs_code_contoller import (
-    vscode_open_folder_new_window,
-    vscode_open_file_quick,
-    vscode_explain_current_code,
-    vscode_get_current_file_path,
-    vscode_replace_code,
-    vscode_append_code,
-    vscode_search_project,
-    vscode_go_to_symbol,
-    vscode_format_code,
-    vscode_install_python_packages,
-    vscode_create_venv,
-    vscode_comment_lines,
-    vscode_uncomment_lines,
-    vscode_copy_lines,
-    vscode_duplicate_lines,
-    vscode_find_replace,
-    vscode_git_commit_push,
-    vscode_open_recent,
-    vscode_go_to_line,
-    vscode_save_file,
-    vscode_save_all,
-    vscode_close_tab,
-    vscode_split_editor,
-    vscode_toggle_sidebar,
-    vscode_toggle_terminal,
-    vscode_run_file,
-    vscode_debug_file,
-    vscode_open_extensions,
-    vscode_install_extension,
-    vscode_list_extensions,
-    vscode_open_settings,
-    vscode_open_keybindings,
-    vscode_zen_mode,
-    vscode_new_terminal,
-    vscode_run_terminal_command,
-    vscode_reveal_in_explorer,
-    vscode_rename_symbol,
-    vscode_insert_line,
-    vscode_move_line,
-    vscode_select_all_occurrences,
-    vscode_fold_code,
-    vscode_toggle_line_comment,
-    vscode_toggle_block_comment,
-    vscode_undo,
-    vscode_redo,
-    vscode_git_status,
-    vscode_git_pull,
-    vscode_git_log,
-    vscode_new_file,
-    vscode_open_file_by_path,
-    vscode_read_lines,
-    vscode_insert_code_at_line,
-    vscode_file_stats,
-    vscode_search_in_file,
-    vscode_list_symbols,
-    vscode_rename_variable,
-    vscode_add_import,
-    vscode_diff_files,
-    vscode_run_python_file,
-    vscode_create_file_with_content,
-    vscode_zoom,
-    vscode_toggle_word_wrap,
-    vscode_run_tests,
-    vscode_show_problems,
-    vscode_show_output,
-    vscode_add_cursor_above,
-    vscode_add_cursor_below,
-    vscode_git_new_branch,
-    vscode_git_switch_branch,
-    vscode_git_branches,
-    vscode_insert_snippet,
-    vscode_open_live_server,
-    vscode_peek_definition,
-    vscode_go_to_definition,
-    vscode_trigger_intellisense,
-    vscode_toggle_minimap,
-    vscode_change_language,
-)
-from Tools.website_maker import create_website
-from Tools.notification_monitor import get_active_notifications
-from Tools.browser_control import (
-    nova_browser_click,
-    nova_browser_open,
-    nova_browser_read,
-    nova_browser_type,
-)
-from Tools.calendar_brief import (
-    add_calendar_event,
-    get_calendar_events,
-    get_morning_brief,
-    get_productivity_summary,
-)
-from Tools.github_profile import (
-    github_commit_streak,
-    github_draft_issue,
-    github_language_insights,
-    github_pending_items,
-    github_pr_summary,
-    github_recent_activity,
-    github_visualize_contributions,
-)
-from Tools.standup import generate_daily_standup
-from Tools.focus_timer import (
-    finish_focus_session,
-    focus_session_status,
-    start_focus_session,
-)
-from Tools.expense_tracker import (
-    delete_expense,
-    expense_summary,
-    export_expenses_csv,
-    log_expense,
-)
-from Tools.habit_streak import habit_status, pin_habits_widget, track_habit
-from Tools.snippet_vault import (
-    copy_snippet,
-    delete_snippet,
-    find_snippets,
-    save_snippet,
-)
-from Tools.bookmark_vault import (
-    delete_bookmark,
-    list_bookmarks,
-    mark_bookmark_read,
-    save_bookmark,
-)
-from Tools.voice_journal import (
-    add_journal_entry,
-    export_journal_markdown,
-    journal_recap,
-)
-from Tools.quick_calc import (
-    calculate_expression,
-    convert_currency,
-    convert_unit,
-)
-from Tools.weekly_review import weekly_review
-from Tools.env_doctor import run_env_doctor
-from Tools.google_maps_tool import (
-    check_upcoming_commute_alerts,
-    emit_map_event,
-    find_along_route,
-    get_route_briefing,
-    preview_place_3d,
-    search_places,
-    send_route_via_whatsapp,
-)
-from Tools.memory_bank import (
-    forget_fact,
-    query_knowledge_graph,
-    recall_facts,
-    recall_past_conversation,
-    remember_fact,
-    save_knowledge_relation,
-    set_temporary_memory_mode,
-)
-from Tools.nova_store import (
-    archive_memory_turns,
-    is_own_echo,
-    kv_get,
-    kv_set,
-    log_action,
-    redact,
-    remember_said,
-)
-from Tools.pc_maintenance import (
-    check_software_updates,
-    clean_temp_files,
-    close_app,
-    detect_unresponsive_apps,
-    get_app_usage,
-    list_startup_apps,
-    lock_pc,
-    network_diagnostics,
-    set_startup_app,
-    start_app_tracker,
-    system_health_check,
-)
-from Tools.pilot_runner import run_pilot_task
-from Tools.security_recon import recon_report, recon_scan, recon_scope
-from Tools.roast_friend import (
-    clear_auto_roast,
-    evaluate_auto_roast,
-    format_auto_roast_block,
-    manage_roast_friend,
-    prepare_roast,
-    record_interruption,
-)
-from Tools.truth_verifier import (
-    clear_truth_check,
-    detect_verifiable_claim,
-    format_truth_check_block,
-    truth_verifier,
-    verify_user_claim,
-)
-from Tools.sing_song import search_song_lyrics, suggest_song_for_mood
-from Tools.audio_studio import (
-    control_song_playback,
-    narrate_story_or_pdf,
-    play_generated_song,
-    play_song_bgm,
-    queue_song,
-    sing_custom_song,
-    stop_all_audio,
-    stop_song_bgm,
-    summarize_meeting,
-    toggle_soundscape,
-    translate_text_or_audio,
-)
-from Tools.companion_tools import (
-    capture_care_note,
-    check_in_status,
-    delete_automation_trigger,
-    delete_routine,
-    export_skill_bundle,
-    get_proactive_care_prompt,
-    import_skill_bundle,
-    learn_workflow_from_actions,
-    list_automation_triggers,
-    list_routines,
-    record_coach_score,
-    register_automation_trigger,
-    run_routine,
-    save_routine,
-    start_coach_session,
-    test_and_describe_skill,
-)
-from Tools.power_tools import (
-    clipboard_monitor,
-    error_watcher,
-    get_last_detected_error,
-    paste_clipboard_entry,
-    search_clipboard_history,
-    start_error_watcher,
-    start_telegram_bridge,
-    stop_error_watcher,
-    stop_telegram_bridge,
-    telegram_bridge_status,
-)
-from Tools.continuity_bridge import (
-    continuity_bridge,
-    continuity_bridge_status,
-    get_phone_inbox,
-    home_assistant_call,
-    pair_continuity_device,
-    revoke_continuity_device,
-    send_screenshot_to_phone,
-    send_to_phone,
-    start_continuity_bridge,
-    stop_continuity_bridge,
-)
-from Tools.voice_id import forget_my_voice, register_guest_name, voice_id_status
-from Tools.banter_calibrator import banter_calibrator, set_banter_mode
-from Tools.rituals import get_ritual_summary, log_daily_win, set_daily_intention
-from Tools.habit_engine import (
-    forget_habit,
-    get_predictive_suggestions,
-    habit_engine,
-    habit_feedback,
-    list_learned_habits,
-)
-from Tools.human_core import human_core
-from Tools.ecommerce_tool import (
-    add_to_cart,
-    check_order_status,
-    search_products,
-    shop_from_camera,
-    shop_from_screen,
-    track_product_price,
-)
-from Tools.local_rag_tool import (
-    index_folder,
-    search_my_files,
-    start_rag_watcher,
-    stop_rag_watcher,
-    summarize_local_document,
-)
-from Tools.widget_forge import (
-    clone_screen_to_widget,
-    close_widget,
-    forge_widget,
-    list_widgets,
-    update_widget,
-)
-from Tools.face_id import (
-    enroll_owner_face,
-    face_id_status,
-    forget_owner_face,
-    verify_owner_face,
-)
-from Tools.photo_to_sketch import photo_to_sketch
-from Tools.screen_peeler import peel_screen_region
-from Tools.smart_dropzone import organize_folder, undo_last_folder_sort
-from Tools.wormhole_tunnel import close_wormhole, list_wormholes, open_wormhole
+from safety_gate import handle_voice_reply as safety_voice_reply
+from safety_gate import safety_gate
 from Tools.antigravity_controller import (
     antigravity_ai_prompt,
     antigravity_cli_launch_interactive,
@@ -804,7 +169,124 @@ from Tools.antigravity_controller import (
     antigravity_status,
     antigravity_type_or_edit,
 )
-from Tools.tool_packs import select_active_tools
+from Tools.audio_studio import (
+    control_song_playback,
+    narrate_story_or_pdf,
+    play_generated_song,
+    play_song_bgm,
+    queue_song,
+    sing_custom_song,
+    stop_all_audio,
+    stop_song_bgm,
+    summarize_meeting,
+    toggle_soundscape,
+    translate_text_or_audio,
+)
+from Tools.banter_calibrator import banter_calibrator, set_banter_mode
+from Tools.bookmark_vault import (
+    delete_bookmark,
+    list_bookmarks,
+    mark_bookmark_read,
+    save_bookmark,
+)
+from Tools.browser_control import (
+    nova_browser_click,
+    nova_browser_open,
+    nova_browser_read,
+    nova_browser_type,
+)
+from Tools.bytune import (
+    bytune_is_liked,
+    bytune_like_song,
+    bytune_lyrics,
+    bytune_mute,
+    bytune_next,
+    bytune_open_queue,
+    bytune_pause,
+    bytune_play,
+    bytune_play_liked,
+    bytune_play_song,
+    bytune_previous,
+    bytune_search_play_quick,
+    bytune_seek,
+    bytune_toggle_repeat,
+    bytune_toggle_shuffle,
+    open_bytune,
+)
+from Tools.calendar_brief import (
+    add_calendar_event,
+    get_calendar_events,
+    get_morning_brief,
+    get_productivity_summary,
+)
+from Tools.camera_analysis import camera_analysis, deep_object_analysis
+from Tools.click_on_text import (
+    click_on_screen_text,
+    find_all_text_on_screen,
+    verify_ocr_setup,
+)
+from Tools.code_generator import generate_and_type_code, run_file_in_vscode
+from Tools.code_handler import fix_code_error
+from Tools.companion_tools import (
+    capture_care_note,
+    check_in_status,
+    delete_automation_trigger,
+    delete_routine,
+    export_skill_bundle,
+    get_proactive_care_prompt,
+    import_skill_bundle,
+    learn_workflow_from_actions,
+    list_automation_triggers,
+    list_routines,
+    record_coach_score,
+    register_automation_trigger,
+    run_routine,
+    save_routine,
+    start_coach_session,
+    test_and_describe_skill,
+)
+from Tools.context_aware import (
+    context_engine,
+    get_suggestions,
+    normalize_app_name,
+    predict_next,
+    record_command,
+)
+from Tools.continuity_bridge import (
+    continuity_bridge,
+    continuity_bridge_status,
+    get_phone_inbox,
+    home_assistant_call,
+    pair_continuity_device,
+    revoke_continuity_device,
+    send_screenshot_to_phone,
+    send_to_phone,
+    start_continuity_bridge,
+    stop_continuity_bridge,
+)
+from Tools.create_folder import (
+    create_batch,
+    create_here,
+    delete_item,
+    move_item,
+    open_common_folder,
+    open_folder,
+    open_path_in_explorer,
+    rename_item,
+    search_files,
+)
+from Tools.desktop_control import (
+    click_at,
+    desktop_control,
+    drag_mouse,
+    foreground_window_title,
+    get_cursor_and_displays,
+    inspect_active_window,
+    move_cursor,
+    press_element,
+    type_element,
+    type_text,
+)
 from Tools.dev_copilot import (
     check_dependencies_and_quality,
     git_create_or_switch_branch,
@@ -814,16 +296,535 @@ from Tools.dev_copilot import (
     repo_overview,
     run_project_tests,
 )
+from Tools.developer_mode import turn_on_developer_mode
+from Tools.discord import (
+    discord_deafen,
+    discord_mute,
+    discord_push_to_talk,
+    discord_toggle_screen_share,
+    open_discord,
+)
+from Tools.ecommerce_tool import (
+    add_to_cart,
+    check_order_status,
+    search_products,
+    shop_from_camera,
+    shop_from_screen,
+    track_product_price,
+)
+from Tools.emotion_engine import AudioProsodyEstimator, EmotionEngine
+from Tools.env_doctor import run_env_doctor
+from Tools.episodic_memory import (
+    episodic_memory,
+    mark_story_resolved,
+    remember_story_thread,
+)
+from Tools.excel_data_entery import (
+    add_border,
+    auto_fit_columns,
+    calculate_and_write_sum,
+    clipboard_action,
+    create_excel_file,
+    delete_cell_data,
+    delete_row_or_column,
+    enter_column,
+    enter_data,
+    enter_row,
+    enter_table,
+    find_and_replace,
+    format_cells,
+    freeze_panes,
+    go_to_cell,
+    insert_formula,
+    insert_row_or_column,
+    move_cell,
+    open_excel_file,
+    save_as_excel,
+    save_excel_changes,
+    select_entire,
+    select_range,
+    sort_data,
+    switch_sheet,
+    toggle_filter,
+    undo_redo,
+)
+from Tools.expense_tracker import (
+    delete_expense,
+    expense_summary,
+    export_expenses_csv,
+    log_expense,
+)
+from Tools.face_id import (
+    enroll_owner_face,
+    face_id_status,
+    forget_owner_face,
+    verify_owner_face,
+)
+from Tools.file_searching import find_and_open, list_folder
+from Tools.focus_timer import (
+    finish_focus_session,
+    focus_session_status,
+    start_focus_session,
+)
 from Tools.follow_me import (
     follow_me_handoff,
     restore_workspace_snapshot,
     save_workspace_snapshot,
+)
+from Tools.generate_ai_image import generate_ai_image
+from Tools.github_profile import (
+    github_commit_streak,
+    github_draft_issue,
+    github_language_insights,
+    github_pending_items,
+    github_pr_summary,
+    github_recent_activity,
+    github_visualize_contributions,
+)
+from Tools.google_maps_tool import (
+    check_upcoming_commute_alerts,
+    emit_map_event,
+    find_along_route,
+    get_route_briefing,
+    preview_place_3d,
+    search_places,
+    send_route_via_whatsapp,
+)
+from Tools.group_speaker import (
+    change_boss_name,
+    clear_mic_audio,
+    get_active_speaker,
+    get_friends_voices_dir,
+    get_recent_mic_audio,
+    identify_group_speaker,
+    manage_friend_voice,
+    push_live_mic_pcm,
+    update_active_speaker,
+)
+from Tools.habit_engine import (
+    forget_habit,
+    get_predictive_suggestions,
+    habit_engine,
+    habit_feedback,
+    list_learned_habits,
+)
+from Tools.habit_streak import habit_status, pin_habits_widget, track_habit
+from Tools.human_core import human_core
+from Tools.human_presence import (
+    detect_correction,
+    detect_repair_needed,
+    human_presence,
+    is_day_recap_request,
+    is_resume_command,
+)
+from Tools.image_analysis import (
+    analyze_local_image,
+    describe_image_for_accessibility,
+    extract_text_from_image,
+    identify_objects_in_image,
 )
 from Tools.instagram_control import (
     instagram_message,
     instagram_navigate,
     instagram_reel_action,
 )
+from Tools.live_audio_hub import listen_live_audio, talk_to_ai_live
+from Tools.live_cricket import (
+    get_live_cricket_scores,
+    get_live_match_summary,
+    watch_cricket_match,
+)
+from Tools.local_rag_tool import (
+    index_folder,
+    search_my_files,
+    start_rag_watcher,
+    stop_rag_watcher,
+    summarize_local_document,
+)
+from Tools.loggy3 import (
+    loggy3_open_account,
+    loggy3_open_sessions,
+    loggy3_start,
+    loggy3_stop,
+    open_loggy3,
+)
+
+# =========================
+# TOOLS (ALL)
+# =========================
+from Tools.manage_windows import list_windows, manage_window
+from Tools.media_suite import (
+    add_subtitles,
+    batch_convert_media,
+    compress_video,
+    convert_audio,
+    convert_video,
+    edit_video_audio,
+    extract_video_frames,
+    get_media_info,
+    images_to_video,
+    merge_media,
+    transform_video,
+    trim_media,
+    video_to_audio,
+    video_to_gif,
+)
+from Tools.memory_bank import (
+    forget_fact,
+    query_knowledge_graph,
+    recall_facts,
+    recall_past_conversation,
+    remember_fact,
+    save_knowledge_relation,
+    set_temporary_memory_mode,
+)
+from Tools.multi_task import (
+    cancel_task_plan,
+    execute_multi_task,
+    plan_and_run_goal,
+    task_status,
+)
+from Tools.news_provider import get_top_news
+from Tools.night_mode import night_mode, parse_night_mode_command
+from Tools.notification_monitor import get_active_notifications
+from Tools.nova_store import (
+    archive_memory_turns,
+    is_own_echo,
+    kv_get,
+    kv_set,
+    log_action,
+    redact,
+    remember_said,
+)
+from Tools.offline_voice import (
+    is_offline_fallback_enabled,
+    offline_voice_engine,
+)
+from Tools.open_app import open_app
+from Tools.orchestrator import list_specialist_agents, orchestrate_goal
+from Tools.pc_maintenance import (
+    check_software_updates,
+    clean_temp_files,
+    close_app,
+    detect_unresponsive_apps,
+    get_app_usage,
+    list_startup_apps,
+    lock_pc,
+    network_diagnostics,
+    set_startup_app,
+    start_app_tracker,
+    system_health_check,
+)
+from Tools.pdf_reader import solve_pdf_questions
+from Tools.pdf_suite import (
+    add_page_numbers,
+    compare_pdf,
+    compress_pdf,
+    crop_pdf,
+    edit_pdf,
+    html_to_pdf,
+    images_to_pdf,
+    merge_pdfs,
+    ocr_pdf,
+    office_to_pdf,
+    organize_pdf,
+    pdf_forms,
+    pdf_to_excel,
+    pdf_to_jpg,
+    pdf_to_markdown,
+    pdf_to_pdfa,
+    pdf_to_powerpoint,
+    pdf_to_word,
+    protect_pdf,
+    redact_pdf,
+    repair_pdf,
+    rotate_pdf,
+    scan_to_pdf,
+    sign_pdf,
+    split_pdf,
+    summarize_pdf,
+    translate_pdf,
+    unlock_pdf,
+    watermark_pdf,
+)
+from Tools.photo_to_sketch import photo_to_sketch
+from Tools.pilot_runner import run_pilot_task
+from Tools.power_tools import (
+    clipboard_monitor,
+    error_watcher,
+    get_last_detected_error,
+    paste_clipboard_entry,
+    search_clipboard_history,
+    start_error_watcher,
+    start_telegram_bridge,
+    stop_error_watcher,
+    stop_telegram_bridge,
+    telegram_bridge_status,
+)
+from Tools.press_key import press_key, use_smart_clipboard
+from Tools.proactive_observer import (
+    proactive_nudge_status,
+    set_proactive_nudges,
+)
+from Tools.proactive_presence import is_proactive_enabled, proactive_presence
+from Tools.quick_calc import (
+    calculate_expression,
+    convert_currency,
+    convert_unit,
+)
+from Tools.reminder import (
+    cancel_reminder,
+    pop_due_reminders,
+    record_reminder_history,
+    set_reminder,
+    view_reminder_history,
+    view_reminders,
+)
+from Tools.rituals import get_ritual_summary, log_daily_win, set_daily_intention
+from Tools.roast_friend import (
+    clear_auto_roast,
+    evaluate_auto_roast,
+    format_auto_roast_block,
+    manage_roast_friend,
+    prepare_roast,
+    record_interruption,
+)
+from Tools.scan_system_for_viruses import scan_system_for_viruses
+from Tools.schedule_task import (
+    cancel_scheduled_task,
+    schedule_task,
+    view_scheduled_tasks,
+)
+from Tools.screen_analyzer import (
+    analyze_screen,
+    analyze_screen_code,
+    check_for_errors,
+    clear_capture_region,
+    describe_screen,
+    execute_screen_step,
+    list_available_models,
+    pin_analysis_as_widget,
+    read_screen_text,
+    set_capture_region,
+    switch_vision_model,
+    understand_screen_context,
+)
+from Tools.screen_peeler import peel_screen_region
+from Tools.screen_short import screen_short
+from Tools.scroll_content import scroll_content
+from Tools.search_web import is_foreign_stt_noise, search_web
+from Tools.security_recon import recon_report, recon_scan, recon_scope
+from Tools.send_email import (
+    check_email,
+    confirm_pending_draft,
+    draft_email,
+    has_pending_draft,
+    send_email,
+)
+from Tools.send_media_whatsapp import send_media_to_whatsapp
+from Tools.send_whatsapp_message import send_whatsapp_message
+from Tools.set_wallpaper import set_wallpaper
+from Tools.shared_memory import shared_memory
+from Tools.sing_song import search_song_lyrics, suggest_song_for_mood
+from Tools.smart_dropzone import organize_folder, undo_last_folder_sort
+from Tools.snippet_vault import (
+    copy_snippet,
+    delete_snippet,
+    find_snippets,
+    save_snippet,
+)
+from Tools.sound_cues import play_cue
+from Tools.spotify import (
+    open_spotify,
+    spotify_next,
+    spotify_pause,
+    spotify_play_liked,
+    spotify_play_song,
+    spotify_previous,
+    spotify_search_play_quick,
+)
+from Tools.standup import generate_daily_standup
+from Tools.student_progeess import (
+    add_flashcard,
+    add_topic_note,
+    generate_mock_quiz,
+    generate_progress_report,
+    get_all_students,
+    get_due_flashcards,
+    get_student_progress_summary,
+    get_weak_topics_and_study_plan,
+    mark_topic_complete,
+    review_flashcard,
+    track_topic,
+)
+from Tools.system_power_action import system_power_action
+from Tools.system_settings import control_system_setting
+from Tools.telegram import (
+    open_telegram,
+    telegram_attach_file,
+    telegram_edit_last_message,
+    telegram_mute_chat,
+    telegram_navigate_next,
+    telegram_navigate_prev,
+    telegram_new_chat,
+    telegram_open_archived,
+    telegram_open_saved_messages,
+    telegram_reply_message,
+    telegram_search,
+    telegram_send_message,
+)
+from Tools.thinking_filler import stop_thinking_filler
+from Tools.time_volume_bright import (
+    calculate_date_difference,
+    control_screen_brightness,
+    control_system_volume,
+    get_current_volume,
+    get_system_info_deep,
+    get_system_status,
+    get_time_info,
+    get_weather,
+    record_user_utterance_for_time_guard,
+)
+from Tools.tool_packs import select_active_tools
+from Tools.truth_verifier import (
+    clear_truth_check,
+    detect_verifiable_claim,
+    format_truth_check_block,
+    truth_verifier,
+    verify_user_claim,
+)
+from Tools.type_user_message_auto import type_user_message_auto
+from Tools.ui_sounds import play_ui_sound
+from Tools.universal_summarizer import summarize_file
+from Tools.user_choice import (
+    add_user_instruction,
+    clear_all_preferences,
+    deactivate_instruction,
+    generate_instructions_report,
+    get_current_preferences,
+    set_user_preference,
+    update_instruction_usage,
+)
+from Tools.video_summarizer import summarize_video
+from Tools.vlc import (
+    open_vlc,
+    vlc_fullscreen,
+    vlc_next,
+    vlc_pause,
+    vlc_play,
+    vlc_previous,
+    vlc_stop,
+    vlc_volume_down,
+    vlc_volume_up,
+)
+from Tools.voice_enhancer import enhance
+from Tools.voice_id import forget_my_voice, register_guest_name, voice_id_status
+from Tools.voice_journal import (
+    add_journal_entry,
+    export_journal_markdown,
+    journal_recap,
+)
+from Tools.vs_code_contoller import (
+    vscode_add_cursor_above,
+    vscode_add_cursor_below,
+    vscode_add_import,
+    vscode_append_code,
+    vscode_change_language,
+    vscode_close_tab,
+    vscode_comment_lines,
+    vscode_copy_lines,
+    vscode_create_file_with_content,
+    vscode_create_venv,
+    vscode_debug_file,
+    vscode_diff_files,
+    vscode_duplicate_lines,
+    vscode_explain_current_code,
+    vscode_file_stats,
+    vscode_find_replace,
+    vscode_fold_code,
+    vscode_format_code,
+    vscode_get_current_file_path,
+    vscode_git_branches,
+    vscode_git_commit_push,
+    vscode_git_log,
+    vscode_git_new_branch,
+    vscode_git_pull,
+    vscode_git_status,
+    vscode_git_switch_branch,
+    vscode_go_to_definition,
+    vscode_go_to_line,
+    vscode_go_to_symbol,
+    vscode_insert_code_at_line,
+    vscode_insert_line,
+    vscode_insert_snippet,
+    vscode_install_extension,
+    vscode_install_python_packages,
+    vscode_list_extensions,
+    vscode_list_symbols,
+    vscode_move_line,
+    vscode_new_file,
+    vscode_new_terminal,
+    vscode_open_extensions,
+    vscode_open_file_by_path,
+    vscode_open_file_quick,
+    vscode_open_folder_new_window,
+    vscode_open_keybindings,
+    vscode_open_live_server,
+    vscode_open_recent,
+    vscode_open_settings,
+    vscode_peek_definition,
+    vscode_read_lines,
+    vscode_redo,
+    vscode_rename_symbol,
+    vscode_rename_variable,
+    vscode_replace_code,
+    vscode_reveal_in_explorer,
+    vscode_run_file,
+    vscode_run_python_file,
+    vscode_run_terminal_command,
+    vscode_run_tests,
+    vscode_save_all,
+    vscode_save_file,
+    vscode_search_in_file,
+    vscode_search_project,
+    vscode_select_all_occurrences,
+    vscode_show_output,
+    vscode_show_problems,
+    vscode_split_editor,
+    vscode_toggle_block_comment,
+    vscode_toggle_line_comment,
+    vscode_toggle_minimap,
+    vscode_toggle_sidebar,
+    vscode_toggle_terminal,
+    vscode_toggle_word_wrap,
+    vscode_trigger_intellisense,
+    vscode_uncomment_lines,
+    vscode_undo,
+    vscode_zen_mode,
+    vscode_zoom,
+)
+from Tools.webScrping import web_scraper
+from Tools.website_maker import create_website
+from Tools.weekly_review import weekly_review
+from Tools.widget_forge import (
+    clone_screen_to_widget,
+    close_widget,
+    forge_widget,
+    list_widgets,
+    update_widget,
+)
+from Tools.word_to_pdf import (
+    convert_image_format,
+    excel_to_pdf,
+    image_to_pdf,
+    ppt_to_pdf,
+    test_converters,
+    word_to_pdf,
+)
+from Tools.wormhole_tunnel import close_wormhole, list_wormholes, open_wormhole
+from Tools.write_in_notepad import write_in_notepad
+from Tools.youtube_videos import download_youtube, get_youtube_info, play_media
+from win32_polling import get_active_window_info
 
 
 def _get_log_path() -> str:
@@ -876,16 +877,16 @@ class UltimateAdvancedNova(Agent):
 
         tools.assistant_instance = self
 
-        self._reminders: Dict[str, Dict[str, Any]] = {}
-        self._reminder_task: Optional[asyncio.Task] = None
+        self._reminders: dict[str, dict[str, Any]] = {}
+        self._reminder_task: asyncio.Task | None = None
         self._reminder_counter = 0
 
-        self._scheduled_tasks: Dict[str, Dict[str, Any]] = {}
-        self._scheduler_task: Optional[asyncio.Task] = None
+        self._scheduled_tasks: dict[str, dict[str, Any]] = {}
+        self._scheduler_task: asyncio.Task | None = None
         self._schedule_counter = 0
         self._load_scheduled_tasks()
 
-        self._current_session: Optional[AgentSession] = None
+        self._current_session: AgentSession | None = None
         self._chat_log_path = _get_log_path()
         self._memory_path = get_memory_path()
         self._voice_name = _resolve_gemini_voice()
@@ -897,8 +898,8 @@ class UltimateAdvancedNova(Agent):
 
         self._seen_notifications: dict[str, None] = {}
         self._notifications_primed = False
-        self._notification_task: Optional[asyncio.Task] = None
-        self._commute_task: Optional[asyncio.Task] = None
+        self._notification_task: asyncio.Task | None = None
+        self._commute_task: asyncio.Task | None = None
 
         tool_list = [
             search_web,
@@ -1564,8 +1565,8 @@ class UltimateAdvancedNova(Agent):
         try:
             p = Path(self._memory_path)
             p.parent.mkdir(parents=True, exist_ok=True)
-            store: Dict[str, Any] = {"turns": [], "app_notes": {}}
-            data: List[Dict[str, Any]] = []
+            store: dict[str, Any] = {"turns": [], "app_notes": {}}
+            data: list[dict[str, Any]] = []
             if p.exists():
                 try:
                     loaded = json.loads(p.read_text(encoding="utf-8"))
@@ -1579,19 +1580,19 @@ class UltimateAdvancedNova(Agent):
                             store["app_notes"] = {}
                 except Exception:
                     data = []
-            data.append(
-                {
-                    "role": role,
-                    "content": text,
-                    "timestamp": datetime.now().isoformat(),
-                }
-            )
-            # Keep memory.json lean (last 200 turns) while archiving older turns to SQLite.
+            new_turn = {
+                "role": role,
+                "content": text,
+                "timestamp": datetime.now().isoformat(),
+            }
+            data.append(new_turn)
+            # Write-through archive to SQLite FTS5 so recent turns are never lost across evictions.
+            try:
+                archive_memory_turns([new_turn])
+            except Exception:
+                pass
+            # Keep memory.json lean (last 200 turns).
             if len(data) > 200:
-                try:
-                    archive_memory_turns(data[:-200])
-                except Exception:
-                    pass
                 data = data[-200:]
             store["turns"] = data
             store.setdefault("app_notes", {})
@@ -1614,11 +1615,10 @@ class UltimateAdvancedNova(Agent):
             "0",
             "false",
             "no",
-        ):
-            if self._notification_task is None or self._notification_task.done():
-                self._notification_task = asyncio.create_task(
-                    self._monitor_notifications()
-                )
+        ) and (self._notification_task is None or self._notification_task.done()):
+            self._notification_task = asyncio.create_task(
+                self._monitor_notifications()
+            )
         if self._reminder_task is None or self._reminder_task.done():
             self._reminder_task = asyncio.create_task(self._monitor_reminders())
         if self._scheduled_tasks and (
@@ -1636,9 +1636,8 @@ class UltimateAdvancedNova(Agent):
             "0",
             "false",
             "no",
-        ):
-            if self._commute_task is None or self._commute_task.done():
-                self._commute_task = asyncio.create_task(self._monitor_commute_alerts())
+        ) and (self._commute_task is None or self._commute_task.done()):
+            self._commute_task = asyncio.create_task(self._monitor_commute_alerts())
 
     async def _monitor_commute_alerts(self):
         """Poll today's calendar for physical-location events and emit proactive commute warnings."""
@@ -1782,7 +1781,7 @@ class UltimateAdvancedNova(Agent):
             pass
         return reminder_id
 
-    def get_reminders(self) -> Dict[str, Dict[str, Any]]:
+    def get_reminders(self) -> dict[str, dict[str, Any]]:
         return self._reminders.copy()
 
     def cancel_reminder(self, reminder_id: str) -> bool:
@@ -1829,7 +1828,7 @@ class UltimateAdvancedNova(Agent):
                 logger.debug(f"Reminder loop error: {e}")
                 await asyncio.sleep(5)
 
-    async def _trigger_reminder(self, reminder_id: str, reminder: Dict[str, Any]):
+    async def _trigger_reminder(self, reminder_id: str, reminder: dict[str, Any]):
         text = reminder["text"]
         if self._night_mode.is_active():
             instruction = (
@@ -1943,7 +1942,7 @@ class UltimateAdvancedNova(Agent):
             pass
         return task_id
 
-    def get_scheduled_tasks(self) -> Dict[str, Dict[str, Any]]:
+    def get_scheduled_tasks(self) -> dict[str, dict[str, Any]]:
         return self._scheduled_tasks.copy()
 
     def cancel_scheduled_task(self, task_id: str) -> bool:
@@ -1980,7 +1979,7 @@ class UltimateAdvancedNova(Agent):
                 logger.debug(f"Scheduler loop error: {e}")
                 await asyncio.sleep(5)
 
-    async def _run_scheduled_task(self, task_id: str, task: Dict[str, Any]):
+    async def _run_scheduled_task(self, task_id: str, task: dict[str, Any]):
         desc = task.get("task_description", "")
         tool_name = task.get("tool_name", "")
         params = task.get("tool_parameters", "")
@@ -1995,7 +1994,7 @@ class UltimateAdvancedNova(Agent):
                 logger.debug(f"Failed to run scheduled task {task_id}: {e}")
         await self._log_conversation("System", f"Scheduled task [{task_id}]: {desc}")
 
-    async def _emit_bridge_event(self, payload: Dict[str, Any]) -> None:
+    async def _emit_bridge_event(self, payload: dict[str, Any]) -> None:
         bridge = os.getenv("NOVA_BRIDGE_URL", "http://127.0.0.1:8787").rstrip("/")
         try:
             import aiohttp
@@ -2284,7 +2283,7 @@ async def entrypoint(ctx: agents.JobContext):
         except Exception as _cont_exc:
             logger.warning("Continuity bridge autostart failed: %s", _cont_exc)
     event_loop = asyncio.get_running_loop()
-    current_session: Dict[str, Any] = {"session": None}
+    current_session: dict[str, Any] = {"session": None}
 
     async def _stop_playback() -> None:
         stop_thinking_filler()
@@ -2309,7 +2308,7 @@ async def entrypoint(ctx: agents.JobContext):
     safety_gate.publish_state()
 
     # Zero-LLM instant commands: dedupe the same transcript for ~2.5 s.
-    instant_state: Dict[str, Any] = {"key": None, "at": 0.0}
+    instant_state: dict[str, Any] = {"key": None, "at": 0.0}
 
     async def _run_instant(txt: str, session: AgentSession) -> None:
         key = " ".join(txt.lower().split())
@@ -2383,7 +2382,7 @@ async def entrypoint(ctx: agents.JobContext):
     # detect = user speech start -> last voiced frame (end of user speech).
     # response = end of user speech -> first spoken audio (or earlier user_final_at
     #            when background noise kept pushing last_voice forward).
-    latency: Dict[str, Any] = {
+    latency: dict[str, Any] = {
         "user_speaking": False,
         "speech_start": None,
         "last_voice": 0.0,
@@ -2395,14 +2394,14 @@ async def entrypoint(ctx: agents.JobContext):
         "samples": [],
     }
     # Live chat summary state for crisp real-time terminal logging.
-    chat_summary: Dict[str, Any] = {
+    chat_summary: dict[str, Any] = {
         "turns": 0,
         "last_user": "",
         "last_nova": "",
         "last_logged_user": "",
         "last_logged_nova": "",
     }
-    session_turns: List[Dict[str, str]] = []
+    session_turns: list[dict[str, str]] = []
 
     def _print_chat_summary() -> None:
         avg_s = (
@@ -2418,7 +2417,7 @@ async def entrypoint(ctx: agents.JobContext):
         print(_c("  " + "─" * 78, "2;37"), flush=True)
         print("", flush=True)
 
-    spectrum: Dict[str, Any] = {"last_print": 0.0, "bands": None}
+    spectrum: dict[str, Any] = {"last_print": 0.0, "bands": None}
 
     # Idle follow-up: when the user is quiet for a while, Nova asks one short,
     # human follow-up question about the last topic. No tool calls.
@@ -2446,7 +2445,7 @@ async def entrypoint(ctx: agents.JobContext):
         "false",
         "no",
     )
-    idle: Dict[str, Any] = {
+    idle: dict[str, Any] = {
         "last_user_at": None,
         "last_followup_at": None,
         "followups": 0,
@@ -2455,16 +2454,17 @@ async def entrypoint(ctx: agents.JobContext):
         "assistant_text": "",
     }
 
-    # Emotional steering & lightweight acoustic energy accumulator.
-    emotion_state: Dict[str, Any] = {
+    # Emotional steering & backend PCM prosody analyzer (fallback when UI voice_tone is absent).
+    emotion_state: dict[str, Any] = {
         "last_push": 0.0,
         "last_sig": None,
         "rms_sum": 0.0,
         "rms_count": 0,
+        "prosody": AudioProsodyEstimator(),
     }
 
     # Night Mode runtime baseline & seamless restoration state.
-    night_runtime: Dict[str, Any] = {
+    night_runtime: dict[str, Any] = {
         "notifications_enabled": True,
         "idle_after": idle_after,
         "idle_repeat": idle_repeat,
@@ -2475,7 +2475,7 @@ async def entrypoint(ctx: agents.JobContext):
 
     # Single queued instruction updater: never resends identical ~4K-token prompts
     # and never pushes mid-sentence while Nova is actively speaking.
-    instr_queue: Dict[str, Any] = {
+    instr_queue: dict[str, Any] = {
         "pending": None,
         "last_sent": None,
         "last_at": 0.0,
@@ -2521,7 +2521,7 @@ async def entrypoint(ctx: agents.JobContext):
         if pending and pending != instr_queue.get("last_sent"):
             await _queue_instruction_update(pending)
 
-    def _capture_normal_settings() -> Dict[str, Any]:
+    def _capture_normal_settings() -> dict[str, Any]:
         return {
             "notifications_enabled": True,
             "idle_after": idle_after,
@@ -2531,8 +2531,8 @@ async def entrypoint(ctx: agents.JobContext):
 
     async def _apply_night_transition(
         nm_state: Any,
-        transition: Optional[str],
-        restored: Optional[Dict[str, Any]],
+        transition: str | None,
+        restored: dict[str, Any] | None,
         *,
         force_instr: bool = False,
     ) -> None:
@@ -2714,7 +2714,7 @@ async def entrypoint(ctx: agents.JobContext):
                 idle["followups"] += 1
                 idle["last_followup_at"] = now
                 waited = since_user if since_followup is None else since_followup
-                mins = max(1, int(round(waited / 60.0)))
+                mins = max(1, round(waited / 60.0))
                 recent_user = (
                     " | ".join(idle["user_texts"][-2:]) or "(no words captured)"
                 )
@@ -2818,7 +2818,8 @@ async def entrypoint(ctx: agents.JobContext):
             )
             if samples.size == 0:
                 return
-            rms = float(np.sqrt(np.mean(samples**2))) / 32768.0
+            norm_samples = samples / 32768.0
+            rms = float(np.sqrt(np.mean(norm_samples**2)))
             now = time.monotonic()
             # Higher threshold prevents low room hum/echo from resetting speech_end
             # and masking real multi-second reply delays as 0.02s–0.4s.
@@ -2826,6 +2827,11 @@ async def entrypoint(ctx: agents.JobContext):
                 latency["last_voice"] = now
                 emotion_state["rms_sum"] += rms
                 emotion_state["rms_count"] += 1
+                if not agent._emotion.has_recent_voice_tone(10.0):
+                    sample_rate = int(getattr(frame, "sample_rate", 16000) or 16000)
+                    tone = emotion_state["prosody"].push(norm_samples, sample_rate)
+                    if tone and tone.get("mood") != "neutral":
+                        emotion_state["last_backend_tone"] = tone
                 if not latency["user_speaking"]:
                     # Keep latency window focused on active turns; drop stale markers (>15s old)
                     # only when no reply is currently pending in thinking.
@@ -2856,6 +2862,16 @@ async def entrypoint(ctx: agents.JobContext):
                     emotion_state["rms_sum"] = 0.0
                     emotion_state["rms_count"] = 0
                     agent._emotion.observe_acoustic(avg_rms, latency["detect_s"])
+                    bt = emotion_state.pop("last_backend_tone", None)
+                    if bt and not agent._emotion.has_recent_voice_tone(10.0):
+                        agent._emotion.observe_voice_tone(
+                            mood=str(bt["mood"]),
+                            confidence=float(bt["confidence"]),
+                            energy=float(bt["energy"]),
+                            pitch_hz=float(bt["pitch_hz"]),
+                            speech_rate=float(bt["speech_rate"]),
+                            pitch_var=float(bt["pitch_var"]),
+                        )
         except Exception:
             pass
 
@@ -2913,7 +2929,7 @@ async def entrypoint(ctx: agents.JobContext):
         room_closed.set()
 
     # Per-app notes & learned context state (populated by app_notes_watchdog).
-    app_notes_state: Dict[str, Any] = {
+    app_notes_state: dict[str, Any] = {
         "title": None,
         "app": None,
         "instructions": None,
@@ -2967,7 +2983,7 @@ async def entrypoint(ctx: agents.JobContext):
                 logger.debug(f"Noise cancellation unavailable: {_nc_err}")
         return room_options
 
-    def build_session(session_closed: asyncio.Event, intentional: Dict[str, bool]):
+    def build_session(session_closed: asyncio.Event, intentional: dict[str, bool]):
         session = AgentSession(
             turn_handling={
                 # Quick human back-and-forth with headroom for natural thinking pauses.
@@ -3489,7 +3505,7 @@ async def entrypoint(ctx: agents.JobContext):
                             _tc_started_at = time.monotonic()
 
                             async def _run_realtime_truth_check(
-                                _c_info: Dict[str, str],
+                                _c_info: dict[str, str],
                                 _prev_txt: str,
                                 _started_at: float,
                             ) -> None:
@@ -3604,7 +3620,7 @@ async def entrypoint(ctx: agents.JobContext):
                             if re.match(
                                 r"^(?:no|nope|not\s+(?:today|now)|skip\s+it|nahi|rehne\s+do)\b",
                                 clean_text.strip(),
-                                re.I,
+                                re.IGNORECASE,
                             ):
                                 habit_engine.record_suggestion_dismissed()
                         except Exception:
@@ -3759,7 +3775,7 @@ async def entrypoint(ctx: agents.JobContext):
             samples_per_channel=1600,
         )
         had_connection = False
-        dropped_at: Optional[float] = None
+        dropped_at: float | None = None
         last_ping = time.monotonic()
 
         while not room_closed.is_set() and not restart_needed.is_set():
@@ -4013,7 +4029,7 @@ async def entrypoint(ctx: agents.JobContext):
                 logger.debug(f"App notes watcher: {watcher_err}")
             await asyncio.sleep(2.0)
 
-    session: Optional[AgentSession] = None
+    session: AgentSession | None = None
     first_start = True
     restart_count = 0
     try:

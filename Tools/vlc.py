@@ -52,13 +52,26 @@ async def open_vlc() -> str:
                 return "✅ VLC opened successfully."
         return "⚠️ Launch triggered for VLC, but its window did not appear yet."
     except Exception as e:
-        return f"❌ Error opening VLC: {str(e)}"
+        return f"❌ Error opening VLC: {e!s}"
 
 
 @function_tool()
-async def vlc_play() -> str:
-    """Play or resume VLC video/audio"""
+async def vlc_play(query: str = "") -> str:
+    """Play/resume VLC, or search Downloads by keyword (preferring media) and open the best match."""
     try:
+        needle = (query or "").strip()
+        if needle:
+            from Tools.file_searching import _open_path, _search_downloads_fallback
+
+            hits = await asyncio.to_thread(
+                _search_downloads_fallback, needle, "file", "any", 3
+            )
+            if not hits:
+                return f"❌ No matching file found in Downloads for '{needle}'."
+            score, best_path = hits[0]
+            await asyncio.to_thread(_open_path, best_path)
+            return f"▶️ Playing best Downloads match: {best_path.name} ({round(score * 100)}%)"
+
         win = await _focus_vlc()
         if win is None:
             result = await open_vlc()
@@ -69,7 +82,7 @@ async def vlc_play() -> str:
         await asyncio.to_thread(pyautogui.press, "space")
         return "▶️ Playing VLC"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"
 
 
 @function_tool()
@@ -80,7 +93,7 @@ async def vlc_pause() -> str:
         await asyncio.to_thread(pyautogui.press, "space")
         return "⏸️ VLC paused"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"
 
 
 @function_tool()
@@ -94,7 +107,7 @@ async def vlc_next() -> str:
         await asyncio.to_thread(pyautogui.press, "n")
         return "⏭️ Next track"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"
 
 
 @function_tool()
@@ -108,7 +121,7 @@ async def vlc_previous() -> str:
         await asyncio.to_thread(pyautogui.press, "p")
         return "⏮️ Previous track"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"
 
 
 @function_tool()
@@ -119,7 +132,7 @@ async def vlc_volume_up() -> str:
         await asyncio.to_thread(pyautogui.press, "+")
         return "🔊 Volume up"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"
 
 
 @function_tool()
@@ -130,7 +143,7 @@ async def vlc_volume_down() -> str:
         await asyncio.to_thread(pyautogui.press, "-")
         return "🔉 Volume down"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"
 
 
 @function_tool()
@@ -141,7 +154,7 @@ async def vlc_fullscreen() -> str:
         await asyncio.to_thread(pyautogui.press, "f")
         return "📺 Fullscreen toggled"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"
 
 
 @function_tool()
@@ -152,4 +165,4 @@ async def vlc_stop() -> str:
         await asyncio.to_thread(pyautogui.press, "s")
         return "⏹️ VLC stopped"
     except Exception as e:
-        return f"❌ Error: {str(e)}"
+        return f"❌ Error: {e!s}"

@@ -144,6 +144,20 @@ class TestCognitiveMemory(unittest.TestCase):
             # Missing date returns a direct statement.
             miss = asyncio.run(memory_bank.recall_past_conversation(date="2025-01-02"))
             self.assertIn("No saved conversation records found for 2025-01-02", miss)
+
+            # Write-through dedupe: re-archiving the exact same turn inserts 0 duplicates.
+            dup_count = nova_store.archive_memory_turns(
+                [
+                    {
+                        "role": "user",
+                        "content": "Archived note about Docker compose",
+                        "timestamp": f"{day_five_ago}T10:00:00",
+                    }
+                ]
+            )
+            self.assertEqual(dup_count, 0)
+            fts_hits = nova_store.search_memory_archive("Docker", limit=5)
+            self.assertEqual(len(fts_hits), 1)
         finally:
             if prev_mem is None:
                 os.environ.pop("NOVA_MEMORY_PATH", None)

@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
 from prompts import build_agent_instruction, build_text_chat_instruction
 from Tools import companion_tools
 from Tools.emotion_engine import (
+    AudioProsodyEstimator,
     EmotionEngine,
     detect_honesty_request,
     detect_text_emotion,
@@ -166,7 +167,7 @@ class TestEmotionEngineState(unittest.TestCase):
         self.assertIn("Validate feelings genuinely", txt_instr)
 
         agent_src = (ROOT / "agent.py").read_text(encoding="utf-8")
-        self.assertIn("from Tools.emotion_engine import EmotionEngine", agent_src)
+        self.assertIn("from Tools.emotion_engine import AudioProsodyEstimator, EmotionEngine", agent_src)
         self.assertIn('ptype == "voice_tone"', agent_src)
         self.assertIn('NOVA_AFFECTIVE_DIALOG", "0"', agent_src)
 
@@ -272,6 +273,26 @@ class TestEmotionEngineState(unittest.TestCase):
         assert care is not None
         self.assertEqual(care["kind"], "emotional_care:tired")
         self.assertIn("calming music", care["prompt"])
+
+    def test_backend_audio_prosody_estimator(self) -> None:
+        import numpy as np
+
+        sr = 16000
+        t = np.arange(1600, dtype=np.float32) / sr
+        tone_200 = (0.06 * np.sin(2.0 * np.pi * 200.0 * t)).astype(np.float32)
+        pitch_hz, clarity = AudioProsodyEstimator.estimate_pitch(tone_200, sr)
+        self.assertGreater(pitch_hz, 185.0)
+        self.assertLess(pitch_hz, 215.0)
+        self.assertGreater(clarity, 0.8)
+
+        est = AudioProsodyEstimator()
+        res = None
+        for i in range(5):
+            res = est.push(tone_200 * 0.35, sr, now=100.0 + i * 0.35)
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertIn(res["mood"], ("tired", "sad", "calm"))
+        self.assertGreater(res["pitch_hz"], 185.0)
 
 
 if __name__ == "__main__":

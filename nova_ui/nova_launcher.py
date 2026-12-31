@@ -43,6 +43,8 @@ DATA_DIR = os.environ.get("NOVA_DATA_DIR") or os.path.join(
 )
 LOG_DIR = os.path.join(DATA_DIR, "logs")
 
+if PROJECT_DIR not in sys.path:
+    sys.path.insert(0, PROJECT_DIR)
 if BUNDLE_DIR not in sys.path:
     sys.path.insert(0, BUNDLE_DIR)
 

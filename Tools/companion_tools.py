@@ -11,16 +11,23 @@ import re
 import time
 import webbrowser
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from livekit.agents import function_tool
 
-from Tools.nova_store import kv_get, kv_set, log_action, looks_secret, recent_actions, redact
+from Tools.nova_store import (
+    kv_get,
+    kv_set,
+    log_action,
+    looks_secret,
+    recent_actions,
+    redact,
+)
 
 _ROUTINES_KV_KEY = "nova_routines_v1"
 _CARE_NOTES_KV_KEY = "nova_care_notes_v1"
 _MEAL_CARE_KV_KEY = "nova_meal_care_v1"
-_STREAK_STATE: Dict[str, Any] = {
+_STREAK_STATE: dict[str, Any] = {
     "started_at": time.monotonic(),
     "last_checkin_at": 0.0,
 }
@@ -30,7 +37,7 @@ _CARE_NOTE_TTL_S = 36 * 3600.0  # 36 h window for health/event follow-ups.
 _CARE_NOTE_MIN_AGE_S = 900.0  # Wait 15 min before following up naturally.
 _CARE_NOTE_MAX = 10
 
-_CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
+_CARE_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "health",
         "Check in warmly on how they're feeling physically and whether they got rest or water.",
@@ -45,7 +52,7 @@ _CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
             r"tale\s*novu|thale\s*novu|jwara|kemmu|shardi|hott?e\s*novu|hushar\s*illa)\b|"
             r"(?:सिर\s*दर्द|बुखार|जुकाम|खांसी|बीमार|तबीयत\s*खराब|पेट\s*दर्द|आंख\w*\s*दर्द|"
             r"ತಲೆನೋವು|ಜ್ವರ|ಕೆಮ್ಮು|ಶೀತ|ಹೊಟ್ಟೆ\s*ನೋವು|ಹುಷಾರಿಲ್ಲ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -58,7 +65,7 @@ _CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
             r"neend\s*nahi|so\s*nahi\s*pay|raat\s*bhar\s*jag|"
             r"nidde\s*(?:bar|illa|maad)|malag\s*illa)\b|"
             r"(?:नींद\s*नहीं|सो\s*नहीं\s*पा|रात\s*भर\s*जाग|ನಿದ್ದೆ\s*ಬರ್ತಿಲ್ಲ|ನಿದ್ದೆ\s*ಇಲ್ಲ))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -70,7 +77,7 @@ _CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
             r"khana\s*nahi\s*khay|bhookh?\s*lag|lunch\s*nahi|dinner\s*nahi|"
             r"oota\s*(?:aag|maad)?\s*illa|hasivu|hasivagide)\b|"
             r"(?:खाना\s*नहीं\s*खाया|भूख\s*लग|ಊಟ\s*ಆಗಿಲ್ಲ|ಊಟ\s*ಮಾಡಿಲ್ಲ|ಹಸಿವು))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -83,7 +90,7 @@ _CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
             r"kal\s+(?:exam|interview|paper|test|viva)|aaj\s+(?:exam|interview|result)|"
             r"naale\s+(?:exam|interview)|ivattu\s+(?:exam|interview))\b|"
             r"(?:कल\s*(?:एग्जाम|परीक्षा|इंटरव्यू)|ನಾಳೆ\s*(?:ಪರೀಕ್ಷೆ|ಇಂಟರ್ವ್ಯೂ)))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
     (
@@ -95,7 +102,7 @@ _CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
             r"jhagda\s+ho|ladaai\s+ho|ghar\s+mein\s+tension|"
             r"jagalavagide|maneli\s+tension)\b|"
             r"(?:झगड़ा\s*हो|लड़ाई\s*हो|घर\s*में\s*टेंशन|ಜಗಳ|ಮನೆಯಲ್ಲಿ\s*ಟೆನ್ಶನ್))",
-            re.I,
+            re.IGNORECASE,
         ),
     ),
 )
@@ -103,7 +110,7 @@ _CARE_PATTERNS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
 _CARE_NEG_RE = re.compile(
     r"(?:\b(?:no|not|never|didn'?t\s+have|don'?t\s+have|gone|better\s+now|cured|recovered|"
     r"no\s+more|nahi|nahin|theek\s+ho|illa)\b|नहीं|ठीक\s*हो|ಇಲ್ಲ)",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -114,7 +121,7 @@ _CARE_NEG_RE = re.compile(
 
 def _evaluate_checkin(
     session_minutes: int = 0, hour: int | None = None
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     now_hour = datetime.now().hour if hour is None else int(hour)
     elapsed_min = (
         session_minutes
@@ -161,7 +168,7 @@ def _evaluate_checkin(
     }
 
 
-def _load_care_notes(now: Optional[float] = None) -> List[Dict[str, Any]]:
+def _load_care_notes(now: float | None = None) -> list[dict[str, Any]]:
     ts = time.time() if now is None else float(now)
     raw = kv_get(_CARE_NOTES_KV_KEY, "[]")
     try:
@@ -180,7 +187,7 @@ def _load_care_notes(now: Optional[float] = None) -> List[Dict[str, Any]]:
     return active[-_CARE_NOTE_MAX:]
 
 
-def _save_care_notes(notes: List[Dict[str, Any]]) -> None:
+def _save_care_notes(notes: list[dict[str, Any]]) -> None:
     kv_set(_CARE_NOTES_KV_KEY, json.dumps(notes[-_CARE_NOTE_MAX:], ensure_ascii=False))
 
 
@@ -193,20 +200,20 @@ def _is_care_negated(text: str, start: int, end: int) -> bool:
         re.search(
             r"(?:\b(?:no|gone|better\s+now|cured|recovered|no\s+more)\b)",
             text[max(0, start - 16) : start],
-            re.I,
+            re.IGNORECASE,
         )
     )
 
 
 def capture_care_note(
-    text: str, now: Optional[float] = None
-) -> Optional[Dict[str, Any]]:
+    text: str, now: float | None = None
+) -> dict[str, Any] | None:
     """Save a lightweight caring follow-up note when the user shares pain, fatigue, skipped meals, or big events."""
     clean = " ".join((text or "").split()).strip()
     if not clean or len(clean) < 4 or looks_secret(clean):
         return None
     ts = time.time() if now is None else float(now)
-    matched: Optional[Tuple[str, str, str]] = None
+    matched: tuple[str, str, str] | None = None
     for category, hint, pattern in _CARE_PATTERNS:
         m = pattern.search(clean)
         if not m:
@@ -248,8 +255,8 @@ def capture_care_note(
 def get_due_care_note(
     min_age_s: float = _CARE_NOTE_MIN_AGE_S,
     mark_surfaced: bool = False,
-    now: Optional[float] = None,
-) -> Optional[Dict[str, Any]]:
+    now: float | None = None,
+) -> dict[str, Any] | None:
     """Return the latest active care note ready for a gentle follow-up."""
     ts = time.time() if now is None else float(now)
     notes = _load_care_notes(now=ts)
@@ -268,7 +275,7 @@ def get_due_care_note(
 
 
 def peek_care_greeting_hint(
-    min_age_s: float = 600.0, now: Optional[float] = None
+    min_age_s: float = 600.0, now: float | None = None
 ) -> str:
     """Short caring context line for session greeting when the user previously shared a concern."""
     note = get_due_care_note(min_age_s=min_age_s, mark_surfaced=False, now=now)
@@ -281,8 +288,8 @@ def peek_care_greeting_hint(
 
 
 def _check_meal_window(
-    dt: Optional[datetime] = None, record: bool = False
-) -> Optional[str]:
+    dt: datetime | None = None, record: bool = False
+) -> str | None:
     """Return a gentle meal reminder prompt once per lunch/dinner window per day."""
     now_dt = datetime.now() if dt is None else dt
     minutes = now_dt.hour * 60 + now_dt.minute
@@ -307,10 +314,10 @@ def _check_meal_window(
 def get_proactive_care_prompt(
     session_minutes: int = 0,
     mood: str = "neutral",
-    hour: Optional[int] = None,
-    dt: Optional[datetime] = None,
-    now: Optional[float] = None,
-) -> Optional[Dict[str, str]]:
+    hour: int | None = None,
+    dt: datetime | None = None,
+    now: float | None = None,
+) -> dict[str, str] | None:
     """Return one cooldown-guarded proactive caring check-in instruction, or None."""
     mono_now = time.monotonic()
     last_at = float(_STREAK_STATE["last_checkin_at"])
@@ -397,7 +404,7 @@ async def check_in_status(session_minutes: int = 0, reset_timer: bool = False) -
 # =============================================================================
 
 
-def _load_routines() -> Dict[str, List[Dict[str, Any]]]:
+def _load_routines() -> dict[str, list[dict[str, Any]]]:
     raw = kv_get(_ROUTINES_KV_KEY, "{}")
     try:
         data = json.loads(raw or "{}")
@@ -406,7 +413,7 @@ def _load_routines() -> Dict[str, List[Dict[str, Any]]]:
         return {}
 
 
-def _save_routines(routines: Dict[str, List[Dict[str, Any]]]) -> None:
+def _save_routines(routines: dict[str, list[dict[str, Any]]]) -> None:
     kv_set(_ROUTINES_KV_KEY, json.dumps(routines, ensure_ascii=False))
 
 
@@ -428,7 +435,7 @@ async def save_routine(name: str, steps_json: str) -> str:
         return "steps_json must be a non-empty JSON list of action objects."
 
     allowed = {"open_app", "open_url", "press_key", "volume", "soundscape", "play_song"}
-    clean_steps: List[Dict[str, Any]] = []
+    clean_steps: list[dict[str, Any]] = []
     for step in steps[:12]:
         if not isinstance(step, dict):
             continue
@@ -488,7 +495,7 @@ async def learn_workflow_from_actions(
         return "Please provide a name for the workflow skill."
 
     rows = recent_actions(limit=max(1, min(int(max_recent or 20), 100)))
-    learned: List[Dict[str, Any]] = []
+    learned: list[dict[str, Any]] = []
     # rows come newest-first; reverse so workflow replays chronologically.
     for row in reversed(rows):
         tool = str(row.get("tool") or "").strip()
@@ -572,7 +579,7 @@ async def run_routine(name: str) -> str:
     if get_mode() == "dry-run":
         return f"Dry-run: routine '{key}' would run {len(steps)} step(s): {steps}"
 
-    results: List[str] = []
+    results: list[str] = []
     for step in steps:
         act, val = step["action"], step["value"]
         try:
@@ -613,7 +620,7 @@ async def run_routine(name: str) -> str:
 # 3. INTERACTIVE LANGUAGE / INTERVIEW COACH
 # =============================================================================
 
-_COACH_PROMPTS: Dict[str, str] = {
+_COACH_PROMPTS: dict[str, str] = {
     "interview": (
         "Ask one realistic technical or behavioral interview question at a time on '{topic}'. "
         "Wait for the user's answer, give concise constructive feedback (clarity, depth, structure), "

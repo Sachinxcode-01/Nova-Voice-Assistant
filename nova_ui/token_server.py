@@ -49,6 +49,8 @@ PROJECT_DIR = (
     if getattr(sys, "frozen", False)
     else os.path.dirname(HERE)
 )
+if PROJECT_DIR not in sys.path:
+    sys.path.insert(0, PROJECT_DIR)
 DIST_DIR = os.path.join(HERE, "dist")
 PORT = int(os.environ.get("PORT", "8787"))
 HOST = os.environ.get("HOST", "127.0.0.1")

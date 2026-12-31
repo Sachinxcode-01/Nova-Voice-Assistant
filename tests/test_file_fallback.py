@@ -83,6 +83,16 @@ class TestFileSearchFallback(unittest.TestCase):
             )
         self.assertIn("nahi mili", out)
 
+    def test_vlc_play_query_uses_downloads_fallback(self) -> None:
+        from Tools import vlc
+
+        opened: list[Path] = []
+        with mock.patch.object(file_searching, "_open_path", side_effect=opened.append):
+            out = asyncio.run(vlc.vlc_play("github wrapped"))
+        self.assertIn("Github-Wraped-2026.mp4", out)
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(opened[0].name, "Github-Wraped-2026.mp4")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

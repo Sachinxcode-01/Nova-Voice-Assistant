@@ -140,7 +140,28 @@ def wrap_untrusted(source: str, data: Any) -> str:
     )
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+
+
+def _ensure_archive_fts(con: sqlite3.Connection) -> bool:
+    """Create FTS5 index + sync triggers for memory_archive (returns False if FTS5 unavailable)."""
+    try:
+        con.executescript(
+            """
+        CREATE VIRTUAL TABLE IF NOT EXISTS memory_archive_fts
+            USING fts5(content, content='memory_archive', content_rowid='id');
+        CREATE TRIGGER IF NOT EXISTS memory_archive_ai AFTER INSERT ON memory_archive BEGIN
+            INSERT INTO memory_archive_fts(rowid, content) VALUES (new.id, new.content);
+        END;
+        CREATE TRIGGER IF NOT EXISTS memory_archive_ad AFTER DELETE ON memory_archive BEGIN
+            INSERT INTO memory_archive_fts(memory_archive_fts, rowid, content)
+                VALUES ('delete', old.id, old.content);
+        END;
+        """
+        )
+        return True
+    except sqlite3.OperationalError:
+        return False
 
 
 def _apply_migrations(con: sqlite3.Connection) -> None:
@@ -206,6 +227,10 @@ def _apply_migrations(con: sqlite3.Connection) -> None:
         """
         )
         version = 2
+    if version < 3:
+        if _ensure_archive_fts(con):
+            con.execute("INSERT INTO memory_archive_fts(memory_archive_fts) VALUES('rebuild')")
+        version = 3
     con.execute(f"PRAGMA user_version = {version}")
 
 
@@ -240,7 +265,7 @@ def connect() -> sqlite3.Connection:
 
 
 def archive_memory_turns(turns: list[dict[str, Any]]) -> int:
-    """Persist evicted memory.json turns into SQLite memory_archive (redacted)."""
+    """Persist memory.json turns into SQLite memory_archive (redacted & deduplicated)."""
     rows = [
         (
             str(t.get("role") or ""),
@@ -254,12 +279,27 @@ def archive_memory_turns(turns: list[dict[str, Any]]) -> int:
     ]
     if not rows:
         return 0
+    inserted = 0
     with _LOCK, contextlib.closing(connect()) as con, con:
-        con.executemany(
-            "INSERT INTO memory_archive (role, content, ts) VALUES (?, ?, ?)",
-            rows,
-        )
-    return len(rows)
+        for role, content, ts in rows:
+            exists = con.execute(
+                "SELECT 1 FROM memory_archive WHERE role = ? AND ts = ? AND content = ? LIMIT 1",
+                (role, ts, content),
+            ).fetchone()
+            if exists:
+                continue
+            con.execute(
+                "INSERT INTO memory_archive (role, content, ts) VALUES (?, ?, ?)",
+                (role, content, ts),
+            )
+            inserted += 1
+    return inserted
+
+
+def _fts_query_expr(query: str) -> str:
+    """Convert raw user query into a safe quoted FTS5 AND expression."""
+    tokens = re.findall(r"[\w\u0900-\u097F\u0C80-\u0CFF]+", (query or "").strip())
+    return " ".join(f'"{t}"*' for t in tokens[:8])
 
 
 def search_memory_archive(
@@ -267,28 +307,52 @@ def search_memory_archive(
     limit: int = 10,
     date_prefix: str = "",
 ) -> list[dict[str, str]]:
-    """Search archived older conversation turns by keyword and/or YYYY-MM-DD date (newest first)."""
+    """Search archived conversation turns via FTS5 (with LIKE fallback) and/or YYYY-MM-DD date."""
     needle = (query or "").strip()
     dp = (date_prefix or "").strip()
     if not needle and not dp:
         return []
     capped = max(1, min(int(limit or 10), 50))
-    clauses: list[str] = []
-    params: list[Any] = []
-    if needle:
-        clauses.append("content LIKE ?")
-        params.append(f"%{needle}%")
-    if dp:
-        clauses.append("ts LIKE ?")
-        params.append(f"{dp}%")
-    sql = (
-        "SELECT role, content, ts FROM memory_archive WHERE "
-        + " AND ".join(clauses)
-        + " ORDER BY id DESC LIMIT ?"
-    )
-    params.append(capped)
     with _LOCK, contextlib.closing(connect()) as con:
-        rows = con.execute(sql, tuple(params)).fetchall()
+        rows: list[tuple[Any, ...]] = []
+        if needle:
+            fts_expr = _fts_query_expr(needle)
+            if fts_expr:
+                try:
+                    if dp:
+                        rows = con.execute(
+                            "SELECT m.role, m.content, m.ts FROM memory_archive_fts f "
+                            "JOIN memory_archive m ON m.id = f.rowid "
+                            "WHERE memory_archive_fts MATCH ? AND m.ts LIKE ? "
+                            "ORDER BY m.id DESC LIMIT ?",
+                            (fts_expr, f"{dp}%", capped),
+                        ).fetchall()
+                    else:
+                        rows = con.execute(
+                            "SELECT m.role, m.content, m.ts FROM memory_archive_fts f "
+                            "JOIN memory_archive m ON m.id = f.rowid "
+                            "WHERE memory_archive_fts MATCH ? "
+                            "ORDER BY m.id DESC LIMIT ?",
+                            (fts_expr, capped),
+                        ).fetchall()
+                except sqlite3.OperationalError:
+                    rows = []
+        if not rows:
+            clauses: list[str] = []
+            params: list[Any] = []
+            if needle:
+                clauses.append("content LIKE ?")
+                params.append(f"%{needle}%")
+            if dp:
+                clauses.append("ts LIKE ?")
+                params.append(f"{dp}%")
+            sql = (
+                "SELECT role, content, ts FROM memory_archive WHERE "
+                + " AND ".join(clauses)
+                + " ORDER BY id DESC LIMIT ?"
+            )
+            params.append(capped)
+            rows = con.execute(sql, tuple(params)).fetchall()
     return [
         {"role": str(r[0]), "content": str(r[1]), "timestamp": str(r[2])}
         for r in rows
