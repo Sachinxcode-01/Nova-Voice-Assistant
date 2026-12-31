@@ -47,7 +47,9 @@ output/
 node_modules/
 nova_ui/dist/
 nova_ui/node_modules/
+assets/sounds/cues/*_night.wav
 nova_ui/src-tauri/target/
+nova_ui/src-tauri/gen/
 nova_ui/.vite/
 nova_ui/.vite-temp/
 landing/dist/

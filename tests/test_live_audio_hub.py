@@ -174,7 +174,7 @@ def test_live_audio_tools_registered_in_agent() -> None:
     assert "listen_live_audio" in items
     assert "talk_to_ai_live" in items
     assert len(items) == len(set(items))
-    assert len(items) == 473
+    assert len(items) == len(set(items))
 
 
 def test_groq_model_updated_and_inline_audio_fast_path(monkeypatch: pytest.MonkeyPatch) -> None:

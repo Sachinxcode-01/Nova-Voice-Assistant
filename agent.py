@@ -384,6 +384,8 @@ from Tools.camera_analysis import camera_analysis, deep_object_analysis
 from Tools.screen_analyzer import (
     analyze_screen,
     analyze_screen_code,
+    execute_screen_step,
+    pin_analysis_as_widget,
     read_screen_text,
     describe_screen,
     check_for_errors,
@@ -584,10 +586,24 @@ from Tools.calendar_brief import (
 )
 from Tools.github_profile import (
     github_commit_streak,
+    github_draft_issue,
     github_language_insights,
     github_pending_items,
+    github_pr_summary,
     github_recent_activity,
     github_visualize_contributions,
+)
+from Tools.standup import generate_daily_standup
+from Tools.focus_timer import (
+    finish_focus_session,
+    focus_session_status,
+    start_focus_session,
+)
+from Tools.expense_tracker import (
+    delete_expense,
+    expense_summary,
+    export_expenses_csv,
+    log_expense,
 )
 from Tools.google_maps_tool import (
     check_upcoming_commute_alerts,
@@ -1016,6 +1032,8 @@ class UltimateAdvancedNova(Agent):
             describe_screen,
             check_for_errors,
             understand_screen_context,
+            pin_analysis_as_widget,
+            execute_screen_step,
             list_available_models,
             switch_vision_model,
             set_capture_region,
@@ -1276,6 +1294,17 @@ class UltimateAdvancedNova(Agent):
             github_recent_activity,
             github_pending_items,
             github_visualize_contributions,
+            github_pr_summary,
+            github_draft_issue,
+            generate_daily_standup,
+            # Focus session coach & expense tracker
+            start_focus_session,
+            focus_session_status,
+            finish_focus_session,
+            log_expense,
+            expense_summary,
+            export_expenses_csv,
+            delete_expense,
             # Google Maps, 3D preview, live routes & phone handoff
             search_places,
             preview_place_3d,

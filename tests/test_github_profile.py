@@ -322,3 +322,28 @@ def test_tool_pack_and_scheduler_disabled_without_config(isolated_db) -> None:
     assert tool_packs.classify_tool("github_commit_streak") == "github"
     assert tool_packs.classify_tool("github_visualize_contributions") == "github"
     assert root_tools.start_github_watch_scheduler() is None
+
+
+def test_morning_brief_includes_github_summary(isolated_db, monkeypatch) -> None:
+    from Tools import calendar_brief
+
+    monkeypatch.setenv("GITHUB_USERNAME", "octocat")
+
+    async def fake_contrib(user, **_kw):
+        return ([{"date": date.today().isoformat(), "count": 2}], "mock")
+
+    async def fake_pending(user, **_kw):
+        return [{"key": "k1", "kind": "review", "number": "1", "repo": "o/r", "title": "t", "url": "u", "updated_at": "d"}]
+
+    monkeypatch.setattr(gp, "_fetch_contributions", fake_contrib)
+    monkeypatch.setattr(gp, "_fetch_pending_items", fake_pending)
+    monkeypatch.setattr(calendar_brief, "read_calendar_range", lambda *_a, **_kw: [])
+    monkeypatch.setattr("Tools.send_email.fetch_unread_gmail", lambda **_kw: {"messages": [], "unread_total": 0})
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "feedparser",
+        type("FP", (), {"parse": staticmethod(lambda _url: type("F", (), {"entries": []})())}),
+    )
+
+    out = asyncio.run(calendar_brief.get_morning_brief())
+    assert "🐙 GitHub (@octocat): 1d streak (done today) | 1 open PR/issue(s)" in out

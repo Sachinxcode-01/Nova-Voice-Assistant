@@ -75,7 +75,7 @@ _TIME_RE = re.compile(
 _DATE_RE = re.compile(
     r"^(?:what(?:'s|s|\s+is)?\s+(?:the\s+)?(?:date|day)(?:\s+today)?|current\s+date|"
     r"(?:the\s+)?date(?:\s+(?:please|plz|today|batao|bata|bolo))?|"
-    r"aaj\s+(?:kya|ki)\s+(?:tarikh|tareekh|date)|today(?:'s)?\s+date)[?.!]*$",
+    r"aaj\s+(?:kya|ki)\s+(?:tarikh|tareekh|date)(?:\s+hai)?|today(?:'s)?\s+date)[?.!]*$",
     re.I,
 )
 _LOCK_RE = re.compile(

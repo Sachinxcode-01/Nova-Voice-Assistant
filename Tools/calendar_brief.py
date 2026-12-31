@@ -239,6 +239,29 @@ async def get_morning_brief(city: str = "") -> str:
     except Exception:
         pass
 
+    if os.getenv("GITHUB_USERNAME", "").strip() or os.getenv("GITHUB_TOKEN", "").strip():
+        try:
+            from Tools.github_profile import (
+                _compute_streak,
+                _fetch_contributions,
+                _fetch_pending_items,
+                _resolve_username,
+            )
+
+            gh_user = await _resolve_username()
+            gh_days, _ = await _fetch_contributions(gh_user, use_cache=True)
+            gh_stats = _compute_streak(gh_days)
+            gh_pending = await _fetch_pending_items(gh_user, include_authored=True)
+            today_txt = (
+                "done today" if gh_stats["committed_today"] else "no commit yet today"
+            )
+            sections.append(
+                f"🐙 GitHub (@{gh_user}): {gh_stats['current_streak']}d streak ({today_txt}) "
+                f"| {len(gh_pending)} open PR/issue(s)"
+            )
+        except Exception:
+            pass
+
     return "\n".join(sections)
 
 

@@ -25,7 +25,10 @@ from livekit.agents import function_tool
 _PACK_RULES: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
     ("vscode", lambda n: n.startswith("vscode_")),
     ("antigravity", lambda n: n.startswith("antigravity_")),
-    ("github", lambda n: n.startswith("github_")),
+    (
+        "github",
+        lambda n: n.startswith("github_") or n == "generate_daily_standup",
+    ),
     (
         "vision",
         lambda n: n
@@ -33,6 +36,21 @@ _PACK_RULES: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
             "deep_object_analysis",
             "analyze_screen_code",
             "understand_screen_context",
+            "pin_analysis_as_widget",
+            "execute_screen_step",
+        },
+    ),
+    (
+        "productivity",
+        lambda n: n
+        in {
+            "start_focus_session",
+            "focus_session_status",
+            "finish_focus_session",
+            "log_expense",
+            "expense_summary",
+            "export_expenses_csv",
+            "delete_expense",
         },
     ),
     (

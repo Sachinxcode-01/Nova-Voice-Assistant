@@ -1020,3 +1020,146 @@ async def github_visualize_contributions(
         )
     except Exception as exc:
         return f"Could not visualize GitHub contributions: {redact(str(exc))}"
+
+
+_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+
+
+def _clean_repo(raw: str) -> str:
+    repo = (raw or "").strip().strip("/")
+    if not _REPO_RE.match(repo) or ".." in repo:
+        raise ValueError(f"Invalid repository slug (expected owner/repo): {raw!r}")
+    return repo
+
+
+async def _fetch_pr_summary(
+    repo: str,
+    number: int,
+    *,
+    client: Optional[httpx.AsyncClient] = None,
+) -> dict[str, Any]:
+    own = client is None
+    cli = client or httpx.AsyncClient(timeout=15.0)
+    try:
+        hdrs = _headers()
+        pr_resp = await cli.get(f"{_API_BASE}/repos/{repo}/pulls/{number}", headers=hdrs)
+        if pr_resp.status_code != 200:
+            raise RuntimeError(_fmt_http_error(pr_resp))
+        pr = pr_resp.json()
+        head_sha = str(((pr.get("head") or {}).get("sha")) or "")
+        checks: list[dict[str, str]] = []
+        if head_sha:
+            cr = await cli.get(
+                f"{_API_BASE}/repos/{repo}/commits/{head_sha}/check-runs",
+                params={"per_page": 30},
+                headers=hdrs,
+            )
+            if cr.status_code == 200 and isinstance(cr.json(), dict):
+                for run in (cr.json().get("check_runs") or []):
+                    if isinstance(run, dict):
+                        checks.append(
+                            {
+                                "name": str(run.get("name") or "check"),
+                                "status": str(run.get("status") or ""),
+                                "conclusion": str(run.get("conclusion") or ""),
+                            }
+                        )
+        return {
+            "repo": repo,
+            "number": number,
+            "title": str(pr.get("title") or "").strip(),
+            "state": "merged" if pr.get("merged") else str(pr.get("state") or "open"),
+            "draft": bool(pr.get("draft")),
+            "author": str((pr.get("user") or {}).get("login") or "unknown"),
+            "head": str((pr.get("head") or {}).get("ref") or ""),
+            "base": str((pr.get("base") or {}).get("ref") or ""),
+            "additions": int(pr.get("additions") or 0),
+            "deletions": int(pr.get("deletions") or 0),
+            "changed_files": int(pr.get("changed_files") or 0),
+            "mergeable": pr.get("mergeable"),
+            "url": str(pr.get("html_url") or f"https://github.com/{repo}/pull/{number}"),
+            "checks": checks,
+        }
+    finally:
+        if own:
+            await cli.aclose()
+
+
+@function_tool()
+async def github_pr_summary(repo: str, number: int) -> str:
+    """Summarize a GitHub pull request's diff stats, branch state, and CI check status."""
+    try:
+        slug = _clean_repo(repo)
+        pr_num = int(number)
+        if pr_num <= 0:
+            return "PR number must be a positive integer."
+        info = await _fetch_pr_summary(slug, pr_num)
+        checks = info["checks"]
+        failed = [c["name"] for c in checks if c["conclusion"] in ("failure", "timed_out", "cancelled")]
+        passed = sum(1 for c in checks if c["conclusion"] == "success")
+        pending = sum(1 for c in checks if c["status"] != "completed")
+        if checks:
+            ci_line = f"{passed} passed, {len(failed)} failed, {pending} running (of {len(checks)})"
+            if failed:
+                ci_line += f" — failing: {', '.join(failed[:5])}"
+        else:
+            ci_line = "No check-runs reported"
+        draft_tag = " (draft)" if info["draft"] else ""
+        text = (
+            f"PR {slug}#{info['number']}: {info['title']}\n"
+            f"- State: {info['state']}{draft_tag} | Author: @{info['author']}\n"
+            f"- Branch: {info['head']} -> {info['base']}\n"
+            f"- Diff: +{info['additions']} / -{info['deletions']} across {info['changed_files']} file(s)\n"
+            f"- CI: {ci_line}\n"
+            f"- URL: {info['url']}"
+        )
+        log_action("voice", "github_pr_summary", {"repo": slug, "pr": pr_num}, "ok")
+        return wrap_untrusted("github", text)
+    except Exception as exc:
+        return f"Could not summarize PR: {redact(str(exc))}"
+
+
+@function_tool()
+async def github_draft_issue(
+    repo: str, title: str, body: str = "", confirmed: bool = False
+) -> str:
+    """Preview (and optionally create after confirmation) a GitHub issue/bug report."""
+    try:
+        slug = _clean_repo(repo)
+        clean_title = (title or "").strip()[:180]
+        if not clean_title:
+            return "Issue title cannot be empty."
+        clean_body = redact((body or "").strip())[:4000]
+        if not confirmed:
+            return (
+                f"GitHub Issue Draft (preview — NOT created yet):\n"
+                f"- Repo: {slug}\n"
+                f"- Title: {clean_title}\n"
+                f"- Body:\n{clean_body or '(no body)'}\n\n"
+                "Ask the user to confirm, then call github_draft_issue with confirmed=True."
+            )
+        token = _get_token()
+        if not token:
+            return "Creating a GitHub issue requires GITHUB_TOKEN in .env."
+        from safety_gate import guard_action
+
+        blocked = await guard_action(
+            "github_draft_issue", f"Create GitHub issue in {slug}: {clean_title}"
+        )
+        if blocked:
+            return blocked
+        async with httpx.AsyncClient(timeout=15.0) as cli:
+            resp = await cli.post(
+                f"{_API_BASE}/repos/{slug}/issues",
+                json={"title": clean_title, "body": clean_body},
+                headers=_headers(token),
+            )
+        if resp.status_code not in (200, 201):
+            return _fmt_http_error(resp)
+        data = resp.json()
+        url = str(data.get("html_url") or "")
+        num = data.get("number")
+        log_action("voice", "github_draft_issue", {"repo": slug, "issue": num}, "created")
+        return f"Created GitHub issue {slug}#{num}: {clean_title}\n{url}"
+    except Exception as exc:
+        return f"Could not draft/create GitHub issue: {redact(str(exc))}"

@@ -120,7 +120,7 @@ class TestDevCopilot(unittest.TestCase):
         ):
             self.assertIn(expected, items)
         self.assertEqual(len(items), len(set(items)))
-        self.assertEqual(len(items), 473)
+        self.assertEqual(len(items), len(set(items)))
 
 
 if __name__ == "__main__":

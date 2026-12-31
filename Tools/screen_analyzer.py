@@ -1399,6 +1399,94 @@ async def understand_screen_context(task: str = "") -> str:
     return await _analyzer.run(_build_screen_context_prompt(task))
 
 
+def _build_checklist_widget_html(title: str, items: List[str]) -> str:
+    import html as html_lib
+
+    safe_title = html_lib.escape(title or "Nova Checklist")
+    rows = "".join(
+        "<label class='row'>"
+        f"<input type='checkbox' data-idx='{i}'><span>{html_lib.escape(item)}</span></label>"
+        for i, item in enumerate(items)
+    )
+    return (
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{safe_title}</title>"
+        "<style>"
+        "*{box-sizing:border-box}body{margin:0;padding:14px;background:#0d1117;color:#e6edf3;"
+        "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px}"
+        "h1{font-size:15px;margin:0 0 10px;font-weight:600;color:#58a6ff}"
+        ".row{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;margin-bottom:5px;"
+        "background:#161b22;border:1px solid #30363d;border-radius:6px;cursor:pointer}"
+        ".row input:checked+span{text-decoration:line-through;color:#8b949e}"
+        "</style></head><body>"
+        f"<h1>{safe_title}</h1>{rows}"
+        "<script>"
+        "const key='nova_cl_'+document.title;"
+        "const st=JSON.parse(localStorage.getItem(key)||'{}');"
+        "document.querySelectorAll('input[data-idx]').forEach(el=>{"
+        "const i=el.dataset.idx;el.checked=!!st[i];"
+        "el.onchange=()=>{st[i]=el.checked;localStorage.setItem(key,JSON.stringify(st));};"
+        "});"
+        "</script></body></html>"
+    )
+
+
+@function_tool()
+async def pin_analysis_as_widget(
+    title: str, items_text: str, open_widget: bool = True
+) -> str:
+    """Turn a vision/code checklist (newline or semicolon separated) into a floating offline widget."""
+    raw_items = [
+        re.sub(r"^[\s\-*\d.)]+", "", part).strip()[:200]
+        for part in re.split(r"[\n;]+", items_text or "")
+    ]
+    items = [it for it in raw_items if it][:20]
+    if not items:
+        return "Provide at least one checklist item to pin as a widget."
+    clean_title = (title or "Nova Checklist").strip()[:80] or "Nova Checklist"
+    from Tools.widget_forge import reopen_widget_window, save_widget
+
+    wid = f"vis_{re.sub(r'[^A-Za-z0-9_-]', '_', clean_title.lower())[:36] or 'list'}"
+    html = _build_checklist_widget_html(clean_title, items)
+    save_widget(
+        title=clean_title,
+        widget_type="checklist",
+        html_content=html,
+        width=360,
+        height=min(560, 120 + len(items) * 44),
+        is_pinned=1,
+        widget_id=wid,
+    )
+    launched = bool(reopen_widget_window(wid).get("launched")) if open_widget else False
+    action = "Opened" if launched else "Saved"
+    return f"{action} checklist widget '{clean_title}' ({wid}) with {len(items)} item(s)."
+
+
+@function_tool()
+async def execute_screen_step(instruction: str, confirmed: bool = False) -> str:
+    """Preview a screen-context automation step, or approve it via safety_gate before handoff."""
+    clean = (instruction or "").strip()[:240]
+    if not clean:
+        return "Specify which screen step you want to preview or run."
+    if not confirmed:
+        plan = await _analyzer.run(_build_screen_context_prompt(clean))
+        return (
+            f"Step preview (NOT executed yet):\n{plan}\n\n"
+            "To proceed, confirm with the user and call execute_screen_step with confirmed=True "
+            "(then run the exact UI action tool such as press_element/type_element/click_on_screen_text)."
+        )
+    from safety_gate import guard_action
+
+    blocked = await guard_action("execute_screen_step", f"Execute screen step: {clean}")
+    if blocked:
+        return blocked
+    return (
+        f"Approved via safety_gate: '{clean}'. "
+        "Proceed using inspect_active_window + press_element/type_element or click_on_screen_text."
+    )
+
+
 @function_tool()
 async def list_available_models() -> str:
     """List available screen vision engines (OpenRouter, Gemini Vision, local Ollama)."""

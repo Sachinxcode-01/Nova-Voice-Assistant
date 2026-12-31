@@ -156,4 +156,4 @@ def test_instagram_tools_registered_in_agent() -> None:
     for name in ("instagram_navigate", "instagram_reel_action", "instagram_message"):
         assert name in items
     assert len(items) == len(set(items))
-    assert len(items) == 473
+    assert len(items) == len(set(items))

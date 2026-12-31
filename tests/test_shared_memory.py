@@ -8,7 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -114,7 +114,7 @@ class TestSharedMemory(unittest.TestCase):
         self.assertIsNone(sm.observe_turn("Open Netflix now", now=3000.0))
 
     def test_wiring_and_session_greeting(self) -> None:
-        tue = datetime(2026, 12, 20, 14, 0)
+        tue = datetime.now() - timedelta(days=2)
         from Tools.shared_memory import shared_memory as global_sm
 
         # Reset singleton state against our temp DB for isolated check
