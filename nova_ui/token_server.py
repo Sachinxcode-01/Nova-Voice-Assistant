@@ -1571,6 +1571,7 @@ class BridgeHub:
                     energy=float(data.get("energy") or 0.0),
                     pitch_hz=float(data.get("pitchHz") or 0.0),
                     speech_rate=float(data.get("speechRate") or 0.0),
+                    pitch_var=float(data.get("pitchVar") or 0.0),
                 )
             except Exception:
                 pass

@@ -4,8 +4,10 @@ export type ToneMood =
   | 'happy'
   | 'excited'
   | 'angry'
+  | 'frustrated'
   | 'stressed'
   | 'sad'
+  | 'tired'
   | 'confused'
   | 'surprised'
   | 'anxious';
@@ -29,8 +31,10 @@ const TONE_META: Record<ToneMood, { label: string; color: string }> = {
   happy: { label: 'Happy', color: '#ffd166' },
   excited: { label: 'Excited', color: '#ff9f43' },
   angry: { label: 'Angry', color: '#ff5a5f' },
+  frustrated: { label: 'Frustrated', color: '#ff7b54' },
   stressed: { label: 'Stressed', color: '#f78fb3' },
   sad: { label: 'Sad', color: '#7aa7ff' },
+  tired: { label: 'Tired', color: '#94a3b8' },
   confused: { label: 'Unsure', color: '#b388ff' },
   surprised: { label: 'Surprised', color: '#f5a9b8' },
   anxious: { label: 'Anxious', color: '#fab387' },
@@ -233,12 +237,16 @@ export class VoiceToneAnalyzer {
     let mood: ToneMood = 'neutral';
     if (highEnergy && zcrN > 0.5 && (wideVar || fastRate || pitchVar > 1.6)) {
       mood = 'angry';
+    } else if (mediumEnergy && fastRate && zcrN > 0.4 && pitchVar > 1.6) {
+      mood = 'frustrated';
     } else if (highEnergy && (highPitch || wideVar) && fastRate) {
       mood = 'excited';
     } else if (energy > 0.34 && (highPitch || wideVar)) {
       mood = 'happy';
     } else if (energy > 0.36 && fastRate && zcrN > 0.42) {
       mood = 'stressed';
+    } else if (lowEnergy && slowRate && flatVar && (energy < 0.2 || pitchVar < 0.9)) {
+      mood = 'tired';
     } else if (lowEnergy && (lowPitch || slowRate) && flatVar) {
       mood = 'sad';
     } else if (lowEnergy && flatVar) {

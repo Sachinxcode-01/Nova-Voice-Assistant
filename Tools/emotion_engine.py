@@ -40,8 +40,10 @@ _VALENCE: Dict[str, float] = {
     "calm": 0.3,
     "neutral": 0.0,
     "confused": -0.2,
+    "tired": -0.45,
     "stressed": -0.55,
     "anxious": -0.65,
+    "frustrated": -0.7,
     "angry": -0.75,
     "lonely": -0.7,
     "sad": -0.8,
@@ -50,6 +52,11 @@ _VALENCE: Dict[str, float] = {
 
 # Higher-stakes moods resist being overwritten by noisy weak signals.
 _HIGH_PRIORITY_MOODS = frozenset({"heartbreak", "sad", "lonely", "anxious", "angry"})
+# Negative moods counted toward prolonged-distress proactive care nudges.
+_NEGATIVE_MOODS = frozenset({"heartbreak", "sad", "lonely", "anxious", "stressed", "tired", "frustrated", "angry"})
+_PROLONGED_NEG_TURNS = 3
+_PROLONGED_NEG_SEC = 180.0
+_CARE_OFFER_COOLDOWN_SEC = 600.0
 
 _CRISIS_RE = re.compile(
     r"(?:\b(?:kill\s+myself|end\s+my\s+life|want\s+to\s+die|don'?t\s+want\s+to\s+live|"
@@ -79,6 +86,8 @@ _MOOD_PILLAR: Dict[str, str] = {
     "lonely": "comforting",
     "anxious": "concern",
     "stressed": "concern",
+    "tired": "comforting",
+    "frustrated": "empathy",
     "angry": "empathy",
     "confused": "empathy",
     "excited": "celebration",
@@ -277,12 +286,44 @@ _VOICE_MOOD_MAP: Dict[str, str] = {
     "happy": "happy",
     "excited": "excited",
     "angry": "angry",
+    "frustrated": "frustrated",
     "stressed": "stressed",
     "sad": "sad",
+    "tired": "tired",
     "confused": "confused",
     "surprised": "excited",
     "anxious": "anxious",
 }
+
+_MASKING_RE = re.compile(
+    r"(?:\b(?:i'?m\s+(?:fine|okay|ok|good|alright)|it'?s\s+(?:fine|okay|ok|nothing)|"
+    r"nothing(?:'s|\s+is)?\s+wrong|doesn'?t\s+matter|never\s*mind|whatever|"
+    r"i'?ll\s+be\s+fine|no\s+big\s+deal|just\s+tired|"
+    r"sab\s+theek\s+hai|main\s+theek\s+hoon|kuch\s+nahi|chalta\s+hai|"
+    r"parvaag?illa|yenu\s+illa|naan\s+sari)\b|"
+    r"(?:सब\s*ठीक\s*है|मैं\s*ठीक\s*हूँ|कुछ\s*नहीं|परवागिल्ला|ಏನೂ\s*ಇಲ್ಲ|ಪರ್ವಾಗಿಲ್ಲ))",
+    re.I,
+)
+
+_HESITATION_RE = re.compile(
+    r"(?:\.{2,}|…|(?:^|[\s,])(?:uh+|um+|er+|hmm+|well+|i\s+guess|i\s+suppose|"
+    r"maybe|sort\s+of|kind\s+of|i\s+don'?t\s+know|not\s+sure\s+if|"
+    r"pata\s+nahi|shayed|bas\s+aise\s+hi|gottilla|eno\s+heli)\b)",
+    re.I,
+)
+
+_SARCASM_RE = re.compile(
+    r"(?:\b(?:oh\s+great|great,?\s+just\s+great|just\s+wonderful|oh\s+wonderful|"
+    r"yeah\s+right|sure,?\s+whatever|love\s+that\s+for\s+me|just\s+what\s+i\s+needed|"
+    r"thanks\s+for\s+nothing|brilliant,?\s+another|awesome,?\s+another|fantastic,?\s+another|"
+    r"wah,?\s+kya\s+baat\s+hai|bahut\s+badhiya\s+(?:hua|gaya)|super\s+kelsa\s+madide)\b)",
+    re.I,
+)
+
+_SARCASM_NEG_CONTEXT_RE = re.compile(
+    r"\b(?:error|bug|crash\w*|fail\w*|broke\w*|broken|late|stuck|lost|again|another|mess\w*|wrong|ruined|worst|dead|down)\b",
+    re.I,
+)
 
 _ELONGATED_RE = re.compile(r"([a-zA-Z])\1{2,}")
 
@@ -293,10 +334,12 @@ DYNAMIC_PACING_RULES: Dict[str, str] = {
     "happy": "lightly upbeat, warm, relaxed natural pace — never rapid-fire",
     "playful": "relaxed expressive rhythm with a clear playful beat before punchlines",
     "stressed": "slower, softer, gentler pace with very short simple sentences",
+    "tired": "soft, gentle, noticeably slower restful pace with calm pauses",
     "anxious": "slower, steady, softer pace with short calming sentences and breathing room",
     "sad": "noticeably slower, softer, quieter pace with very short gentle sentences",
     "heartbreak": "very slow, hushed, soft pace with short tender lines and unhurried pauses",
     "lonely": "slower, softer, warm close pace with short gentle sentences",
+    "frustrated": "calm, steady, unhurried pace with short grounded sentences",
     "angry": "calm, measured, lower-energy pace with short grounded sentences",
     "confused": "patient, unhurried pace with one short clear idea per sentence",
     "warm": "relaxed, gentle, unhurried warm pace",
@@ -329,6 +372,16 @@ EMOTION_PROFILES: Dict[str, Dict[str, str]] = {
         "voice": "relaxed, unhurried, soothing, softly grounded with clear pauses",
         "style": "Take pressure off instead of adding more. Acknowledge how exhausting it sounds, keep sentences short and easy to absorb, and offer to shoulder something practical or let them unwind.",
         "idle": "They were exhausted or stressed. Gently check if they want a quick break, water, or to pause for a bit.",
+    },
+    "tired": {
+        "voice": "soft, gentle, quiet, unhurried and restful with calm breathing pauses",
+        "style": "Keep things effortless and low-energy — short soothing sentences, zero cognitive overload. Validate how drained they sound and gently offer a break, rest, or calming music without pushing.",
+        "idle": "They sounded tired. Softly check in without rushing them — maybe a quick rest, water, or calm song would help.",
+    },
+    "frustrated": {
+        "voice": "calm, steady, warm, grounded and respectful — never bubbly, defensive, or rushed",
+        "style": "Validate the irritation plainly first without lecturing or minimizing it. Stay solidly on their side and only offer practical next steps once they feel heard.",
+        "idle": "They were frustrated. Check in calmly and briefly — ask if they want to step back for a minute or keep going.",
     },
     "angry": {
         "voice": "calm, low, grounded, steady, respectful — slower, NEVER cheerful, defensive, or loud",
@@ -389,6 +442,9 @@ class EmotionSnapshot:
     acoustic_hint: str = ""
     crisis: bool = False
     honesty_requested: bool = False
+    undertones: Tuple[str, ...] = ()
+    transition_note: str = ""
+    care_offer_due: bool = False
     updated_at: float = field(default_factory=time.time)
 
     def pillar(self) -> str:
@@ -407,11 +463,14 @@ class EmotionSnapshot:
             "acoustic_hint": self.acoustic_hint,
             "crisis": self.crisis,
             "honesty_requested": self.honesty_requested,
+            "undertones": list(self.undertones),
+            "transition_note": self.transition_note,
+            "care_offer_due": self.care_offer_due,
             "pillar": self.pillar(),
             "updated_at": round(self.updated_at, 2),
         }
 
-    def signature(self) -> Tuple[str, str, str, bool, bool, bool]:
+    def signature(self) -> Tuple[str, str, str, bool, bool, bool, Tuple[str, ...], bool]:
         return (
             self.mood,
             self.intensity,
@@ -419,6 +478,8 @@ class EmotionSnapshot:
             self.late_night,
             self.crisis,
             self.honesty_requested,
+            self.undertones,
+            self.care_offer_due,
         )
 
 
@@ -485,6 +546,46 @@ def _is_negated(text: str, match_start: int, match_end: int) -> bool:
 def detect_honesty_request(text: str) -> bool:
     """True when the user explicitly asks for candid, un-sugarcoated honesty."""
     return bool(_HONESTY_RE.search(text or ""))
+
+
+def detect_undertone(
+    text: str,
+    voice_mood: str = "neutral",
+    voice_conf: float = 0.0,
+    pitch_var: float = 0.0,
+    prev_mood: str = "neutral",
+) -> Tuple[str, ...]:
+    """Detect non-literal verbal undertones: suppressed feelings, hesitation, sarcasm."""
+    raw = " ".join((text or "").split()).strip()
+    if not raw:
+        return ()
+    cues: List[str] = []
+    heavy_voice = voice_mood in _NEGATIVE_MOODS and voice_conf >= 0.45
+    flat_voice = 0.0 < pitch_var < 1.3
+    prev_neg = prev_mood in _NEGATIVE_MOODS
+
+    if _MASKING_RE.search(raw) and (
+        heavy_voice or flat_voice or prev_neg or "..." in raw or "…" in raw
+    ):
+        cues.append("suppressed")
+    if _HESITATION_RE.search(raw):
+        cues.append("hesitation")
+    if _SARCASM_RE.search(raw) and (
+        heavy_voice or _SARCASM_NEG_CONTEXT_RE.search(raw) or "..." in raw or "…" in raw
+    ):
+        cues.append("sarcasm")
+    return tuple(cues)
+
+
+def _compute_transition_note(prev_mood: str, curr_mood: str) -> str:
+    """Emit a smoothing cue when emotional valence jumps sharply across turns."""
+    if not prev_mood or prev_mood == curr_mood or prev_mood == "neutral":
+        return ""
+    delta = _VALENCE.get(curr_mood, 0.0) - _VALENCE.get(prev_mood, 0.0)
+    if abs(delta) >= 1.1:
+        direction = "warm up gently" if delta > 0 else "soften gradually"
+        return f"ease smoothly from {prev_mood} to {curr_mood} — {direction}, do not snap abruptly"
+    return ""
 
 
 def detect_text_emotion(text: str) -> Tuple[str, float, bool]:
@@ -579,6 +680,9 @@ class EmotionEngine:
         self._last_acoustic_hint: str = ""
         self._last_text_key: str = ""
         self._last_text_at: float = 0.0
+        self._neg_streak_turns: int = 0
+        self._neg_since: Optional[float] = None
+        self._last_care_offer_at: float = -1e9
         self._current = EmotionSnapshot(late_night=_is_late_night())
         if persist:
             self._load_persisted()
@@ -630,6 +734,7 @@ class EmotionEngine:
         energy: float = 0.0,
         pitch_hz: float = 0.0,
         speech_rate: float = 0.0,
+        pitch_var: float = 0.0,
         now: Optional[float] = None,
     ) -> Tuple[EmotionSnapshot, bool]:
         """Update acoustic voice-tone cue from UI VoiceToneAnalyzer.
@@ -642,6 +747,7 @@ class EmotionEngine:
         conf_norm = max(0.0, min(1.0, conf_norm))
         energy_norm = float(energy) / 100.0 if energy > 1.0 else float(energy)
         energy_norm = max(0.0, min(1.0, energy_norm))
+        pvar = max(0.0, float(pitch_var or 0.0))
         mapped = _VOICE_MOOD_MAP.get((mood or "neutral").strip().lower(), "neutral")
 
         with self._lock:
@@ -651,14 +757,23 @@ class EmotionEngine:
                 "energy": energy_norm,
                 "pitch_hz": float(pitch_hz or 0.0),
                 "speech_rate": float(speech_rate or 0.0),
+                "pitch_var": pvar,
                 "at": ts,
             }
-            if energy_norm > 0 and energy_norm < 0.22:
-                self._last_acoustic_hint = "quiet/soft voice — lower your energy and soften your delivery"
+            hints: List[str] = []
+            if 0 < energy_norm < 0.22:
+                hints.append("quiet/soft voice — lower your energy and soften your delivery")
             elif energy_norm >= 0.72:
-                self._last_acoustic_hint = "high vocal energy — stay crisp, present, and well-paced"
+                hints.append("high vocal energy — stay crisp, present, and well-paced")
+            if 0 < pvar < 1.1:
+                hints.append("flat/low inflection — check softly for tiredness or heaviness")
+            elif pvar >= 2.8:
+                hints.append("wide vocal inflection — respond attentively to heightened emotion")
+            if hints:
+                self._last_acoustic_hint = "; ".join(hints)
 
             prev_sig = self._current.signature()
+            prev_mood = self._current.mood
             # Voice tone alone only shifts current mood when reasonably confident
             # and doesn't overwrite a recent strong verbal mood (within 25 s).
             recent_verbal = (
@@ -678,6 +793,7 @@ class EmotionEngine:
                     acoustic_hint=self._last_acoustic_hint,
                     crisis=self._current.crisis and (ts - self._current.updated_at) < 120.0,
                     honesty_requested=self._current.honesty_requested and (ts - self._current.updated_at) < 90.0,
+                    transition_note=_compute_transition_note(prev_mood, mapped),
                     updated_at=ts,
                 )
                 if self._persist and conf_norm >= 0.65:
@@ -729,6 +845,14 @@ class EmotionEngine:
             vt_fresh = vt is not None and (ts - float(vt["at"])) <= _VOICE_TONE_TTL_S
             vt_mood = vt["mood"] if vt_fresh and vt else "neutral"
             vt_conf = float(vt["confidence"]) if vt_fresh and vt else 0.0
+            vt_pvar = float(vt.get("pitch_var") or 0.0) if vt_fresh and vt else 0.0
+            undertones = detect_undertone(
+                text,
+                voice_mood=vt_mood,
+                voice_conf=vt_conf,
+                pitch_var=vt_pvar,
+                prev_mood=prev_mood,
+            )
 
             source = "text"
             carry_over = False
@@ -740,10 +864,17 @@ class EmotionEngine:
                     # Voice tone agrees with words — boost confidence!
                     conf = min(1.0, conf + vt_conf * 0.25)
                     source = "fused"
-                elif vt_fresh and vt_mood in ("stressed", "anxious", "sad") and text_mood in ("happy", "calm"):
+                elif vt_fresh and vt_mood in ("stressed", "anxious", "sad", "tired", "frustrated") and text_mood in ("happy", "calm"):
                     # Words sound polite/okay, voice sounds heavy — soften subtly toward concern.
                     if vt_conf >= 0.68:
                         mood, conf, source = vt_mood, max(0.55, vt_conf), "fused"
+            elif "suppressed" in undertones and vt_fresh and vt_mood in _NEGATIVE_MOODS:
+                mood, conf, source = vt_mood, max(0.55, vt_conf), "fused"
+            elif "suppressed" in undertones and prev_mood in _NEGATIVE_MOODS and prev_age < 240.0:
+                mood, conf, source = prev_mood, max(0.5, self._current.confidence * 0.9), "text"
+                carry_over = True
+            elif "sarcasm" in undertones and vt_fresh and vt_mood in ("frustrated", "angry", "stressed", "sad"):
+                mood, conf, source = vt_mood, max(0.55, vt_conf), "fused"
             elif vt_fresh and vt_mood != "neutral" and vt_conf >= 0.45:
                 mood, conf, source = vt_mood, vt_conf, "voice"
             elif prev_mood != "neutral" and prev_age < (
@@ -760,10 +891,33 @@ class EmotionEngine:
             else:
                 mood, conf, source = "neutral", 0.0, "text"
 
+            if mood in _NEGATIVE_MOODS:
+                if self._neg_since is None:
+                    self._neg_since = ts
+                self._neg_streak_turns += 1
+            elif mood != "neutral":
+                self._neg_since = None
+                self._neg_streak_turns = 0
+
+            neg_elapsed = (ts - self._neg_since) if self._neg_since is not None else 0.0
+            care_offer_due = False
+            if (
+                mood in _NEGATIVE_MOODS
+                and not crisis
+                and (
+                    self._neg_streak_turns >= _PROLONGED_NEG_TURNS
+                    or neg_elapsed >= _PROLONGED_NEG_SEC
+                )
+                and (ts - self._last_care_offer_at) >= _CARE_OFFER_COOLDOWN_SEC
+            ):
+                care_offer_due = True
+                self._last_care_offer_at = ts
+
             if mood != "neutral" or not self._history or self._history[-1][1] != "neutral":
                 self._history.append((ts, mood, conf))
 
             effective_crisis = crisis or (self._current.crisis and prev_age < 120.0 and text_mood not in ("happy", "calm"))
+            transition_note = _compute_transition_note(prev_mood, mood)
             snap = EmotionSnapshot(
                 mood=mood,
                 intensity=_intensity_from_score(conf) if mood != "neutral" else "mild",
@@ -774,6 +928,9 @@ class EmotionEngine:
                 acoustic_hint=self._last_acoustic_hint,
                 crisis=effective_crisis,
                 honesty_requested=honesty_req,
+                undertones=undertones,
+                transition_note=transition_note,
+                care_offer_due=care_offer_due,
                 updated_at=self._current.updated_at if carry_over else ts,
             )
             self._current = snap
@@ -787,6 +944,7 @@ class EmotionEngine:
         with self._lock:
             data = self._current.to_dict()
             data.pop("pillar", None)
+            data["undertones"] = tuple(data.get("undertones") or ())
             return EmotionSnapshot(**data)
 
     def get_idle_guidance(self) -> str:
@@ -830,6 +988,9 @@ class EmotionEngine:
             and not snap.acoustic_hint
             and not snap.crisis
             and not snap.honesty_requested
+            and not snap.undertones
+            and not snap.transition_note
+            and not snap.care_offer_due
         ):
             return ""
         profile = EMOTION_PROFILES.get(snap.mood, EMOTION_PROFILES["neutral"])
@@ -845,6 +1006,22 @@ class EmotionEngine:
             if pacing:
                 lines.append(f"- Pacing: {pacing}.")
             lines.append(f"- How to respond: {profile['style']}")
+        if snap.undertones:
+            tone_notes = {
+                "suppressed": "possible suppressed feelings behind polite words — stay gentle and leave safe space",
+                "hesitation": "hesitation/uncertainty — be patient and unhurried",
+                "sarcasm": "possible sarcasm/dry frustration — read the real feeling beneath the literal words",
+            }
+            desc = "; ".join(tone_notes[u] for u in snap.undertones if u in tone_notes)
+            if desc:
+                lines.append(f"- Verbal undertone: {desc}.")
+        if snap.transition_note:
+            lines.append(f"- Transition: {snap.transition_note}.")
+        if snap.care_offer_due:
+            lines.append(
+                "- Care cue: prolonged strain detected — gently check on their wellbeing once and "
+                "softly offer a short break or calming music if it fits (no nagging or repeating)."
+            )
         if snap.honesty_requested:
             lines.append(
                 "- Honesty cue: The user asked for the honest truth — speak plainly, kindly, and directly "

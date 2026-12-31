@@ -1202,6 +1202,7 @@ function startMicAnalysisLoop(sampleRate: number) {
           mood: tone.mood,
           confidence: Math.round(tone.confidence * 100),
           pitchHz: Math.round(tone.pitchHz),
+          pitchVar: Math.round(tone.pitchVar * 100) / 100,
           energy: Math.round(tone.energy * 100),
           speechRate: Math.round(tone.speechRate * 100) / 100,
         };

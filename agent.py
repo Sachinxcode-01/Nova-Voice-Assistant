@@ -3659,6 +3659,7 @@ async def entrypoint(ctx: agents.JobContext):
                             energy=float(payload.get("energy") or 0.0),
                             pitch_hz=float(payload.get("pitchHz") or 0.0),
                             speech_rate=float(payload.get("speechRate") or 0.0),
+                            pitch_var=float(payload.get("pitchVar") or 0.0),
                         )
                         if emo_changed:
                             asyncio.create_task(_sync_emotion(emo_snap, emo_changed))

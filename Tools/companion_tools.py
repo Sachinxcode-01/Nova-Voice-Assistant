@@ -343,14 +343,19 @@ def get_proactive_care_prompt(
             ),
         }
 
-    # 3. Emotional care takes priority over routine meal nudges when user is hurting/stressed.
-    if mood in ("heartbreak", "sad", "lonely", "anxious", "stressed"):
+    # 3. Emotional care takes priority over routine meal nudges when user is hurting/stressed/tired.
+    if mood in ("heartbreak", "sad", "lonely", "anxious", "stressed", "tired", "frustrated", "angry"):
         _STREAK_STATE["last_checkin_at"] = mono_now
+        comfort = (
+            "gently ask how they're holding up and softly offer a short break or calming music if they'd like"
+            if mood in ("stressed", "tired", "anxious", "sad", "frustrated")
+            else "remind them you're right here and there's no rush"
+        )
         return {
             "kind": f"emotional_care:{mood}",
             "prompt": (
                 "The user seemed to be having a heavy moment before going quiet. "
-                "Check in very softly and warmly — remind them you're right here and there's no rush."
+                f"Check in very softly and warmly — {comfort}, without being intrusive or repetitive."
             ),
         }
 

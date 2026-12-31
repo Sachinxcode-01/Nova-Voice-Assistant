@@ -15,12 +15,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from prompts import build_agent_instruction, build_text_chat_instruction
+from Tools import companion_tools
 from Tools.emotion_engine import (
     EmotionEngine,
     detect_honesty_request,
     detect_text_emotion,
+    detect_undertone,
 )
-from prompts import build_agent_instruction, build_text_chat_instruction
 
 
 class TestTextEmotionDetection(unittest.TestCase):
@@ -200,6 +202,76 @@ class TestEmotionEngineState(unittest.TestCase):
         instr = build_agent_instruction("")
         for word in ("Empathy:", "Comforting:", "Celebration:", "Concern:", "Honesty:"):
             self.assertIn(word, instr)
+
+    def test_undertones_suppressed_hesitation_sarcasm(self) -> None:
+        self.assertIn(
+            "suppressed",
+            detect_undertone("I'm fine", voice_mood="sad", voice_conf=0.72),
+        )
+        self.assertIn("suppressed", detect_undertone("It's fine...", voice_mood="neutral"))
+        self.assertIn("suppressed", detect_undertone("Sab theek hai", prev_mood="sad"))
+        self.assertNotIn("suppressed", detect_undertone("I'm fine, thanks!", voice_mood="happy", voice_conf=0.7))
+
+        self.assertIn("hesitation", detect_undertone("Um... I guess maybe later"))
+        self.assertIn("sarcasm", detect_undertone("Great, just great, another error!"))
+        self.assertIn(
+            "sarcasm",
+            detect_undertone("Oh wonderful", voice_mood="frustrated", voice_conf=0.65),
+        )
+        self.assertNotIn("sarcasm", detect_undertone("Oh wonderful, glad to hear!"))
+
+    def test_audio_tired_frustrated_and_inflection(self) -> None:
+        eng = EmotionEngine(persist=False)
+        snap, changed = eng.observe_voice_tone(
+            mood="tired", confidence=78, energy=16, pitch_hz=110, speech_rate=1.8, pitch_var=0.7, now=6000.0
+        )
+        self.assertTrue(changed)
+        self.assertEqual(snap.mood, "tired")
+        self.assertIn("flat/low inflection", snap.acoustic_hint)
+        self.assertEqual(eng.snapshot().undertones, ())
+
+        # Masking text ("I'm fine") while voice sounds tired keeps fused tired mood.
+        fused, _ = eng.observe_text("I'm fine", now=6003.0, hour=23)
+        self.assertEqual(fused.mood, "tired")
+        self.assertEqual(fused.source, "fused")
+        self.assertIn("suppressed", fused.undertones)
+
+        frust, _ = eng.observe_voice_tone(
+            mood="frustrated", confidence=80, energy=50, pitch_hz=165, speech_rate=4.8, pitch_var=3.1, now=6040.0
+        )
+        self.assertEqual(frust.mood, "frustrated")
+        self.assertIn("wide vocal inflection", frust.acoustic_hint)
+
+    def test_prolonged_negative_care_offer_and_smooth_transition(self) -> None:
+        eng = EmotionEngine(persist=False)
+        t0 = 7000.0
+        s1, _ = eng.observe_text("I feel so sad today", now=t0, hour=16)
+        s2, _ = eng.observe_text("Still feeling stressed with everything", now=t0 + 20, hour=16)
+        self.assertFalse(s1.care_offer_due)
+        self.assertFalse(s2.care_offer_due)
+        s3, _ = eng.observe_text("I'm exhausted and overwhelmed", now=t0 + 40, hour=16)
+        self.assertTrue(s3.care_offer_due)
+        block = eng.format_prompt_block()
+        self.assertIn("Care cue:", block)
+        self.assertIn("calming music", block)
+
+        # Cooldown prevents nagging on the very next negative turn.
+        s4, _ = eng.observe_text("This day is awful and depressing", now=t0 + 60, hour=16)
+        self.assertFalse(s4.care_offer_due)
+
+        # Sharp jump to excitement triggers smooth transition note.
+        s5, _ = eng.observe_text("OMG I actually got the job!!", now=t0 + 80, hour=16)
+        self.assertEqual(s5.mood, "excited")
+        self.assertIn("ease smoothly", s5.transition_note)
+        self.assertIn("Transition:", eng.format_prompt_block())
+
+        # Proactive idle care covers tired & frustrated with break/music comfort.
+        companion_tools._STREAK_STATE["last_checkin_at"] = 0.0
+        care = companion_tools.get_proactive_care_prompt(session_minutes=10, mood="tired", hour=15)
+        self.assertIsNotNone(care)
+        assert care is not None
+        self.assertEqual(care["kind"], "emotional_care:tired")
+        self.assertIn("calming music", care["prompt"])
 
 
 if __name__ == "__main__":
