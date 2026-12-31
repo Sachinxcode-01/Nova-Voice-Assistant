@@ -34,6 +34,10 @@ class TestLanguagePolicy(unittest.TestCase):
         self.assertIn("Hindi in Hindi, English in English, Kannada in Kannada", instr)
         self.assertIn("ಆಡುಮಾತು", instr)
         self.assertIn("ಗ್ರಾಂಥಿಕ", instr)
+        self.assertIn("Hindi pronunciation & natural flow", instr)
+        self.assertIn("ज़्यादा", instr)
+        self.assertIn("बढ़िया", instr)
+        self.assertIn("schwa-drop", instr)
         self.assertIn("set_user_preference", instr)
 
     def test_kannada_configured_default(self) -> None:
