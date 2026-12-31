@@ -605,6 +605,29 @@ from Tools.expense_tracker import (
     export_expenses_csv,
     log_expense,
 )
+from Tools.habit_streak import habit_status, pin_habits_widget, track_habit
+from Tools.snippet_vault import (
+    copy_snippet,
+    delete_snippet,
+    find_snippets,
+    save_snippet,
+)
+from Tools.bookmark_vault import (
+    delete_bookmark,
+    list_bookmarks,
+    mark_bookmark_read,
+    save_bookmark,
+)
+from Tools.voice_journal import (
+    add_journal_entry,
+    export_journal_markdown,
+    journal_recap,
+)
+from Tools.quick_calc import (
+    calculate_expression,
+    convert_currency,
+    convert_unit,
+)
 from Tools.google_maps_tool import (
     check_upcoming_commute_alerts,
     emit_map_event,
@@ -1305,6 +1328,24 @@ class UltimateAdvancedNova(Agent):
             expense_summary,
             export_expenses_csv,
             delete_expense,
+            # Personal habits, snippets, bookmarks, journal & quick calc
+            track_habit,
+            habit_status,
+            pin_habits_widget,
+            save_snippet,
+            find_snippets,
+            copy_snippet,
+            delete_snippet,
+            save_bookmark,
+            list_bookmarks,
+            mark_bookmark_read,
+            delete_bookmark,
+            add_journal_entry,
+            journal_recap,
+            export_journal_markdown,
+            calculate_expression,
+            convert_unit,
+            convert_currency,
             # Google Maps, 3D preview, live routes & phone handoff
             search_places,
             preview_place_3d,

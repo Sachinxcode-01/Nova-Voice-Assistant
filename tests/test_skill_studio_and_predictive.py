@@ -125,7 +125,7 @@ class TestPredictiveIntelligence(unittest.TestCase):
         ):
             self.assertIn(expected, items)
         self.assertEqual(len(items), len(set(items)))
-        self.assertEqual(len(items), 493)
+        self.assertEqual(len(items), 510)
 
 
 if __name__ == "__main__":
