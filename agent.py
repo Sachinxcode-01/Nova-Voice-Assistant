@@ -580,6 +580,13 @@ from Tools.calendar_brief import (
     get_morning_brief,
     get_productivity_summary,
 )
+from Tools.github_profile import (
+    github_commit_streak,
+    github_language_insights,
+    github_pending_items,
+    github_recent_activity,
+    github_visualize_contributions,
+)
 from Tools.google_maps_tool import (
     check_upcoming_commute_alerts,
     emit_map_event,
@@ -1258,6 +1265,12 @@ class UltimateAdvancedNova(Agent):
             add_calendar_event,
             get_morning_brief,
             get_productivity_summary,
+            # GitHub profile analysis, streak reminders, PR/issue alerts & heatmap
+            github_commit_streak,
+            github_language_insights,
+            github_recent_activity,
+            github_pending_items,
+            github_visualize_contributions,
             # Google Maps, 3D preview, live routes & phone handoff
             search_places,
             preview_place_3d,
@@ -1537,8 +1550,9 @@ class UltimateAdvancedNova(Agent):
             import tools
 
             tools.start_price_watch_scheduler()
+            tools.start_github_watch_scheduler()
         except Exception as _pw_err:
-            logger.debug(f"Price-watch scheduler not started: {_pw_err}")
+            logger.debug(f"Price-watch/GitHub scheduler not started: {_pw_err}")
         if os.getenv("NOVA_COMMUTE_ALERTS", "1").strip().lower() not in (
             "0",
             "false",
@@ -4155,6 +4169,7 @@ async def entrypoint(ctx: agents.JobContext):
             import tools
 
             tools.stop_price_watch_scheduler()
+            tools.stop_github_watch_scheduler()
         except Exception:
             pass
         for task in (

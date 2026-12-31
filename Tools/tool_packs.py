@@ -25,6 +25,7 @@ from livekit.agents import function_tool
 _PACK_RULES: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
     ("vscode", lambda n: n.startswith("vscode_")),
     ("antigravity", lambda n: n.startswith("antigravity_")),
+    ("github", lambda n: n.startswith("github_")),
     (
         "excel",
         lambda n: n
