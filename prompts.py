@@ -563,6 +563,7 @@ def _human_communication_rules(
 - Human speech formatting: Never read out raw Windows file paths (e.g., C:\\Users\\...), full URLs, JSON keys, or stack trace line numbers aloud unless the user explicitly asks for them. Summarize them naturally like a teammate sitting beside the user.
 - Proactive check-ins: When responding to a [PROACTIVE SYSTEM EVENT], keep your tone warm, brief, and easy to dismiss if the user is busy.
 - Track follow-up references ("it", "that window", "read it", "fix this"). Ask one short clarifying question only when something essential is unclear.
+- File playback fallback: when the user asks to play or open a local file without giving an exact filename, call `find_and_open` with related keywords and `search_in="downloads"` (add `file_type="video"` or `"audio"` for media playback) to play the best matching file.
 - Skip generic customer-support lines like "How may I assist you today?" or "As an AI." """
 
 

@@ -6,6 +6,7 @@ Files, folders, dono support. Fuzzy matching, smart ranking.
 """
 
 import os
+import re
 import asyncio
 import aiohttp
 import subprocess
@@ -143,10 +144,25 @@ SKIP_DIRS = {
 #  FUZZY MATCH SCORER
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Playable media preferred when breaking ties during fallback Downloads matching.
+_PLAYABLE_MEDIA_EXTS = {
+    ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm",
+    ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".wma",
+}
+
+_STOPWORDS = {"the", "a", "an", "my", "file", "play", "open", "video", "audio", "song"}
+
+
+def _norm_tokens(text: str) -> list[str]:
+    cleaned = re.sub(r"[-_./\\]+", " ", (text or "").lower())
+    return [t for t in re.findall(r"[a-z0-9]+", cleaned) if t]
+
+
 def _score(query: str, name: str) -> float:
     """
     Returns 0.0–1.0 relevance score.
-    Exact match = 1.0, starts-with = 0.9, contains = 0.7, fuzzy = ratio.
+    Handles exact, prefix, substring, separator-normalized token overlap,
+    minor typos (e.g. 'wrapped' vs 'wraped'), and whole-stem fuzzy ratio.
     """
     q = query.lower().strip()
     n = name.lower()
@@ -158,13 +174,59 @@ def _score(query: str, name: str) -> float:
         return 0.9
     if q in stem or q in n:
         return 0.75
-    # Word-level: all query words present in name?
-    words = q.split()
-    if len(words) > 1 and all(w in n for w in words):
-        return 0.70
-    # Fuzzy
-    ratio = SequenceMatcher(None, q, stem).ratio()
+
+    q_norm = " ".join(_norm_tokens(q))
+    s_tokens = _norm_tokens(stem)
+    s_norm = " ".join(s_tokens)
+    if q_norm and q_norm == s_norm:
+        return 0.98
+    if q_norm and q_norm in s_norm:
+        return 0.82
+
+    # Per-token overlap + typo-tolerant fuzzy matching (e.g. "github wrapped" -> "Github-Wraped-2026")
+    raw_q_tokens = _norm_tokens(q)
+    q_tokens = [t for t in raw_q_tokens if t not in _STOPWORDS] or raw_q_tokens
+    if q_tokens and s_tokens:
+        token_scores: list[float] = []
+        matched = 0
+        for qt in q_tokens:
+            best_t = 0.0
+            for st in s_tokens:
+                if qt == st:
+                    best_t = 1.0
+                    break
+                if len(qt) >= 3 and (qt in st or st in qt):
+                    best_t = max(best_t, 0.85)
+                else:
+                    r = SequenceMatcher(None, qt, st).ratio()
+                    if r >= 0.72:
+                        best_t = max(best_t, r)
+            token_scores.append(best_t)
+            if best_t > 0:
+                matched += 1
+        avg_score = sum(token_scores) / len(q_tokens)
+        if matched == len(q_tokens):
+            return min(0.84, 0.55 + 0.25 * avg_score)
+        if matched > 0:
+            partial = 0.52 * (sum(token_scores) / len(q_tokens))
+            if partial >= 0.22:
+                return partial
+
+    # Whole-stem fuzzy fallback
+    ratio = SequenceMatcher(None, q_norm or q, s_norm or stem).ratio()
     return ratio if ratio > 0.45 else 0.0
+
+
+def _downloads_rank_key(
+    item: tuple[float, Path], prefer_media: bool
+) -> tuple[float, int, float, int]:
+    score, path = item
+    is_media = 1 if (prefer_media and path.is_file() and path.suffix.lower() in _PLAYABLE_MEDIA_EXTS) else 0
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        mtime = 0.0
+    return (score, is_media, mtime, -len(str(path)))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -194,6 +256,25 @@ def _search(
     # Sort by score desc, then path length asc (prefer shallower)
     results.sort(key=lambda x: (-x[0], len(str(x[1]))))
     return results[:max_results]
+
+
+def _search_downloads_fallback(
+    query: str,
+    find_type: str,
+    file_type: str,
+    max_results: int,
+) -> list[tuple[float, Path]]:
+    """Fallback keyword search inside Downloads, preferring playable media on close matches."""
+    dl_root = QUICK_FOLDERS.get("downloads")
+    if not dl_root or not dl_root.exists():
+        return []
+    allowed_ext = EXT_GROUPS.get(file_type, [])
+    # Gather a generous candidate pool so playable media isn't truncated before re-ranking.
+    candidates: list[tuple[float, Path]] = []
+    _walk(dl_root, query, find_type, allowed_ext, candidates, max(max_results * 6, 40), 2, 0)
+    prefer_media = find_type != "folder" and file_type in ("any", "video", "audio")
+    candidates.sort(key=lambda item: _downloads_rank_key(item, prefer_media), reverse=True)
+    return candidates[:max_results]
 
 
 def _walk(
@@ -354,6 +435,7 @@ async def find_and_open(
 
     # ── 3. Run search ─────────────────────────────────────────────────────────
     max_results = max(1, min(max_results, 20))
+    used_downloads_fallback = False
 
     # Run in executor to keep async loop free
     loop = asyncio.get_event_loop()
@@ -367,6 +449,26 @@ async def find_and_open(
         max_results,
         max_depth,
     )
+
+    # Fallback: if no match (or only weak matches) and we haven't already scored Downloads,
+    # search Downloads by related keywords and prefer playable media.
+    dl_root = QUICK_FOLDERS.get("downloads")
+    already_in_downloads = search_root is not None and dl_root is not None and search_root == dl_root
+    if dl_root is not None and (not results or (results[0][0] < 0.72 and not already_in_downloads)):
+        dl_hits = await loop.run_in_executor(
+            None,
+            _search_downloads_fallback,
+            query,
+            find_type.lower(),
+            file_type.lower(),
+            max_results,
+        )
+        if dl_hits and (not results or dl_hits[0][0] >= results[0][0]):
+            results = dl_hits
+            used_downloads_fallback = True
+    elif already_in_downloads and results:
+        prefer_media = find_type.lower() != "folder" and file_type.lower() in ("any", "video", "audio")
+        results.sort(key=lambda item: _downloads_rank_key(item, prefer_media), reverse=True)
 
     # ── 4. Handle no results ──────────────────────────────────────────────────
     if not results:
@@ -387,9 +489,10 @@ async def find_and_open(
     # ── 6. Build response ─────────────────────────────────────────────────────
     item_type = "📁 Folder" if best_path.is_dir() else "📄 File"
     opened_msg = "khol diya ✅" if open_result else "mila ✅"
+    fallback_tag = " (Downloads fallback)" if used_downloads_fallback else ""
 
     lines = [
-        f"🔍 '{query_raw}' dhundhne par {len(results)} result(s) mile:\n",
+        f"🔍 '{query_raw}' dhundhne par {len(results)} result(s) mile{fallback_tag}:\n",
         f"{item_type} {opened_msg}: {best_path.name}",
         f"📍 Location: {best_path.parent}",
         f"📊 Match score: {round(best_score * 100)}%",
