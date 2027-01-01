@@ -690,7 +690,7 @@ async def click_on_screen_text(
             "Or download from: https://github.com/UB-Mannheim/tesseract/wiki"
         )
     except Exception as exc:
-        logger.error("OCR error: %s", exc, exc_info=True)
+        logger.exception("OCR error: %s", exc)
         return f"OCR error: {exc}"
 
     if not match:

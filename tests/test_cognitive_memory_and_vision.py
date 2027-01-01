@@ -229,7 +229,7 @@ class TestVisionCacheAndWorkspaceMemory(unittest.TestCase):
 
     def test_agent_registers_449_unique_tools(self) -> None:
         src = Path("agent.py").read_text(encoding="utf-8")
-        m = re.search(r"tool_list\s*=\s*\[(.*?)\n\s*\]", src, re.S)
+        m = re.search(r"tool_list\s*=\s*\[(.*?)\n\s*\]", src, re.DOTALL)
         self.assertIsNotNone(m)
         items = [
             line.strip().rstrip(",")

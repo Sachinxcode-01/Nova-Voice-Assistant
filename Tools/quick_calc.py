@@ -9,7 +9,6 @@ import json
 import math
 import operator
 import time
-from typing import Any
 
 import httpx
 from livekit.agents import function_tool

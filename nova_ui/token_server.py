@@ -521,6 +521,7 @@ def _get_gpu_fallback_name() -> str | None:
                     "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join ' / '",
                 ],
                 capture_output=True,
+                check=False,
                 text=True,
                 timeout=2.5,
                 creationflags=creationflags,
@@ -606,6 +607,7 @@ def _gpu_stats():
                     "--format=csv,noheader,nounits",
                 ],
                 capture_output=True,
+                check=False,
                 text=True,
                 timeout=1.2,
                 creationflags=creationflags,
@@ -1818,7 +1820,8 @@ class BridgeHub:
             emotion_context = ""
         night_context = ""
         try:
-            from Tools.night_mode import night_mode as _nm, parse_night_mode_command
+            from Tools.night_mode import night_mode as _nm
+            from Tools.night_mode import parse_night_mode_command
 
             nm_cmd = parse_night_mode_command(text)
             if nm_cmd is not None:
@@ -1832,9 +1835,9 @@ class BridgeHub:
         try:
             from Tools.human_presence import (
                 detect_repair_needed,
-                human_presence as _hp,
                 is_day_recap_request,
             )
+            from Tools.human_presence import human_presence as _hp
 
             _hp.record_seen()
             _hp.capture_vibe_note(text)
@@ -2706,24 +2709,27 @@ async def handle_voiceprint_enroll(request: web.Request) -> web.Response:
                 status=400,
             )
         out_path = os.path.join(vp_dir, fname)
-        total_bytes = 0
-        with open(out_path, "wb") as fh:
-            while True:
-                chunk = await part.read_chunk()
-                if not chunk:
-                    break
-                total_bytes += len(chunk)
-                if total_bytes > 10 * 1024 * 1024:
-                    fh.close()
-                    os.remove(out_path)
-                    return web.json_response(
-                        {
-                            "ok": False,
-                            "error": f"Audio clip '{fname}' exceeds 10 MB limit.",
-                        },
-                        status=413,
-                    )
-                fh.write(chunk)
+        buf = bytearray()
+        while True:
+            chunk = await part.read_chunk()
+            if not chunk:
+                break
+            if len(buf) + len(chunk) > 10 * 1024 * 1024:
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error": f"Audio clip '{fname}' exceeds 10 MB limit.",
+                    },
+                    status=413,
+                )
+            buf.extend(chunk)
+        total_bytes = len(buf)
+
+        def _write_clip(path: str, data: bytes) -> None:
+            with open(path, "wb") as fh:
+                fh.write(data)
+
+        await asyncio.to_thread(_write_clip, out_path, bytes(buf))
         saved.append({"name": fname, "bytes": total_bytes})
 
     enrolled_at = datetime.now().isoformat()
@@ -2984,6 +2990,7 @@ async def handle_friends_voices_remove(request: web.Request) -> web.Response:
     if PROJECT_DIR not in sys.path:
         sys.path.insert(0, PROJECT_DIR)
     import shutil
+
     from Tools.group_speaker import (
         _safe_folder_name,
         get_friends_voices_dir,
@@ -4708,8 +4715,8 @@ async def handle_ui_closing(_request: web.Request) -> web.Response:
     try:
         if PROJECT_DIR not in sys.path:
             sys.path.insert(0, PROJECT_DIR)
-        from Tools.episodic_memory import episodic_memory
         from prompts import _read_store
+        from Tools.episodic_memory import episodic_memory
 
         turns = _read_store().get("turns", [])
         if isinstance(turns, list) and turns:
@@ -4884,8 +4891,8 @@ async def _on_cleanup(app: web.Application) -> None:
     try:
         if PROJECT_DIR not in sys.path:
             sys.path.insert(0, PROJECT_DIR)
-        from Tools.remote_bridge import remote_bridge
         from Tools.local_rag_tool import stop_rag_watcher
+        from Tools.remote_bridge import remote_bridge
 
         await remote_bridge.stop()
         stop_rag_watcher()

@@ -186,7 +186,7 @@ def _get_youtube_info_sync(url_or_query: str) -> str:
         info = ydl.extract_info(target, download=False)
     if not info:
         raise RuntimeError("No metadata found.")
-    if "entries" in info and info["entries"]:
+    if info.get("entries"):
         info = next((e for e in info["entries"] if e), info)
     heights = sorted(
         {

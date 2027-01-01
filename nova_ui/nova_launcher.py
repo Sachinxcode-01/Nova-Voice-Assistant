@@ -490,7 +490,7 @@ def orchestrate(*, embedded: bool = False) -> None:
         # Stop agent worker & wake mic FIRST so nothing is orphaned if remote cleanup is slow.
         if ts_mod is not None:
             try:
-                setattr(ts_mod, "_SHUTTING_DOWN", True)
+                ts_mod._SHUTTING_DOWN = True
                 we = getattr(ts_mod, "WAKE_ENGINE", None)
                 if we is not None:
                     we.stop()

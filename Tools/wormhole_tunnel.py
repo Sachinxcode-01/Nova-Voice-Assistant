@@ -11,6 +11,7 @@ the existing URL, and shuts every tunnel down when Nova exits via atexit.
 
 from __future__ import annotations
 
+import asyncio
 import atexit
 import logging
 import os
@@ -160,38 +161,45 @@ async def open_wormhole(port: int) -> str:
     if exe is None:
         return _CLOUDFLARED_MISSING_MSG
 
-    try:
-        proc = subprocess.Popen(
-            [exe, "tunnel", "--url", f"http://localhost:{port}"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            # Detached console window on Windows — Nova stays windowless.
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-    except FileNotFoundError:
-        return _CLOUDFLARED_MISSING_MSG
-    except Exception as exc:
-        return f"❌ Failed to start cloudflared: {exc}"
-
-    out_queue: "queue.Queue[str]" = queue.Queue()
-    threading.Thread(target=_pump_stream, args=(proc.stdout, out_queue), daemon=True).start()
-    threading.Thread(target=_pump_stream, args=(proc.stderr, out_queue), daemon=True).start()
-
-    url: Optional[str] = None
-    deadline = time.monotonic() + _START_TIMEOUT_S
-    diagnostic: list[str] = []
-    while time.monotonic() < deadline:
-        if proc.poll() is not None and out_queue.empty():
-            break
+    def _start_and_wait() -> tuple[Optional[subprocess.Popen], Optional[str], list[str], Optional[Exception]]:
         try:
-            line = out_queue.get(timeout=0.25)
-        except queue.Empty:
-            continue
-        diagnostic.append(line.strip())
-        match = _URL_RE.search(line)
-        if match:
-            url = match.group(0)
-            break
+            p = subprocess.Popen(
+                [exe, "tunnel", "--url", f"http://localhost:{port}"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                # Detached console window on Windows — Nova stays windowless.
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except Exception as e:
+            return None, None, [], e
+
+        out_queue: queue.Queue[str] = queue.Queue()
+        threading.Thread(target=_pump_stream, args=(p.stdout, out_queue), daemon=True).start()
+        threading.Thread(target=_pump_stream, args=(p.stderr, out_queue), daemon=True).start()
+
+        found_url: Optional[str] = None
+        deadline = time.monotonic() + _START_TIMEOUT_S
+        diag: list[str] = []
+        while time.monotonic() < deadline:
+            if p.poll() is not None and out_queue.empty():
+                break
+            try:
+                line = out_queue.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            diag.append(line.strip())
+            match = _URL_RE.search(line)
+            if match:
+                found_url = match.group(0)
+                break
+        return p, found_url, diag, None
+
+    proc, url, diagnostic, start_err = await asyncio.to_thread(_start_and_wait)
+    if start_err is not None:
+        if isinstance(start_err, FileNotFoundError):
+            return _CLOUDFLARED_MISSING_MSG
+        return f"❌ Failed to start cloudflared: {start_err}"
+    assert proc is not None
 
     if url is None:
         _stop_process(proc)

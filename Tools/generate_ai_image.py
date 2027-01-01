@@ -17,9 +17,12 @@ async def download_file(url: str, output_path: str, timeout: int = 60) -> bool:
     data, _ = await _fetch_image_bytes(url, timeout=timeout)
     if not data:
         return False
-    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    with open(output_path, "wb") as f:
-        f.write(data)
+    def _write() -> None:
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "wb") as f:
+            f.write(data)
+
+    await asyncio.to_thread(_write)
     return True
 
 
@@ -130,12 +133,13 @@ async def generate_ai_image(
             output_path = str(_DEFAULT_OUTPUT_DIR / f"{clean}_{datetime.now().strftime('%H%M%S')}{ext}")
         elif not output_path.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
             output_path += ext
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        with open(output_path, "wb") as f:
-            f.write(data)
+        def _save_and_open() -> tuple[bool, int]:
+            Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, "wb") as f:
+                f.write(data)
+            return open_image(output_path), os.path.getsize(output_path)
 
-        # Auto-open
-        opened = open_image(output_path)
+        opened, file_size = await asyncio.to_thread(_save_and_open)
         dt = time.time() - t0
 
         return f"""
@@ -145,7 +149,7 @@ async def generate_ai_image(
 ⚡ **Quality:** {quality}
 📏 **Size:** {w}×{h}
 ⏱️ **Time:** {dt:.1f}s
-📦 **File Size:** {format_size(os.path.getsize(output_path))}
+📦 **File Size:** {format_size(file_size)}
 📁 **Saved at:** `{output_path}`
 {'🖼️ Opened Automatically!' if opened else '⚠️ Could not auto-open, but file is saved.'}
         """.strip()

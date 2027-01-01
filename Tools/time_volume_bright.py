@@ -106,7 +106,6 @@ _MONTH_NAMES = {
 
 def _parse_flexible_date(raw: str, *, reference: Optional[datetime] = None) -> tuple[datetime, bool]:
     """Parse flexible date strings. Returns `(date_at_midnight, is_month_only)`."""
-    import calendar
     from datetime import timedelta
 
     ref = (reference or datetime.now()).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -591,15 +590,16 @@ async def get_system_info_deep() -> str:
         uptime_str = str(timedelta(seconds=int(uptime.total_seconds())))
 
         # ---------- CPU DETAILS ----------
-        cpu_percent_total = psutil.cpu_percent(interval=1)
-        cpu_per_core = psutil.cpu_percent(interval=1, percpu=True)
+        # Single 0.2s sample avoids blocking for 2 full seconds.
+        cpu_per_core = psutil.cpu_percent(interval=0.2, percpu=True)
+        cpu_percent_total = round(sum(cpu_per_core) / len(cpu_per_core), 1) if cpu_per_core else 0.0
         cpu_freq = psutil.cpu_freq()
         cpu_temp = "N/A"
 
         try:
             temps = psutil.sensors_temperatures()
             if temps:
-                for name, entries in temps.items():
+                for entries in temps.values():
                     if entries:
                         cpu_temp = f"{entries[0].current}°C"
                         break
