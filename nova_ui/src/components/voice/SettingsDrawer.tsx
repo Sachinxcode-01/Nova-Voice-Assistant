@@ -19,6 +19,7 @@ export function SettingsDrawer() {
   const [friendStyle, setFriendStyle] = createSignal('');
   const [friendStatus, setFriendStatus] = createSignal('');
   let friendFileInput: HTMLInputElement | undefined;
+  let chatBackupInput: HTMLInputElement | undefined;
 
   const ownerHeaders = (): Record<string, string> => {
     const key = (s().ownerKey || '').trim();
@@ -117,6 +118,44 @@ export function SettingsDrawer() {
       setFriendStatus(data.ok ? `Removed ${fname}.` : data.error || 'Remove failed.');
     } catch (err) {
       setFriendStatus(ultronStore.friendlyErrorMessage(err));
+    }
+  };
+
+  const handleExportChatBackup = () => {
+    try {
+      const json = ultronStore.exportChatsBackup();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nova-chats-backup-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setDiagStatus('Chat backup JSON downloaded. Save it to Drive or any folder.');
+    } catch (err) {
+      setDiagStatus(ultronStore.friendlyErrorMessage(err));
+    }
+  };
+
+  const handleRestoreChatBackup = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = ultronStore.importChatsBackup(text);
+      if (!res.ok) {
+        setDiagStatus(res.error);
+        return;
+      }
+      setDiagStatus(
+        `Restored ${res.addedThreads} new thread(s), ${res.addedMessages} new message(s) (${res.totalThreads} total).`,
+      );
+    } catch (err) {
+      setDiagStatus(ultronStore.friendlyErrorMessage(err));
     }
   };
 
@@ -787,6 +826,19 @@ export function SettingsDrawer() {
           >
             Open Full API & System Settings
           </button>
+          <button type="button" class="jv-btn" onClick={handleExportChatBackup}>
+            Backup Chats (.json)
+          </button>
+          <button type="button" class="jv-btn" onClick={() => chatBackupInput?.click()}>
+            Restore Chats (.json)
+          </button>
+          <input
+            ref={chatBackupInput}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={handleRestoreChatBackup}
+          />
           <button type="button" class="jv-btn" onClick={handleExportDiagnostics}>
             Export Redacted Diagnostics (.zip)
           </button>

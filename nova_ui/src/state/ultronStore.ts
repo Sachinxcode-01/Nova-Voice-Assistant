@@ -1676,6 +1676,107 @@ export function exitVoiceMode() {
   navigate('/');
 }
 
+export function exportChatsBackup(): string {
+  return JSON.stringify(
+    {
+      format: 'nova-chat-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      chats: chats(),
+    },
+    null,
+    2,
+  );
+}
+
+export function importChatsBackup(
+  rawJson: string,
+): { ok: true; addedThreads: number; addedMessages: number; totalThreads: number } | { ok: false; error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, error: 'Backup file is not valid JSON.' };
+  }
+
+  const rawThreads = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { chats?: unknown }).chats)
+      ? (parsed as { chats: unknown[] }).chats
+      : null;
+
+  if (!rawThreads) {
+    return { ok: false, error: 'Backup file does not contain a chat list.' };
+  }
+
+  const incoming: ChatThread[] = [];
+  for (const item of rawThreads) {
+    if (!item || typeof item !== 'object') continue;
+    const t = item as Partial<ChatThread>;
+    if (typeof t.id !== 'string' || !t.id.trim() || !Array.isArray(t.messages)) continue;
+    const msgs = t.messages
+      .filter(
+        (m): m is ChatThread['messages'][number] =>
+          !!m &&
+          typeof m === 'object' &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.text === 'string',
+      )
+      .map((m, idx) => ({
+        id: typeof m.id === 'string' && m.id.trim() ? m.id : `${t.id}-m-${idx}`,
+        role: m.role,
+        text: m.text,
+        ts: typeof m.ts === 'number' && Number.isFinite(m.ts) ? m.ts : Date.now(),
+      }));
+    incoming.push({
+      id: t.id,
+      title: typeof t.title === 'string' && t.title.trim() ? t.title : 'Restored Chat',
+      updatedAt: typeof t.updatedAt === 'number' && Number.isFinite(t.updatedAt) ? t.updatedAt : Date.now(),
+      messages: msgs,
+    });
+  }
+
+  if (incoming.length === 0) {
+    return { ok: false, error: 'No valid chat threads found in backup.' };
+  }
+
+  let addedThreads = 0;
+  let addedMessages = 0;
+  const byId = new Map<string, ChatThread>(chats().map((t) => [t.id, t]));
+
+  for (const inc of incoming) {
+    const existing = byId.get(inc.id);
+    if (!existing) {
+      byId.set(inc.id, inc);
+      addedThreads += 1;
+      addedMessages += inc.messages.length;
+      continue;
+    }
+    const seen = new Set(existing.messages.map((m) => m.id));
+    const fresh = inc.messages.filter((m) => !seen.has(m.id));
+    if (fresh.length > 0) {
+      addedMessages += fresh.length;
+      byId.set(inc.id, {
+        ...existing,
+        updatedAt: Math.max(existing.updatedAt, inc.updatedAt),
+        messages: [...existing.messages, ...fresh].sort((a, b) => a.ts - b.ts),
+      });
+    }
+  }
+
+  const merged = Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  try {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(merged));
+  } catch {
+    return { ok: false, error: 'Could not save restored chats to local storage (quota exceeded).' };
+  }
+  setChats(merged);
+  if (!merged.some((t) => t.id === activeChatId()) && merged.length > 0) {
+    setActiveChatId(merged[0].id);
+  }
+  return { ok: true, addedThreads, addedMessages, totalThreads: merged.length };
+}
+
 export function createChatThread() {
   const id = `thread-${Date.now()}`;
   const thread: ChatThread = {
@@ -2221,6 +2322,8 @@ export const ultronStore = {
   setActiveChatId,
   createChatThread,
   appendChatMessage,
+  exportChatsBackup,
+  importChatsBackup,
   deepResearch,
   setDeepResearch: setDeepResearchTracked,
   selectedModel,
