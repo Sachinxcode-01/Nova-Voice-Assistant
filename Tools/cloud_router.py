@@ -553,3 +553,42 @@ def stream_chat_lines(
     for line in text.splitlines():
         if line.strip():
             yield line
+
+
+def route_hybrid(
+    prompt: str,
+    messages: list[dict[str, Any]] | None = None,
+    *,
+    preferred: str | None = None,
+    offline: bool = False,
+    ollama_fn: Any = None,
+    instant_fn: Any = None,
+    max_tokens: int = 512,
+    temperature: float = 0.4,
+) -> tuple[str, str]:
+    """Hybrid offline-first router: instant_router -> cloud failover -> local Ollama fallback."""
+    if instant_fn is not None:
+        try:
+            instant_hit = instant_fn(prompt)
+            if instant_hit:
+                return str(instant_hit), "instant_router"
+        except Exception as exc:
+            logger.debug("instant_fn skipped: %s", exc)
+
+    if offline:
+        if ollama_fn is not None:
+            return str(ollama_fn(prompt)), "ollama"
+        return _call_ollama(messages or [{"role": "user", "content": prompt}], max_tokens=max_tokens), "ollama"
+
+    try:
+        return chat_with_failover(
+            messages or [{"role": "user", "content": prompt}],
+            preferred=preferred,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+    except Exception as exc:
+        logger.warning("Cloud routing failed (%s); falling back to local Ollama", type(exc).__name__)
+        if ollama_fn is not None:
+            return str(ollama_fn(prompt)), "ollama"
+        return _call_ollama(messages or [{"role": "user", "content": prompt}], max_tokens=max_tokens), "ollama"

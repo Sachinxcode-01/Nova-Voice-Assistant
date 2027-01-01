@@ -145,7 +145,7 @@ for pkg in [
 
 # Every module the backend imports at runtime (agent.py is run via runpy, so its
 # imports must be forced in here). collect_submodules grabs all of Tools/*.
-hiddenimports += ["agent", "prompts", "tools", "instant_router", "safety_gate", "win32_input", "win32_polling", "token_server", "win32_overlay", "security_vault", "diagnostics_log", "wake_engine"]
+hiddenimports += ["agent", "prompts", "tools", "instant_router", "safety_gate", "singing_engine", "win32_input", "win32_polling", "token_server", "win32_overlay", "security_vault", "diagnostics_log", "wake_engine"]
 hiddenimports += collect_submodules("Tools")
 hiddenimports += [
     # Explicit (also collected by collect_submodules above for build completeness).
@@ -182,6 +182,7 @@ data(os.path.join(ROOT,    "prompts.py"))
 data(os.path.join(ROOT,    "tools.py"))
 data(os.path.join(ROOT,    "instant_router.py"))
 data(os.path.join(ROOT,    "safety_gate.py"))
+data(os.path.join(ROOT,    "singing_engine.py"))
 data(os.path.join(ROOT,    "win32_input.py"))
 data(os.path.join(ROOT,    "win32_polling.py"))
 _tools_dir = os.path.join(ROOT, "Tools")

@@ -1206,3 +1206,212 @@ class AudioProsodyEstimator:
             "pitch_var": pitch_var,
             "speech_rate": rate,
         }
+
+
+# ---------------------------------------------------------------------------
+# Per-user acoustic baseline calibration + opt-in vision cue fusion
+# ---------------------------------------------------------------------------
+
+_BASELINE_KV_KEY = "acoustic_baseline_v1"
+_VISION_OPT_IN_KV_KEY = "vision_emotion_opt_in"
+_VISION_CUE_TTL_S = 20.0
+_VISION_LOCK = threading.Lock()
+_LAST_VISION_CUE: dict[str, Any] = {}
+
+
+@dataclass
+class AcousticBaseline:
+    """Running EMA baseline for a user's normal voice & microphone level."""
+
+    median_pitch_hz: float = 0.0
+    energy: float = 0.35
+    speech_rate: float = 3.4
+    samples: int = 0
+
+
+def load_acoustic_baseline() -> AcousticBaseline:
+    """Load persisted per-user acoustic baseline from nova_store."""
+    try:
+        raw = kv_get(_BASELINE_KV_KEY)
+        if raw:
+            d = json.loads(raw)
+            return AcousticBaseline(
+                median_pitch_hz=float(d.get("median_pitch_hz", 0.0) or 0.0),
+                energy=float(d.get("energy", 0.35) or 0.35),
+                speech_rate=float(d.get("speech_rate", 3.4) or 3.4),
+                samples=int(d.get("samples", 0) or 0),
+            )
+    except Exception:
+        pass
+    return AcousticBaseline()
+
+
+def update_acoustic_baseline(
+    *, pitch_hz: float = 0.0, energy: float = 0.0, speech_rate: float = 0.0
+) -> AcousticBaseline:
+    """Update and persist the user's running acoustic baseline via EMA."""
+    cur = load_acoustic_baseline()
+    alpha = 0.15 if cur.samples >= 5 else 0.4
+    if pitch_hz > 0.0:
+        cur.median_pitch_hz = (
+            pitch_hz
+            if cur.median_pitch_hz <= 0.0
+            else (1.0 - alpha) * cur.median_pitch_hz + alpha * pitch_hz
+        )
+    if energy > 0.0:
+        cur.energy = (1.0 - alpha) * cur.energy + alpha * energy
+    if speech_rate > 0.0:
+        cur.speech_rate = (1.0 - alpha) * cur.speech_rate + alpha * speech_rate
+    cur.samples += 1
+    try:
+        kv_set(
+            _BASELINE_KV_KEY,
+            json.dumps(
+                {
+                    "median_pitch_hz": round(cur.median_pitch_hz, 2),
+                    "energy": round(cur.energy, 4),
+                    "speech_rate": round(cur.speech_rate, 3),
+                    "samples": cur.samples,
+                }
+            ),
+        )
+    except Exception:
+        pass
+    return cur
+
+
+def normalize_against_baseline(
+    *, pitch_hz: float = 0.0, energy: float = 0.35, speech_rate: float = 3.4, baseline: AcousticBaseline | None = None
+) -> dict[str, float]:
+    """Return relative deltas vs the user's calibrated baseline."""
+    base = baseline or load_acoustic_baseline()
+    energy_delta = energy - (base.energy or 0.35)
+    rate_delta = speech_rate - (base.speech_rate or 3.4)
+    pitch_ratio = (pitch_hz / base.median_pitch_hz) if (pitch_hz > 0.0 and base.median_pitch_hz > 0.0) else 1.0
+    return {
+        "energy_delta": round(energy_delta, 4),
+        "rate_delta": round(rate_delta, 3),
+        "pitch_ratio": round(pitch_ratio, 3),
+    }
+
+
+def is_vision_emotion_enabled() -> bool:
+    """Opt-in privacy gate (default OFF) for local camera emotion/fatigue cues."""
+    import os
+
+    env_val = os.getenv("NOVA_VISION_EMOTION_OPT_IN", "").strip().lower()
+    if env_val in ("1", "true", "yes", "on"):
+        return True
+    if env_val in ("0", "false", "no", "off"):
+        return False
+    try:
+        stored = (kv_get(_VISION_OPT_IN_KV_KEY) or "").strip().lower()
+        return stored in ("1", "true", "yes", "on")
+    except Exception:
+        return False
+
+
+def set_vision_emotion_enabled(enabled: bool) -> None:
+    """Persist the user's explicit opt-in toggle for local camera emotion cues."""
+    kv_set(_VISION_OPT_IN_KV_KEY, "1" if enabled else "0")
+    if not enabled:
+        with _VISION_LOCK:
+            _LAST_VISION_CUE.clear()
+
+
+def ingest_vision_cue(
+    expression: str,
+    fatigue_score: float = 0.0,
+    confidence: float = 0.5,
+    *,
+    now: float | None = None,
+) -> bool:
+    """Accept a local-only vision cue only when opt-in is enabled. Returns True if stored."""
+    if not is_vision_emotion_enabled():
+        return False
+    ts = time.time() if now is None else float(now)
+    expr = (expression or "").strip().lower() or "neutral"
+    with _VISION_LOCK:
+        _LAST_VISION_CUE.clear()
+        _LAST_VISION_CUE.update(
+            {
+                "expression": expr,
+                "fatigue": max(0.0, min(1.0, float(fatigue_score))),
+                "confidence": max(0.0, min(1.0, float(confidence))),
+                "ts": ts,
+            }
+        )
+    return True
+
+
+def build_fused_emotion_state(
+    verbal_mood: str = "neutral",
+    verbal_conf: float = 0.4,
+    acoustic: dict[str, Any] | None = None,
+    *,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Fuse verbal cues, calibrated voice prosody, and opt-in vision into one compact state."""
+    ts = time.time() if now is None else float(now)
+    scores: dict[str, float] = {}
+    sources: list[str] = []
+
+    vm = (verbal_mood or "neutral").strip().lower()
+    if vm:
+        scores[vm] = scores.get(vm, 0.0) + max(0.0, min(1.0, verbal_conf)) * 1.0
+        sources.append("verbal")
+
+    energy = 0.35
+    rate = 3.4
+    if acoustic:
+        am = str(acoustic.get("mood") or "neutral").strip().lower()
+        ac = max(0.0, min(1.0, float(acoustic.get("confidence", 0.3) or 0.3)))
+        energy = float(acoustic.get("energy", 0.35) or 0.35)
+        rate = float(acoustic.get("speech_rate", 3.4) or 3.4)
+        delta = normalize_against_baseline(
+            pitch_hz=float(acoustic.get("pitch_hz", 0.0) or 0.0),
+            energy=energy,
+            speech_rate=rate,
+        )
+        # Boost acoustic confidence when clearly deviating from the user's own baseline.
+        if abs(delta["energy_delta"]) > 0.18 or abs(delta["rate_delta"]) > 1.0:
+            ac = min(0.95, ac + 0.1)
+        scores[am] = scores.get(am, 0.0) + ac * 0.75
+        sources.append("acoustic")
+
+    if is_vision_emotion_enabled():
+        with _VISION_LOCK:
+            cue = dict(_LAST_VISION_CUE) if _LAST_VISION_CUE else {}
+        if cue and (ts - float(cue.get("ts", 0.0))) <= _VISION_CUE_TTL_S:
+            v_mood = "tired" if float(cue.get("fatigue", 0.0)) >= 0.65 else str(cue.get("expression", "neutral"))
+            v_conf = max(0.0, min(1.0, float(cue.get("confidence", 0.4))))
+            scores[v_mood] = scores.get(v_mood, 0.0) + v_conf * 0.55
+            sources.append("vision")
+
+    if not scores:
+        mood, conf = "neutral", 0.2
+    else:
+        mood, top_score = max(scores.items(), key=lambda kv: kv[1])
+        total = sum(scores.values()) or 1.0
+        conf = round(max(0.2, min(0.98, top_score / total)), 3)
+
+    pacing = "slow" if mood in {"tired", "sad", "heartbreak", "lonely"} or energy < 0.25 else (
+        "brisk" if mood in {"excited", "urgent", "angry"} or rate > 4.4 else "steady"
+    )
+    energy_label = "low" if energy < 0.28 else ("high" if energy > 0.55 else "medium")
+    return {
+        "mood": mood,
+        "energy": energy_label,
+        "pacing": pacing,
+        "confidence": conf,
+        "sources": sources,
+    }
+
+
+def format_fused_state_hint(state: dict[str, Any]) -> str:
+    """Compact one-line prompt tag for dynamic tone/pacing adaptation."""
+    mood = state.get("mood", "neutral")
+    energy = state.get("energy", "medium")
+    pacing = state.get("pacing", "steady")
+    conf = state.get("confidence", 0.0)
+    return f"mood={mood}, energy={energy}, pacing={pacing}, conf={conf:.2f}"

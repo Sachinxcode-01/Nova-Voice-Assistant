@@ -42,9 +42,47 @@ def _user_reports_folder() -> str:
 
 # ==================== USER PREFERENCES & INSTRUCTIONS SYSTEM ====================
 
+_PREFS_KV_KEY = "user_preferences_v1"
+_INSTR_KV_KEY = "user_instructions_v1"
+
+
+def _load_kv_or_migrate(kv_key: str, json_path: str) -> Optional[Dict]:
+    """Load JSON dict from nova_store, migrating once from legacy home JSON file."""
+    try:
+        from Tools.nova_store import kv_get, kv_set
+
+        raw = kv_get(kv_key)
+        if raw:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return data
+        if os.path.exists(json_path):
+            with open(json_path, "r", encoding="utf-8") as f:
+                legacy = json.load(f)
+            if isinstance(legacy, dict):
+                kv_set(kv_key, json.dumps(legacy, ensure_ascii=False))
+                return legacy
+    except Exception:
+        pass
+    return None
+
+
+def _save_kv_mirror(kv_key: str, data: Dict) -> None:
+    """Persist dict to nova_store while legacy JSON mirror remains for existing readers."""
+    try:
+        from Tools.nova_store import kv_set
+
+        kv_set(kv_key, json.dumps(data, ensure_ascii=False))
+    except Exception:
+        pass
+
+
 def load_user_preferences() -> Dict:
-    """Load user preferences from JSON file"""
+    """Load user preferences from nova_store (migrating legacy JSON once)."""
     with _FILE_LOCK:
+        migrated = _load_kv_or_migrate(_PREFS_KV_KEY, USER_PREFS_FILE)
+        if migrated is not None:
+            return migrated
         if os.path.exists(USER_PREFS_FILE):
             with open(USER_PREFS_FILE, 'r', encoding='utf-8') as f:
                 return json.load(f)
@@ -60,14 +98,18 @@ def load_user_preferences() -> Dict:
     }
 
 def save_user_preferences(prefs_data: Dict):
-    """Save user preferences to JSON file atomically"""
+    """Save user preferences to nova_store and mirror JSON atomically."""
     prefs_data["last_updated"] = datetime.now().isoformat()
     with _FILE_LOCK:
+        _save_kv_mirror(_PREFS_KV_KEY, prefs_data)
         _atomic_write_json(USER_PREFS_FILE, prefs_data)
 
 def load_user_instructions() -> Dict:
-    """Load all user instructions (behavioral changes) from JSON file"""
+    """Load all user instructions from nova_store (migrating legacy JSON once)."""
     with _FILE_LOCK:
+        migrated = _load_kv_or_migrate(_INSTR_KV_KEY, USER_INSTRUCTIONS_FILE)
+        if migrated is not None:
+            return migrated
         if os.path.exists(USER_INSTRUCTIONS_FILE):
             with open(USER_INSTRUCTIONS_FILE, 'r', encoding='utf-8') as f:
                 return json.load(f)
@@ -79,9 +121,10 @@ def load_user_instructions() -> Dict:
     }
 
 def save_user_instructions(instructions_data: Dict):
-    """Save user instructions to JSON file atomically"""
+    """Save user instructions to nova_store and mirror JSON atomically."""
     instructions_data["last_updated"] = datetime.now().isoformat()
     with _FILE_LOCK:
+        _save_kv_mirror(_INSTR_KV_KEY, instructions_data)
         _atomic_write_json(USER_INSTRUCTIONS_FILE, instructions_data)
 
 

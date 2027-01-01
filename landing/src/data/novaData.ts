@@ -68,7 +68,7 @@ export const RELEASE_URL =
 export const DIRECT_INSTALLER_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant/releases/latest/download/NovaVoiceAssistant-Setup.exe';
 export const INSTALLER_FILENAME = 'NovaVoiceAssistant-Setup.exe';
-export const INSTALLER_SIZE_LABEL = '188.9 MB';
+export const INSTALLER_SIZE_LABEL = '263.5 MB';
 export const REPO_URL =
   'https://github.com/Sachinxcode-01/Nova-Voice-Assistant';
 export const ANDROID_REPO_URL =
@@ -83,9 +83,9 @@ export const ANDROID_VERSION_LABEL = 'v2.2.4 (build 8)';
 export const ANDROID_APK_SHA256 =
   '1C49D6B839723A6EDB781306C5463D94C6D2D116668168B69FFA034EB8476AAC';
 export const INSTALLER_SHA256 =
-  'F771881ED6257E9B576412FA909810C38E2C6040023AFD8359DF11174A5BC765';
+  '5D1DD45E6B5C77C85B35D1075022FF8FE566170C00A6DF655AFB2261B8D14774';
 export const APP_EXE_SHA256 =
-  'EEB24439432C9DE120FE92EFCC863BCC74CED68AB96394877BDDD0AA08EC3238';
+  'B8C7C3EF23A53FA062AEA882D621D8DFE12F4FACA15A7AAD2B51E194A789A395';
 export const CONTACT_EMAIL = 'kalinganavarsachin@gmail.com';
 export const CONTACT_MAINTAINER = 'Sachin (Sachinxcode-01)';
 export const CONTACT_ISSUES_URL = `${REPO_URL}/issues`;

@@ -31,7 +31,7 @@ from Tools.night_mode import (
 )
 
 _IDE_RE = re.compile(
-    r"\b(visual studio code|vscode|cursor|pycharm|intellij|webstorm|goland|rider|clion|"
+    r"\b(visual studio code|vs\s*code|cursor|pycharm|intellij|webstorm|goland|rider|clion|"
     r"windows terminal|powershell|pwsh|command prompt|\bcmd\b|bash|wsl|warp|wezterm|alacritty|"
     r"terminal|neovim|nvim)\b",
     re.I,
@@ -547,3 +547,135 @@ class ProactivePresenceManager:
 
 
 proactive_presence = ProactivePresenceManager()
+
+
+# ---------------------------------------------------------------------------
+# Unified in-memory context snapshot + adaptive feedback gate
+# ---------------------------------------------------------------------------
+
+_FEEDBACK_KV_KEY = "nudge_feedback_v1"
+_FEEDBACK_LOCK = threading.Lock()
+
+
+def build_context_snapshot(
+    window_title: str = "",
+    *,
+    idle_s: float = 0.0,
+    is_fullscreen: bool = False,
+    typing_active: bool = False,
+    memory_query: str = "",
+    upcoming_reminders: Optional[List[str]] = None,
+    now: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Assemble one lightweight context snapshot (active window, focus/idle, reminders, FTS5 matches)."""
+    ts = time.time() if now is None else float(now)
+    cat = classify_window(window_title)
+    memories: List[str] = []
+    if memory_query.strip():
+        try:
+            from Tools.nova_store import search_memory_archive
+
+            hits = search_memory_archive(memory_query.strip(), limit=3)
+            for h in hits:
+                snippet = str(h.get("content") or h.get("text") or "").strip()
+                if snippet:
+                    memories.append(snippet[:140])
+        except Exception:
+            pass
+    return {
+        "ts": ts,
+        "window_title": (window_title or "").strip()[:120],
+        "window_category": cat,
+        "idle_s": max(0.0, float(idle_s)),
+        "is_fullscreen": bool(is_fullscreen),
+        "typing_active": bool(typing_active),
+        "on_call": cat == "call",
+        "upcoming_reminders": list(upcoming_reminders or [])[:5],
+        "memory_matches": memories,
+    }
+
+
+def _load_feedback() -> Dict[str, Dict[str, Any]]:
+    try:
+        import json
+
+        from Tools.nova_store import kv_get
+
+        raw = kv_get(_FEEDBACK_KV_KEY)
+        if raw:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_feedback(data: Dict[str, Dict[str, Any]]) -> None:
+    try:
+        import json
+
+        from Tools.nova_store import kv_set
+
+        kv_set(_FEEDBACK_KV_KEY, json.dumps(data, ensure_ascii=False))
+    except Exception:
+        pass
+
+
+def record_nudge_feedback(topic: str, action: str, *, now: Optional[float] = None) -> Dict[str, Any]:
+    """Record user nudge feedback ('dismiss' | 'snooze' | 'helpful') in nova_store."""
+    key = (topic or "").strip().lower() or "general"
+    act = (action or "").strip().lower()
+    if act not in ("dismiss", "snooze", "helpful"):
+        raise ValueError(f"Unsupported feedback action: {action!r}")
+    ts = time.time() if now is None else float(now)
+    with _FEEDBACK_LOCK:
+        data = _load_feedback()
+        entry = data.setdefault(
+            key, {"dismiss": 0, "snooze": 0, "helpful": 0, "last_fired_at": 0.0, "snooze_until": 0.0}
+        )
+        entry[act] = int(entry.get(act, 0)) + 1
+        entry["last_action_at"] = ts
+        if act == "snooze":
+            entry["snooze_until"] = ts + 1800.0  # 30 min snooze
+        _save_feedback(data)
+        return dict(entry)
+
+
+def nudge_should_fire(
+    topic: str,
+    snapshot: Dict[str, Any],
+    *,
+    base_cooldown_s: float = 600.0,
+    now: Optional[float] = None,
+) -> bool:
+    """Relevance + cooldown gate: block during calls/fullscreen/active typing and scale by feedback."""
+    if snapshot.get("on_call") or snapshot.get("is_fullscreen") or snapshot.get("typing_active"):
+        return False
+    ts = time.time() if now is None else float(now)
+    key = (topic or "").strip().lower() or "general"
+    with _FEEDBACK_LOCK:
+        data = _load_feedback()
+        entry = data.get(key) or {}
+    if ts < float(entry.get("snooze_until", 0.0)):
+        return False
+    dismisses = int(entry.get("dismiss", 0))
+    helpful = int(entry.get("helpful", 0))
+    # Back off exponentially on repeated dismissals; tighten slightly when marked helpful.
+    mult = min(8.0, 1.0 + max(0, dismisses - helpful) * 0.75)
+    effective_cooldown = max(60.0, base_cooldown_s * mult)
+    last_fired = float(entry.get("last_fired_at", 0.0))
+    return (ts - last_fired) >= effective_cooldown
+
+
+def mark_nudge_fired(topic: str, *, now: Optional[float] = None) -> None:
+    """Record timestamp when a proactive nudge fires for deduplication."""
+    key = (topic or "").strip().lower() or "general"
+    ts = time.time() if now is None else float(now)
+    with _FEEDBACK_LOCK:
+        data = _load_feedback()
+        entry = data.setdefault(
+            key, {"dismiss": 0, "snooze": 0, "helpful": 0, "last_fired_at": 0.0, "snooze_until": 0.0}
+        )
+        entry["last_fired_at"] = ts
+        _save_feedback(data)

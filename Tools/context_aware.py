@@ -30,7 +30,26 @@ _MAX_PATTERNS = 500
 _MAX_HISTORY = 200
 
 
+_CONTEXT_KV_KEY = "context_patterns_v1"
+
+
 def _load_patterns() -> dict:
+    # Prefer unified nova.db; perform one-time migration from legacy JSON file.
+    try:
+        from Tools.nova_store import kv_get, kv_set
+
+        raw = kv_get(_CONTEXT_KV_KEY)
+        if raw:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return data
+        if _CONTEXT_FILE.exists():
+            legacy = json.loads(_CONTEXT_FILE.read_text(encoding="utf-8"))
+            if isinstance(legacy, dict):
+                kv_set(_CONTEXT_KV_KEY, json.dumps(legacy, ensure_ascii=False))
+                return legacy
+    except Exception:
+        pass
     try:
         if _CONTEXT_FILE.exists():
             return json.loads(_CONTEXT_FILE.read_text(encoding="utf-8"))
@@ -40,6 +59,13 @@ def _load_patterns() -> dict:
 
 
 def _save_patterns(data: dict) -> None:
+    try:
+        from Tools.nova_store import kv_set
+
+        kv_set(_CONTEXT_KV_KEY, json.dumps(data, ensure_ascii=False))
+        return
+    except Exception:
+        pass
     try:
         _CONTEXT_DIR.mkdir(parents=True, exist_ok=True)
         _CONTEXT_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
