@@ -38,6 +38,13 @@ def validate_email(addr: str) -> bool:
     return _EMAIL_RE.fullmatch((addr or "").strip()) is not None
 
 
+def has_gmail_creds() -> bool:
+    """True when Gmail IMAP/SMTP credentials are configured in the environment."""
+    addr = (os.getenv("GMAIL_ADDRESS") or os.getenv("GMAIL_ID") or "").strip()
+    pw = (os.getenv("GMAIL_APP_PASSWORD") or os.getenv("APP_PASS") or "").replace(" ", "").strip()
+    return bool(addr and pw)
+
+
 def _gmail_creds() -> tuple[str, str]:
     addr = (os.getenv("GMAIL_ADDRESS") or os.getenv("GMAIL_ID") or "").strip()
     pw = (os.getenv("GMAIL_APP_PASSWORD") or os.getenv("APP_PASS") or "").replace(" ", "").strip()
@@ -80,6 +87,7 @@ def fetch_unread_gmail(limit: int = 5) -> dict[str, Any]:
             msg = email.message_from_bytes(raw_bytes)
             messages.append(
                 {
+                    "id": mid.decode("ascii", "ignore") if isinstance(mid, bytes) else str(mid),
                     "from": _decode_header_text(msg.get("From")),
                     "subject": _decode_header_text(msg.get("Subject")) or "(no subject)",
                     "date": str(msg.get("Date", "")),

@@ -282,6 +282,16 @@ def _compute_streak(
     peak_month = (
         max(month_totals.items(), key=lambda kv: kv[1])[0] if month_totals else "N/A"
     )
+    peak_day_entry = max(
+        ((d, c) for d, c in counts.items() if c > 0),
+        key=lambda kv: kv[1],
+        default=None,
+    )
+    peak_day = (
+        {"date": peak_day_entry[0].isoformat(), "count": peak_day_entry[1]}
+        if peak_day_entry is not None
+        else None
+    )
 
     return {
         "current_streak": current_streak,
@@ -292,6 +302,7 @@ def _compute_streak(
         "active_days": len(active_dates),
         "busiest_weekday": busiest_weekday,
         "peak_month": peak_month,
+        "peak_day": peak_day,
         "month_totals": dict(sorted(month_totals.items())),
     }
 
@@ -898,8 +909,11 @@ async def github_commit_streak(
             f"- Longest streak: {stats['longest_streak']} day(s)",
             f"- Today: {status}",
             f"- Total contributions: {stats['total_contributions']} across {stats['active_days']} active day(s)",
-            note,
         ]
+        if stats.get("peak_day"):
+            pd = stats["peak_day"]
+            lines.append(f"- Peak day: {pd['date']} ({pd['count']} contribution(s))")
+        lines.append(note)
         if set_daily_reminder_time.strip():
             from Tools.reminder import set_reminder
 

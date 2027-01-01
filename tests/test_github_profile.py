@@ -54,6 +54,7 @@ def test_compute_streak_and_patterns() -> None:
     assert stats["total_contributions"] == 18
     assert stats["active_days"] == 7
     assert stats["peak_month"] == "2026-12"
+    assert stats["peak_day"] == {"date": "2026-12-30", "count": 5}
 
     # If today is 2027-01-02 (missed a full day), current streak resets to 0.
     broken = gp._compute_streak(days, today=date(2027, 1, 2))

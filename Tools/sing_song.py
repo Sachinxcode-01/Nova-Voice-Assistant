@@ -606,3 +606,108 @@ async def suggest_song_for_mood(situation: str, language: str = "auto") -> str:
         "- Ask clearly whether they would like you to SING one of these (or an original comforting verse) OR PLAY it for them.\n"
         "- Do NOT start playing or singing until the user says yes. If they ask you to sing, call search_song_lyrics first."
     )
+
+
+@function_tool()
+async def suggest_song_for_image(
+    source: str = "screen",
+    hint: str = "",
+    language: str = "auto",
+) -> str:
+    """Analyze a photo/image (screen, camera, or local file picker) and suggest matching real songs across Hindi, English, and other music libraries."""
+    src = (source or "screen").strip().lower()
+    vision_query = (
+        "Describe this photo/image in 2-3 sentences: the scene/setting, lighting/time of day, "
+        "people/activity, and overall emotional mood/vibe for matching songs."
+    )
+    if hint.strip():
+        vision_query += f" User hint: {hint.strip()}"
+
+    try:
+        if src in ("camera", "webcam", "cam"):
+            from Tools.camera_analysis import camera_analysis
+
+            visual_desc = await camera_analysis(vision_query)
+            used_src = "camera"
+        elif src in ("file", "image", "photo", "local", "upload"):
+            from Tools.image_analysis import analyze_local_image
+
+            visual_desc = await analyze_local_image(vision_query)
+            used_src = "image_file"
+        else:
+            from Tools.screen_analyzer import analyze_screen
+
+            visual_desc = await analyze_screen(vision_query)
+            used_src = "screen"
+    except Exception as exc:
+        visual_desc = ""
+        used_src = src
+        log_action("voice", "suggest_song_for_image", {"source": src}, f"vision_err:{exc}")
+
+    context_text = " ".join(
+        p for p in ((visual_desc or "").strip(), (hint or "").strip()) if p
+    ).strip()
+    if not context_text:
+        return (
+            "I couldn't see a clear photo or image to match songs to. "
+            "Ask the user to open the photo on screen, hold it up to the camera, or describe its vibe."
+        )
+
+    lang = (language or "auto").strip()
+    lang_rule = (
+        f"Prefer real songs in {lang}."
+        if lang.lower() != "auto"
+        else "Include a mix of real songs across Hindi, English, and (if it fits the photo) regional/global music libraries."
+    )
+    song_lines = ""
+    try:
+        from Tools.cloud_router import chat_with_failover
+
+        reply, _ = await asyncio.to_thread(
+            chat_with_failover,
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a music curator. Suggest exactly 4 real, well-known songs that match "
+                        "the visual scene, mood, and vibe of the user's photo. "
+                        f"{lang_rule} "
+                        "Format as one line per song: 'Title' by Artist — short reason. "
+                        "Do not invent fake songs."
+                    ),
+                },
+                {"role": "user", "content": f"Photo context: {context_text[:900]}"},
+            ],
+            max_tokens=220,
+            temperature=0.4,
+            timeout=15.0,
+        )
+        song_lines = (reply or "").strip()
+    except Exception:
+        song_lines = ""
+
+    if not song_lines:
+        bucket = _detect_mood_bucket(context_text)
+        info = _MOOD_CATALOG[bucket]
+        low = lang.lower()
+        if low.startswith("hi"):
+            chosen = info["hi"]
+        elif low.startswith("en"):
+            chosen = info["en"]
+        else:
+            chosen = info["en"][:2] + info["hi"][:2]
+        song_lines = "\n".join(f"- '{t}' by {a} ({info['label']})" for t, a in chosen)
+
+    log_action(
+        "voice",
+        "suggest_song_for_image",
+        {"source": used_src, "language": lang},
+        "ok",
+    )
+    return (
+        f"Photo context ({used_src}):\n{wrap_untrusted('image analysis', context_text[:500])}\n\n"
+        f"Suggested real songs:\n{song_lines}\n\n"
+        "NEXT STEP:\n"
+        "- Briefly mention the vibe you saw in the photo and share 2-4 matching songs naturally.\n"
+        "- Offer to PLAY one via bytune_play_song / spotify_play_song / play_media or SING one (calling search_song_lyrics first)."
+    )

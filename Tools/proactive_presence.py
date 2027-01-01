@@ -251,6 +251,7 @@ class ProactivePresenceManager:
         # Call & late-night coding quiet adaptation.
         self._on_call: bool = False
         self._late_coding_quiet: bool = False
+        self._user_quiet: bool = False
         self._duck_reason: str = ""  # "" | "call" | "late_coding"
         self._saved_volume: Optional[int] = None
 
@@ -514,10 +515,20 @@ class ProactivePresenceManager:
         with self._lock:
             self._last_nudge_at = max(self._last_nudge_at, ts)
 
-    def should_suppress_idle(self) -> bool:
-        """True when deep focus or an active call should stay free of idle chatter."""
+    def set_user_quiet(self, quiet: bool) -> None:
+        """Enable or disable explicit user-requested quiet mode."""
         with self._lock:
-            return self._on_call or self._focus_mode
+            self._user_quiet = bool(quiet)
+
+    def is_user_quiet(self) -> bool:
+        """True only when the user explicitly asked Nova to keep quiet."""
+        with self._lock:
+            return self._user_quiet
+
+    def should_suppress_idle(self) -> bool:
+        """True only when the user explicitly asked for quiet or is on a call."""
+        with self._lock:
+            return self._user_quiet or self._on_call
 
     def restore_volume(self) -> None:
         """Restore any ducked volume cleanly on shutdown."""
@@ -534,13 +545,16 @@ class ProactivePresenceManager:
             on_call = self._on_call
             focus = self._focus_mode
             late_coding = self._late_coding_quiet
-        if not (on_call or focus or late_coding):
+            user_quiet = self._user_quiet
+        if not (on_call or focus or late_coding or user_quiet):
             return ""
         lines: List[str] = ["SILENT CO-WORKING PRESENCE (apply silently, never name mode labels):"]
+        if user_quiet:
+            lines.append("- The user explicitly asked you to keep quiet — stay quiet unless directly addressed.")
         if on_call:
             lines.append("- The user appears to be on a call right now — stay ultra-quiet and concise unless directly addressed.")
-        if focus:
-            lines.append("- Deep focus companion mode: keep replies minimal, calm, and low-key so you protect their flow.")
+        if focus and not user_quiet:
+            lines.append("- The user is working in deep focus: stay actively engaged and helpful unless they explicitly ask you to keep quiet.")
         if late_coding:
             lines.append("- Late-night coding detected: speak softly, warmly, and unhurriedly to keep the room calm.")
         return "\n".join(lines)

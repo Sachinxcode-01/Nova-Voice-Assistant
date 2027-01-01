@@ -91,12 +91,13 @@ class TestOfflineVoiceEngine(unittest.TestCase):
         with (
             patch.object(ov.instant_router, "execute_instant", new=AsyncMock(return_value=(False, ""))),
             patch.object(ov, "list_ollama_models", return_value=[]),
-            patch.object(ov, "_call_ollama", side_effect=OSError("connection refused")),
+            patch.object(ov, "_call_ollama", side_effect=OSError("connection refused")) as mock_ollama,
         ):
             res = asyncio.run(engine.process_utterance("explain gravity", speak=False))
 
         self.assertEqual(res["source"], "fallback")
         self.assertIn("simple commands", res["text"].lower())
+        mock_ollama.assert_not_called()
 
     def test_run_loop_emits_runtime_and_recovers_on_cloud_probe(self) -> None:
         engine = ov.OfflineVoiceEngine()

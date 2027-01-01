@@ -176,7 +176,12 @@ class TestProactivePresenceManager(unittest.TestCase):
         r_mid = mgr.tick(window_title="agent.py - Visual Studio Code", dt=day, now=3000.0)
         self.assertTrue(r_mid.focus_mode)
         self.assertIn("focus_entered", r_mid.transitions)
+        # Active talking by default: focus mode alone does not silence Nova unless asked.
+        self.assertFalse(mgr.should_suppress_idle())
+        mgr.set_user_quiet(True)
         self.assertTrue(mgr.should_suppress_idle())
+        mgr.set_user_quiet(False)
+        self.assertFalse(mgr.should_suppress_idle())
 
         # Brief Alt-Tab (30s < 90s grace) -> does NOT close burst
         r_tab = mgr.tick(window_title="YouTube - Chrome", dt=day, now=3030.0)

@@ -416,6 +416,8 @@ def chat_with_failover(
             return box[0]
 
     last_err: Exception | None = None
+    ordered = _ordered_providers(preferred, complexity=complexity)
+    skipped_cooldown = 0
 
     def _store_cache(result: tuple[str, str]) -> tuple[str, str]:
         if cache_ttl_s > 0:
@@ -427,8 +429,9 @@ def chat_with_failover(
         return result
 
     try:
-        for spec, api_key in _ordered_providers(preferred, complexity=complexity):
+        for spec, api_key in ordered:
             if now < _COOLDOWN_UNTIL.get(spec.name, 0.0):
+                skipped_cooldown += 1
                 continue
             model = _model_for(spec, model_override if spec.name == preferred else "")
             t0 = time.perf_counter()
@@ -463,6 +466,9 @@ def chat_with_failover(
                     )
                 else:
                     logger.warning("Cloud provider %s failed: %s", spec.name, type(exc).__name__)
+                if isinstance(exc, httpx.ConnectError) and "getaddrinfo" in str(exc).lower():
+                    # Local DNS is down; no public HTTPS provider will resolve right now.
+                    break
 
         if allow_ollama:
             t0 = time.perf_counter()
@@ -480,7 +486,13 @@ def chat_with_failover(
                 last_err = exc
                 logger.warning("Ollama fallback failed: %s", type(exc).__name__)
 
-        err = RuntimeError(f"Saare AI providers fail ho gaye: {last_err or 'no API key set'}")
+        if last_err is not None:
+            reason = str(last_err)
+        elif ordered and skipped_cooldown == len(ordered):
+            reason = "all providers in cooldown"
+        else:
+            reason = "no API key set"
+        err = RuntimeError(f"Saare AI providers fail ho gaye: {reason}")
         box[1] = err
         raise err
     finally:

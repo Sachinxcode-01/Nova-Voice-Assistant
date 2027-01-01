@@ -280,6 +280,8 @@ class OfflineVoiceEngine:
         self._voice_ref: dict[str, Any] = {"speaker": None}
         self._speech_thread: threading.Thread | None = None
         self._queue: asyncio.Queue[str] = asyncio.Queue()
+        self._ollama_down_until: float = 0.0
+        self._last_ollama_notice_at: float = 0.0
 
     def enqueue_text(self, text: str) -> None:
         clean = (text or "").strip()
@@ -350,39 +352,65 @@ class OfflineVoiceEngine:
             model_used = "instant_router"
         else:
             # 2) Local Ollama chat fallback
-            msgs: list[dict[str, Any]] = [
-                {"role": "system", "content": self._build_system_prompt()},
-                *self._history[-self._max_history :],
-                {"role": "user", "content": clean},
-            ]
-            installed = await asyncio.to_thread(list_ollama_models)
-            model_name = pick_ollama_model(installed)
-            prev_env = os.environ.get("OLLAMA_MODEL")
-            try:
-                if model_name:
-                    os.environ["OLLAMA_MODEL"] = model_name
-                raw_reply = await asyncio.to_thread(_call_ollama, msgs, max_tokens=220, timeout=30.0)
-                final_reply = sanitize_spoken_reply(raw_reply)
-                if not final_reply:
-                    raise RuntimeError("Empty Ollama reply")
-                source = "ollama"
-                model_used = f"ollama/{model_name}"
-                self._history.append({"role": "user", "content": clean})
-                self._history.append({"role": "assistant", "content": final_reply})
-                self._history = self._history[-(self._max_history * 2) :]
-            except Exception as exc:
-                logger.debug("Offline Ollama reply failed: %s", exc)
+            now = time.monotonic()
+            if now < self._ollama_down_until:
+                installed = []
+            else:
+                installed = await asyncio.to_thread(list_ollama_models)
+            if not installed:
+                # Skip _call_ollama when Ollama is unreachable to avoid repeated connect timeouts.
+                self._ollama_down_until = max(self._ollama_down_until, now + 30.0)
                 final_reply = (
                     "I'm offline and local Ollama isn't responding right now. "
                     "Simple commands like scroll, tabs, volume, or open app still work."
                 )
                 source = "fallback"
                 model_used = "offline-basic"
-            finally:
-                if prev_env is None:
-                    os.environ.pop("OLLAMA_MODEL", None)
-                else:
-                    os.environ["OLLAMA_MODEL"] = prev_env
+                if speak and (now - self._last_ollama_notice_at) < 120.0:
+                    speak = False
+                elif speak:
+                    self._last_ollama_notice_at = now
+            else:
+                msgs: list[dict[str, Any]] = [
+                    {"role": "system", "content": self._build_system_prompt()},
+                    *self._history[-self._max_history :],
+                    {"role": "user", "content": clean},
+                ]
+                model_name = pick_ollama_model(installed)
+                prev_env = os.environ.get("OLLAMA_MODEL")
+                try:
+                    if model_name:
+                        os.environ["OLLAMA_MODEL"] = model_name
+                    raw_reply = await asyncio.to_thread(
+                        _call_ollama, msgs, max_tokens=220, timeout=30.0
+                    )
+                    final_reply = sanitize_spoken_reply(raw_reply)
+                    if not final_reply:
+                        raise RuntimeError("Empty Ollama reply")
+                    self._ollama_down_until = 0.0
+                    source = "ollama"
+                    model_used = f"ollama/{model_name}"
+                    self._history.append({"role": "user", "content": clean})
+                    self._history.append({"role": "assistant", "content": final_reply})
+                    self._history = self._history[-(self._max_history * 2) :]
+                except Exception as exc:
+                    logger.debug("Offline Ollama reply failed: %s", exc)
+                    self._ollama_down_until = now + 30.0
+                    final_reply = (
+                        "I'm offline and local Ollama isn't responding right now. "
+                        "Simple commands like scroll, tabs, volume, or open app still work."
+                    )
+                    source = "fallback"
+                    model_used = "offline-basic"
+                    if speak and (now - self._last_ollama_notice_at) < 120.0:
+                        speak = False
+                    elif speak:
+                        self._last_ollama_notice_at = now
+                finally:
+                    if prev_env is None:
+                        os.environ.pop("OLLAMA_MODEL", None)
+                    else:
+                        os.environ["OLLAMA_MODEL"] = prev_env
 
         if emit:
             await emit({"type": "transcript", "item": {"who": "ultron", "text": final_reply}})

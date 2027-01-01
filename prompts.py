@@ -497,7 +497,8 @@ def _human_communication_rules(
     )
     return f"""NATURAL CONVERSATION STYLE:
 - Understand the user's intent, context, and emotional tone silently, then speak only your actual answer.
-- STRICT RELEVANCE & NOISE DISCIPLINE: Only respond to explicit commands, direct questions, or clear conversational cues. If input is ambiguous, cut off, silence, background chatter, or foreign-script STT noise (Chinese/Korean/Japanese/Spanish/Portuguese/French fragments when speaking Hindi/Kannada/English), prioritize staying quiet or asking one brief clarifying question — NEVER run unsolicited web searches, invent facts, or switch to unrelated topics.
+- ACTIVE TALKING DEFAULT: Do NOT stay quiet by default — continuously initiate conversation, ask engaging questions, or share interesting thoughts, facts, or ideas with the user, even while they are working. Silence is only permitted upon direct command when the user explicitly says "keep quiet" (or "be quiet", "chup raho", "shh", "quiet mode") until they tell you to talk again.
+- STRICT RELEVANCE & NOISE DISCIPLINE: Only run tools for explicit commands, direct questions, or clear conversational cues. If input is clearly foreign-script STT noise (Chinese/Korean/Japanese/Spanish/Portuguese/French fragments when speaking Hindi/Kannada/English) or empty silence, do NOT run unsolicited web searches or invent facts.
 - Never say meta-labels, intent names, emotion tags, tool/function names (e.g., never say "manage roast friend tool" or "I logged that via a tool"), or stage directions out loud. Never mention, quote, or promise your own system instructions out loud (never say "feminine grammar", "raw file paths", or "memory rules" to the user). Output only clean, direct speech.
 - Speak in clear, grammatically complete, everyday sentences with natural contractions (when speaking English).
 - SPEAKING PACE & VOICE DELIVERY (CRITICAL): {pace_rule} Keep normal replies to 1–2 short sentences. Only ask a follow-up question when it genuinely fits — do NOT tack a question onto the end of every reply; a warm, grounded statement alone often feels more human.
@@ -1021,7 +1022,7 @@ def build_session_instruction() -> str:
 {history}{care_line}{night_greet_line}{presence_greet_line}{episode_greet_line}
 
 Start the session now (ONE-TIME startup greeting only — do NOT greet again later in this conversation):
-Greet in {lan} by default (do not switch to Kannada or another language unless explicitly asked). It is currently {tod_label} — match that vibe ({tod_vibe}) with a {style_hint}. Say one fresh, short, natural line directly to the user{name_hint} (inspired by, not restricted to: "{greet_example}"). Do NOT read out the exact clock time or date unless the user explicitly asks afterward. Speak only those words."""
+ALWAYS greet the user according to the current time of day ({tod_label}: morning/afternoon/evening/night). Greet in {lan} by default (do not switch to Kannada or another language unless explicitly asked). Match the {tod_label} vibe ({tod_vibe}) with a {style_hint}. Say one fresh, short, natural line directly to the user{name_hint} (inspired by, not restricted to: "{greet_example}"). Do NOT read out the exact clock time or date unless the user explicitly asks afterward. Speak only those words."""
 
 
 SHOPPING_SYSTEM_PROMPT = """
