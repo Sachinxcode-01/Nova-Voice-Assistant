@@ -345,7 +345,6 @@ _STOP_INTRO_WORDS = {
     "check",
     "call",
     "send",
-    "open",
     "close",
     "wait",
     "online",

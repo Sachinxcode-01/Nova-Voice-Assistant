@@ -979,10 +979,10 @@ async def _search_and_play_impl(song_name: str) -> str:
         if row_target is not None:
             rx, ry, _title = row_target
 
-            def _row_dblclick() -> None:
+            def _row_dblclick(x: int = rx, y: int = ry) -> None:
                 _activate_window_sync(win)
                 with safety_gate.internal_action():
-                    pyautogui.doubleClick(rx, ry)
+                    pyautogui.doubleClick(x, y)
 
             await asyncio.to_thread(_row_dblclick)
             clicked = True

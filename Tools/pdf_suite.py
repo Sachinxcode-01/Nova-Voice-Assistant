@@ -17,7 +17,7 @@ import statistics
 import subprocess
 import tempfile
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
@@ -1429,7 +1429,7 @@ def _pdf_to_pdfa_sync(input_path: str, level: str = "2b", output_path: str = "")
     lvl = (level or "2b").strip().upper()
     m = re.match(r"([123])([ABU])", lvl)
     part, conf = (m.group(1), m.group(2)) if m else ("2", "B")
-    now_iso = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     xmp = f"""<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">

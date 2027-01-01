@@ -603,6 +603,7 @@ def _stop_shared_stream() -> None:
     with _stream_lock:
         if _shared_stream is not None:
             _shared_stream.stop()
+            _shared_stream = None
 
 
 def get_screen_stream() -> ChangeGatedScreenStream:
